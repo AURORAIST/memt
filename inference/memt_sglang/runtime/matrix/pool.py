@@ -10,6 +10,8 @@ from memt_sglang.runtime.matrix.plans import UpdatePlan
 class MatrixPoolBridge:
     """Own logical pages while the supplied backend retains physical capacity."""
 
+    preserves_page_versions = True
+
     def __init__(
         self, pool, contract, groups, *, ledger=None, scratch_bytes=0, tenancy=None
     ):
