@@ -10,7 +10,6 @@ from memt_sglang.runtime.matrix.plans import UpdatePlan
 class MatrixPoolBridge:
     """Own logical pages while the supplied backend retains physical capacity."""
 
-    preserves_page_versions = True
 
     def __init__(
         self, pool, contract, groups, *, ledger=None, scratch_bytes=0, tenancy=None
@@ -127,6 +126,7 @@ class MatrixPoolBridge:
             segment = self.segments.active[object_id]
             for key in keys:
                 ref = segment.table.get(key)
+                self.pages._view(ref)
                 lease = self.pages.lease(ref)
                 pool = self.pages.pools[lease.geometry]
                 addresses.append(pool.views[lease.physical.slot_id].data_ptr())
@@ -157,7 +157,22 @@ class MatrixPoolBridge:
             )
         )
 
+    def _capture_versions(self, object_id):
+        return {
+            group: tuple(
+                self.pages.pools[page.geometry].versions[page.physical.slot_id]
+                for page in pages
+            )
+            for group, pages in self.bundle(object_id).items()
+        }
+
+    def _restore_versions(self, object_id, versions):
+        for group, pages in self.bundle(object_id).items():
+            for page, version in zip(pages, versions[group], strict=True):
+                self.pages.pools[page.geometry].versions[page.physical.slot_id] = version
+
     def write(self, object_id, group, value, *, owner=None):
+        versions = self._capture_versions(object_id)
         matrix_ids = self.groups[group]
         plan = self._update(matrix_ids)
         with self.runtime.transactions.begin(
@@ -175,8 +190,11 @@ class MatrixPoolBridge:
                     )
                 transaction.write(descriptor.region, data)
             transaction.commit()
+        self._bundles.pop(object_id, None)
+        self._restore_versions(object_id, versions)
 
     def copy(self, source, destination, *, owner=None):
+        versions = self._capture_versions(destination)
         matrix_ids = tuple(self.contract.descriptors)
         plan = self._update(matrix_ids)
         with self.segments.snapshot(
@@ -199,6 +217,8 @@ class MatrixPoolBridge:
                         )
                     transaction.mark_written(descriptor.region)
                 transaction.commit()
+        self._bundles.pop(destination, None)
+        self._restore_versions(destination, versions)
 
     def set_version(self, object_id, version):
         segment = self.segments.active[object_id]
