@@ -47,6 +47,7 @@ class PagedStatePool(StatePool):
         matrix_host_bytes=0,
         matrix_window_bytes=0,
         matrix_buffers=1,
+        allocate_pages=True,
         **kwargs,
     ):
         if backend_layout not in ("paged", "contiguous"):
@@ -67,6 +68,7 @@ class PagedStatePool(StatePool):
                 "HBM budget must cover physical windows and declared execution scratch"
             )
         self.page_slab_bytes = page_slab_bytes
+        self.allocate_pages = bool(allocate_pages)
         self.page_pools = {}
         self.matrix_delegate = None
         self.bundles = _PageBundles(self)
@@ -77,6 +79,11 @@ class PagedStatePool(StatePool):
         super().__init__(*args, **kwargs)
 
     def _allocate_storage(self):
+        if not self.allocate_pages:
+            return {
+                layer: PageLayer((self.capacity, *shape), self.device)
+                for layer, shape in self.geometry.layer_shapes.items()
+            }
         counts = {}
         tensors = {}
         page_device = "cpu" if self.host_backed else self.device
