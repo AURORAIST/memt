@@ -349,20 +349,6 @@ class PagedStatePool(StatePool):
     def read_layer(self, slot, layer):
         return torch.stack(self.page_views(layer, slot)).unsqueeze(0)
 
-    def _versions(self, lease):
-        return {
-            layer: tuple(
-                self.page_pools[page.geometry].versions[page.physical.slot_id]
-                for page in pages
-            )
-            for layer, pages in self.bundles[lease.slot_id].items()
-        }
-
-    def _restore_versions(self, lease, versions):
-        for layer, pages in self.bundles[lease.slot_id].items():
-            for page, version in zip(pages, versions[layer], strict=True):
-                self.page_pools[page.geometry].versions[page.physical.slot_id] = version
-
     def write_layer(self, slot, layer, value, *, owner=None):
         if self.matrix_delegate is not None:
             lease = self._lease(slot)
