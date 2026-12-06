@@ -40,6 +40,8 @@ class MatrixPoolBridge:
         self.runtime = MatrixRuntime(self.pages, ledger=ledger, tenancy=tenancy)
         self.segments = self.runtime.segments
         self._bundles = {}
+        self._transfer_uses = {}
+        self._slot_pins = {}
 
     def create(self, object_id):
         self.segments.create(object_id, self.contract)
@@ -60,6 +62,84 @@ class MatrixPoolBridge:
         }
         self._bundles[object_id] = (segment, bundle)
         return bundle
+
+    def _refs_for(self, object_id):
+        segment = self.segments.active[object_id]
+        return tuple(ref for _, ref in segment.table.items())
+
+    def validate_slot(self, object_id):
+        for ref in self._refs_for(object_id):
+            self.pages._record(ref)
+
+    def validate_access(self, object_id, *, owner=None):
+        for ref in self._refs_for(object_id):
+            self.pages._view(ref, owner=owner)
+
+    def validate_read(self, object_id):
+        self.validate_access(object_id)
+
+    def acquire_transfer(self, object_id, owner):
+        key = (object_id, owner)
+        if key in self._transfer_uses:
+            raise RuntimeError("duplicate matrix transfer owner")
+        use = self.pages.use(
+            self._refs_for(object_id),
+            attribution=(object_id, owner),
+        )
+        use.__enter__()
+        self._transfer_uses[key] = use
+
+    def release_transfer(self, object_id, owner):
+        use = self._transfer_uses.pop((object_id, owner))
+        use.__exit__(None, None, None)
+
+    def pin_slot(self, object_id, owner):
+        key = (object_id, owner)
+        if key in self._slot_pins:
+            raise RuntimeError("duplicate matrix slot pin owner")
+        use = self.pages.use(
+            self._refs_for(object_id),
+            attribution=(object_id, owner),
+        )
+        use.__enter__()
+        self._slot_pins[key] = use
+
+    def unpin_slot(self, object_id, owner):
+        use = self._slot_pins.pop((object_id, owner))
+        use.__exit__(None, None, None)
+
+    def page_views(self, layer, object_id):
+        segment = self.segments.active[object_id]
+        return tuple(
+            self.pages._view(segment.table.get(key))
+            for key in self.keys[layer]
+        )
+
+    def page_table(self, layer, object_ids):
+        keys = self.keys[layer]
+        addresses = []
+        for object_id in object_ids:
+            if object_id < 0:
+                addresses.extend([0] * len(keys))
+                continue
+            segment = self.segments.active[object_id]
+            for key in keys:
+                ref = segment.table.get(key)
+                lease = self.pages.lease(ref)
+                pool = self.pages.pools[lease.geometry]
+                addresses.append(pool.views[lease.physical.slot_id].data_ptr())
+        return torch.tensor(
+            addresses, dtype=torch.int64, device=self.pages.device
+        ).view(len(object_ids), len(keys))
+
+    def validate_version(self, object_id, version):
+        from memt_sglang.protocol import SessionError
+
+        for ref in self._refs_for(object_id):
+            lease = self.pages.lease(ref)
+            pool = self.pages.pools[lease.geometry]
+            if pool.versions[lease.physical.slot_id] != version:
+                raise SessionError("Page version does not match the matrix replica")
 
     @property
     def object_ids(self):
