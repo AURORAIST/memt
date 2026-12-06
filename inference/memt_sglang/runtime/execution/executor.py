@@ -97,6 +97,10 @@ class MemoryRuntime:
         from memt_sglang.runtime.matrix.ledger import Ledger
         from memt_sglang.runtime.matrix.pool import MatrixPoolBridge
 
+        if not pool.allocate_pages and matrix_backend_factory is None:
+            raise ValueError(
+                "PagedStatePool with allocate_pages=False requires a matrix_backend_factory"
+            )
         self._matrix_ledger = Ledger()
         descriptors = []
         groups = {}
