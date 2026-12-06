@@ -133,12 +133,16 @@ class PagedStatePool(StatePool):
 
     @property
     def nbytes(self):
+        if self.matrix_delegate is not None:
+            return self.matrix_delegate.pages.nbytes
         if self.host_backed:
             return self.matrix_buffers * self.matrix_window_bytes
         return sum(pool.nbytes for pool in self.page_pools.values())
 
     @property
     def host_nbytes(self):
+        if self.matrix_delegate is not None:
+            return getattr(self.matrix_delegate.pages, "host_nbytes", 0)
         return (
             sum(pool.nbytes for pool in self.page_pools.values())
             if self.host_backed
@@ -146,10 +150,19 @@ class PagedStatePool(StatePool):
         )
 
     def install_matrix_delegate(self, delegate):
-        if self._slots._allocated or (
-            self.matrix_delegate is not None and self.matrix_delegate.pages.records
-        ):
+        if self._slots._allocated or self.matrix_delegate is not None:
             raise RuntimeError("Matrix delegation must precede state allocation")
+        required = (
+            "create", "drop", "bundle", "step", "validate_slot",
+            "validate_access", "validate_read", "acquire_transfer",
+            "release_transfer", "pin_slot", "unpin_slot", "page_views",
+            "page_table", "validate_version",
+        )
+        missing = [name for name in required if not callable(getattr(delegate, name, None))]
+        if missing:
+            raise TypeError(
+                f"Matrix delegate is missing required page operations: {missing}"
+            )
         self.matrix_delegate = delegate
 
     def take_slot(self):
@@ -182,6 +195,9 @@ class PagedStatePool(StatePool):
 
     def validate_slot(self, lease):
         super().validate_slot(lease)
+        if self.matrix_delegate is not None:
+            self.matrix_delegate.validate_slot(lease.slot_id)
+            return
         for pages in self.bundles[lease.slot_id].values():
             for page in pages:
                 self.page_pools[page.geometry].validate(page)
@@ -195,6 +211,9 @@ class PagedStatePool(StatePool):
     def validate_access(self, lease, *, owner=None):
         self.validate_slot(lease)
         super().validate_access(lease, owner=owner)
+        if self.matrix_delegate is not None:
+            self.matrix_delegate.validate_access(lease.slot_id, owner=owner)
+            return
         for page in self._pages(lease):
             self.page_pools[page.geometry].slots.validate_access(
                 page.physical, owner=owner
@@ -203,13 +222,23 @@ class PagedStatePool(StatePool):
     def validate_read(self, lease):
         self.validate_slot(lease)
         super().validate_read(lease)
+        if self.matrix_delegate is not None:
+            self.matrix_delegate.validate_read(lease.slot_id)
+            return
         for page in self._pages(lease):
             self.page_pools[page.geometry].slots.validate_read(page.physical)
 
     def acquire_transfer(self, lease, owner):
         self.validate_access(lease)
-        pages = self._pages(lease)
         super().acquire_transfer(lease, owner)
+        if self.matrix_delegate is not None:
+            try:
+                self.matrix_delegate.acquire_transfer(lease.slot_id, owner)
+            except BaseException:
+                super().release_transfer(lease, owner)
+                raise
+            return
+        pages = self._pages(lease)
         acquired = []
         try:
             for page in pages:
@@ -227,16 +256,26 @@ class PagedStatePool(StatePool):
         self._transfer_pages[lease, owner] = pages
 
     def release_transfer(self, lease, owner):
+        if self.matrix_delegate is not None:
+            self.matrix_delegate.release_transfer(lease.slot_id, owner)
+            super().release_transfer(lease, owner)
+            self.matrix_delegate.collect()
+            return
         pages = self._transfer_pages[lease, owner]
         for page in pages:
             self.page_pools[page.geometry].slots.release_transfer(page.physical, owner)
         super().release_transfer(lease, owner)
         del self._transfer_pages[lease, owner]
-        if self.matrix_delegate is not None:
-            self.matrix_delegate.collect()
 
     def pin_slot(self, lease, owner):
         super().pin_slot(lease, owner)
+        if self.matrix_delegate is not None:
+            try:
+                self.matrix_delegate.pin_slot(lease.slot_id, owner)
+            except BaseException:
+                super().unpin_slot(lease, owner)
+                raise
+            return
         pages = self._pages(lease)
         acquired = []
         try:
@@ -251,13 +290,16 @@ class PagedStatePool(StatePool):
         self._pinned_pages[lease, owner] = pages
 
     def unpin_slot(self, lease, owner):
+        if self.matrix_delegate is not None:
+            self.matrix_delegate.unpin_slot(lease.slot_id, owner)
+            super().unpin_slot(lease, owner)
+            self.matrix_delegate.collect()
+            return
         pages = self._pinned_pages[lease, owner]
         for page in pages:
             self.page_pools[page.geometry].slots.unpin_slot(page.physical, owner)
         super().unpin_slot(lease, owner)
         del self._pinned_pages[lease, owner]
-        if self.matrix_delegate is not None:
-            self.matrix_delegate.collect()
 
     def set_content_version(self, lease, version):
         if self.matrix_delegate is not None:
