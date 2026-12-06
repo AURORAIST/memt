@@ -40,6 +40,7 @@ class MemoryRuntime:
         metrics=None,
         tracer=None,
         tenancy=None,
+        matrix_backend_factory=None,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -115,20 +116,31 @@ class MemoryRuntime:
                 (("memory_runtime", "native-page-contract-v1"),),
             ),
         )
-        self._matrix_bridge = MatrixPoolBridge(
-            pool,
-            self._matrix_contract,
-            groups,
-            ledger=self._matrix_ledger,
-            # TILED windows read stage tiles through the shared scratch pool;
-            # size it to the configured window budget (0 when TILED is off).
-            scratch_bytes=(
-                pool.matrix_hbm_bytes - pool.nbytes
-                if pool.host_backed
-                else self._tiled_window_bytes * 8
-            ),
-            tenancy=self.tenancy,
-        )
+        if matrix_backend_factory is None:
+            self._matrix_bridge = MatrixPoolBridge(
+                pool,
+                self._matrix_contract,
+                groups,
+                ledger=self._matrix_ledger,
+                # TILED windows read stage tiles through the shared scratch pool;
+                # size it to the configured window budget (0 when TILED is off).
+                scratch_bytes=(
+                    pool.matrix_hbm_bytes - pool.nbytes
+                    if pool.host_backed
+                    else self._tiled_window_bytes * 8
+                ),
+                tenancy=self.tenancy,
+            )
+        else:
+            self._matrix_bridge = matrix_backend_factory(
+                pool,
+                self._matrix_contract,
+                groups,
+                ledger=self._matrix_ledger,
+                tenancy=self.tenancy,
+            )
+            if self._matrix_bridge.contract != self._matrix_contract:
+                raise ValueError("Matrix backend contract does not match MemoryRuntime")
         pool.install_matrix_delegate(self._matrix_bridge)
 
     @state_locked
