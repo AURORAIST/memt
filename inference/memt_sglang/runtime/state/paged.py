@@ -367,13 +367,7 @@ class PagedStatePool(StatePool):
         if self.matrix_delegate is not None:
             lease = self._lease(slot)
             self.validate_slot(lease)
-            preserves_versions = getattr(
-                self.matrix_delegate, "preserves_page_versions", False
-            )
-            versions = self._versions(lease) if preserves_versions else None
             self.matrix_delegate.write(lease.slot_id, layer, value, owner=owner)
-            if versions is not None:
-                self._restore_versions(lease, versions)
             return
         for head, page in enumerate(self.page_views(layer, slot)):
             if value is None:
@@ -424,15 +418,9 @@ class PagedStatePool(StatePool):
             raise
         try:
             if self.matrix_delegate is not None:
-                preserves_versions = getattr(
-                    self.matrix_delegate, "preserves_page_versions", False
-                )
-                versions = self._versions(destination) if preserves_versions else None
                 self.matrix_delegate.copy(
                     source.slot_id, destination.slot_id, owner=owner
                 )
-                if versions is not None:
-                    self._restore_versions(destination, versions)
             else:
                 for layer in self.storage:
                     for read, write in zip(
