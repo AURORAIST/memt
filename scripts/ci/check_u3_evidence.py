@@ -55,8 +55,39 @@ def http(path, sha, run_id, *, joint):
     require(value["tenants"] >= 2 and value["sessions"] >= 3,
             "Insufficient tenant/session count")
     require(value["rounds"] >= (8 if joint else 3), "Too few competition rounds")
-    require(len(value["rows"]) == value["sessions"] * value["rounds"],
-            "Incomplete request evidence")
+    # Each session must complete exactly once per round, with its own tenant.
+    # Counts alone permit a missing tenant to be hidden by duplicated rows.
+    owners = {"a1": "a", "a2": "a", "b1": "b"}
+    require(value["sessions"] == len(owners) and value["tenants"] == 2,
+            "Unexpected competition topology")
+    expected = {(i, name) for i in range(value["rounds"]) for name in owners}
+    seen = set()
+    for row in value["rows"]:
+        key = (row["round"], row["session"])
+        require(key in expected and key not in seen, "Duplicate or unexpected request evidence")
+        require(row["tenant"] == owners[row["session"]], "Incorrect tenant attribution")
+        require(math.isfinite(row["wall_ms"]) and row["wall_ms"] >= 0,
+                "Invalid wall latency")
+        require(isinstance(row["output_ids"], list)
+                and all(type(token) is int for token in row["output_ids"]),
+                "Invalid query output evidence")
+        seen.add(key)
+    require(seen == expected, "Incomplete request evidence")
+    samples = value["resource_samples"]
+    require([row["round"] for row in samples] == list(range(value["rounds"])),
+            "Missing or duplicate resource samples")
+    for sample in samples:
+        require(all(sample[k] == 0 for k in ("hbm_bytes", "prepared_writers", "uncertain_permits")),
+                "Round did not retire all execution owners")
+        require(all(math.isfinite(sample[k]) and sample[k] >= 0
+                    for k in ("ssd_bytes", "host_bytes")), "Invalid backing sample")
+    extended = joint and value["rounds"] >= 100
+    if extended:
+        require(value["rebuild_commits"] == len(owners) * value["rounds"],
+                "Extended soak did not rebuild every state")
+        require(value["stable_ssd_bytes"] > 0 and all(
+            row["ssd_bytes"] == value["stable_ssd_bytes"] for row in samples
+        ), "Published SSD footprint drifted during extended soak")
     active, end = value["active"], value["after_close"]
     require(active["memt_ready_peak_competing_tenants"] >= 2, "No cross-tenant competition")
     if joint:
@@ -68,7 +99,8 @@ def http(path, sha, run_id, *, joint):
                 "memt_coordinated_frozen"):
         require(end[key] == 0, f"Nonzero final resource: {key}")
     require(end["memt_coordinated_idle"] == 1, "Worker not idle after close")
-    return {"rounds": value["rounds"], "latency_by_tenant": value["latency_by_tenant"]}
+    return {"rounds": value["rounds"], "latency_by_tenant": value["latency_by_tenant"],
+            "rebuild_commits": value["rebuild_commits"], "extended_soak_passed": extended}
 
 
 def collect(directory, sha, run_id):
@@ -80,7 +112,7 @@ def collect(directory, sha, run_id):
     result["deepseek_checkpoint"] = checkpoint(deepseek, sha, run_id, deepseek=True) if deepseek.exists() else None
     result["qwen_baseline_evidence_passed"] = True
     result["extended_soak_rounds"] = result["joint_http"]["rounds"]
-    result["extended_soak_passed"] = result["extended_soak_rounds"] >= 100
+    result["extended_soak_passed"] = result["joint_http"]["extended_soak_passed"]
     result["full_u3_evidence_passed"] = bool(
         result["deepseek_checkpoint"] and result["extended_soak_passed"]
     )

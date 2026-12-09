@@ -6,9 +6,9 @@ probe, not a throughput benchmark or proof of starvation freedom.
 """
 import argparse
 import json
+import math
 import os
 import re
-import math
 import threading
 import time
 import urllib.request
@@ -63,6 +63,11 @@ def run(url, checkpoint, *, joint=False, rounds=None):
     names = ("a1", "a2", "b1")
     clients = {name: NativeClient(url, api_key=os.environ.get("MEMT_API_KEY")) for name in names}
     rows = []
+    resource_samples = []
+    rebuild_commits = 0
+    # Extended competition must exercise actual publication and reclamation,
+    # not merely repeat reads of three unchanged objects.
+    extended = joint and rounds >= 100
     created = []
     started = time.monotonic()
     before = metrics(url)
@@ -105,15 +110,44 @@ def run(url, checkpoint, *, joint=False, rounds=None):
                         round=round_index, start_seconds=t0 - started,
                         wall_ms=(time.monotonic() - t0) * 1000, output_ids=value)
 
+        stable_ssd = metrics(url)["memt_coordinated_ssd_actual_bytes"]
+
+        def rebuild(name):
+            client = clients[name]
+            with client.lease(name) as lease:
+                client.control(name, "reset", lease=lease)
+            index = names.index(name)
+            write(name, tokenizer.encode(f"Store number {17 + index}.", add_special_tokens=False))
+
         with ThreadPoolExecutor(max_workers=3) as executor:
             for round_index in range(rounds):
+                if extended:
+                    # Rebuild identical published states each round. Independent
+                    # tenant commits may share a forward; the third session is
+                    # rebuilt afterwards to respect two candidate slots.
+                    futures = [executor.submit(rebuild, name) for name in ("a1", "b1")]
+                    for future in futures:
+                        future.result(timeout=360)
+                    rebuild("a2")
+                    rebuild_commits += len(names)
                 barrier = threading.Barrier(3)
                 pending = [executor.submit(job, name, round_index, barrier) for name in names]
                 for future in pending:
                     row = future.result(timeout=360)
                     assert row["output_ids"] == expected[row["session"]], row
                     rows.append(row)
-                assert_drained(metrics(url))
+                sample = metrics(url)
+                assert_drained(sample)
+                require_ssd = sample["memt_coordinated_ssd_actual_bytes"]
+                if extended:
+                    assert require_ssd == stable_ssd, (round_index, stable_ssd, require_ssd)
+                resource_samples.append({
+                    "round": round_index, "ssd_bytes": require_ssd,
+                    "host_bytes": sample["memt_coordinated_host_actual_bytes"],
+                    "hbm_bytes": sample["memt_coordinated_hbm_allocated_bytes"],
+                    "prepared_writers": sample["memt_coordinated_prepared_writers"],
+                    "uncertain_permits": sample["memt_fair_uncertain_active"],
+                })
         # Exercise the public cancellation protocol on an in-flight request.
         # min_new_tokens prevents an early EOS from making this an idle-only test.
         cancel_client = clients["a1"]
@@ -198,6 +232,8 @@ def run(url, checkpoint, *, joint=False, rounds=None):
     return {"scope": "real HTTP, joint worker" if joint else "real HTTP, serial worker",
             "git_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
             "rounds": rounds, "latency_by_tenant": latency,
+            "rebuild_commits": rebuild_commits, "resource_samples": resource_samples,
+            "stable_ssd_bytes": stable_ssd,
             "sessions": 3, "tenants": 2, "joint_forward_required": joint,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,

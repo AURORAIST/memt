@@ -19,3 +19,7 @@ U3 保留一个真实状态 DevicePool、单 HBM Head 执行窗口、独立私�
 ## 部署与复现
 
 见 scripts/ci/README.md 的 U3 coordinated acceptance。推荐先使用串行模式，确认同 SHA 的 release evidence 后再开启联合模式。U4 的 residency/VABP/pipeline/COT 优化与 U5 的持久化恢复不纳入本阶段。
+
+## 扩展回归补充
+
+100 轮联合 HTTP 扩展模式每轮重新创建三会话的相同逻辑记忆并执行真实 commit/publish（共 300 次重建提交），随后并发读取并比较原始确定性输出。逐轮记录 HBM、Host、SSD、候选预留和不确定许可；SSD 必须保持在初始稳定占用，不能只在最后 close 后归零。验收脚本逐个验证 session/round/tenant，而不是只比较请求数量；新增独立 CPU 单元测试验证错误证据被拒绝。扩展模式不是纯查询吞吐 benchmark。
