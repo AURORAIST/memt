@@ -61,6 +61,7 @@ def test_candidate_claim_moves_without_copy_or_refund(device, commit, retain):
                 np.add(inputs.pages[0], 1, out=output)
 
         with handle.snapshot() as old, handle.begin_transaction() as tx:
+            tx.reserve_update_pages(coords)
             owner = Owner("a", "session", "1", tx.transaction_id, rt.runtime_id,
                           "native-update", "state", "request")
             work = (4, 16 if cuda else 0, 16 if cuda else 0,

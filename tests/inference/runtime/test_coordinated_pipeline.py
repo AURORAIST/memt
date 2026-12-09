@@ -67,6 +67,7 @@ def test_coordinated_pipeline_actual_extents_and_failure(device, pinned, depth, 
                 raise RuntimeError("pipeline injected failure")
 
         with handle.snapshot() as old, handle.begin_transaction() as tx:
+            tx.reserve_update_pages(coords)
             owner = Owner("a", "session", "1", tx.transaction_id, rt.runtime_id,
                           "native-update", "state", "request")
             work = (16, 64 if cuda else 0, 64 if cuda else 0,

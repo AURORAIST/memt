@@ -9,6 +9,8 @@ import gc
 import json
 import os
 from pathlib import Path
+from statistics import median
+from time import perf_counter
 from unittest.mock import patch
 
 import torch
@@ -169,7 +171,10 @@ def failure_probe(runtime, blocks, hidden):
             "unknown_work_quarantined": True, "new_forward_blocked": True}
 
 
-def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, heads=False, pipeline=False):
+def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False,
+            heads=False, pipeline=False, resident=None, cot=False, pinned_bytes=None,
+            performance=False):
+    resident = heads if resident is None else resident
     geometry = {layer: config.state_shapes[layer] for layer in blocks}
     state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
                       for shape in geometry.values())
@@ -179,7 +184,8 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
     if coordinated:
         budget = ResourceBudget(device_bytes=pool_bytes,
                                 host_payload_bytes=max(64 << 20, 8 * page_bytes),
-                                pinned_bytes=4 * page_bytes if pipeline else 0,
+                                pinned_bytes=(4 * page_bytes if pipeline else 0)
+                                if pinned_bytes is None else pinned_bytes,
                                 storage_bytes=8 * state_bytes)
         store = Runtime.open(device="cuda:0", budget=budget)
         host = store.page_store.cache.capacity_bytes
@@ -199,8 +205,8 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
         pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes,
         gmmr_native=coordinated, backing_coordinator=c,
         tenant_resolver=(lambda name: name) if coordinated else None,
-        coordinated_batch=batched, coordinated_resident_query=heads,
-        coordinated_head_vabp=heads,
+        coordinated_batch=batched, coordinated_resident_query=resident,
+        coordinated_head_vabp=heads, coordinated_cot=cot,
         coordinated_pipeline_depth=2 if pipeline else 1,
     )
     sessions = runtime.worker_sessions
@@ -209,6 +215,8 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
     try:
         for name in ("a", "b"):
             sessions.create(name)
+        torch.cuda.synchronize()
+        started = perf_counter()
         for turn in range(2):
             if batched:
                 txn = f"turn-{turn}"
@@ -250,7 +258,36 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
                     tensors[f"{name}/{turn}/post/{layer}"] = value
             if c is not None:
                 check_accounting(runtime, c)
+        torch.cuda.synchronize()
+        metrics["workload_ms"] = (perf_counter() - started) * 1000
         if c is not None:
+            metrics["raw_work"] = c.snapshot()["raw"]
+            metrics["budgets"] = {
+                "hbm": budget.device_bytes, "host_payload": budget.host_payload_bytes,
+                "host_entitlement": host, "pinned": budget.pinned_bytes, "ssd": budget.storage_bytes,
+            }
+            metrics["peak_hbm_bytes"] = store.device_pool.stats().peak_allocated_bytes
+            stats = store.device_residency.stats()
+            metrics["resident_upload_bytes"] = stats.upload_bytes
+            metrics["resident_hits"] = stats.cache_hit_count
+            metrics["adopted_candidate_bytes"] = stats.adopted_candidate_bytes
+            metrics["reclaimed_candidate_bytes"] = stats.reclaimed_candidate_bytes
+            metrics["pipeline_depth_two_layers"] = runtime.metrics.counters().get(
+                "memt_u4_pipeline_depth_two_layers_total", 0)
+            metrics["joint_pipeline_groups"] = runtime.metrics.counters().get(
+                "memt_u4_joint_pipeline_groups_total", 0)
+            if performance:
+                if heads:
+                    assert runtime.metrics.counters().get("memt_u4_head_joint_choices_total", 0) > 0
+                if pipeline:
+                    assert metrics["pipeline_depth_two_layers"] + metrics["joint_pipeline_groups"] > 0
+                if cot:
+                    assert metrics["adopted_candidate_bytes"] > 0
+                if resident:
+                    assert metrics["resident_hits"] > 0
+                metrics["joint_head_choices"] = runtime.metrics.counters().get(
+                    "memt_u4_head_joint_choices_total", 0)
+                return tensors, metrics
             # Tenant's next reservation must not use the other tenant's floor.
             handle = sessions.sessions["a"]
             record = sessions.states.resolve(handle)
@@ -323,6 +360,54 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
         torch.cuda.empty_cache()
 
 
+def u4_ablation(config, blocks, inputs, reference, *, repeats, atol):
+    """Compare managed-state arms with identical quotas, workload and budgets."""
+    page_bytes = next(iter(config.state_shapes.values()))[-2] * next(iter(config.state_shapes.values()))[-1] * 4
+    state_bytes = sum(config.state_shapes[layer][1] * config.state_shapes[layer][2]
+                      * config.state_shapes[layer][3] * 4 for layer in blocks)
+    # Room for every arm to exercise its optional optimization. This is a
+    # roomy correctness/activation point, not the oversize pressure experiment.
+    pool_bytes = max(2 * (state_bytes + 6 * page_bytes), 4096)
+    pinned_bytes = 4 * page_bytes
+    arms = {
+        "u3_joint": {},
+        "residency": {"resident": True},
+        "residency_vabp": {"resident": True, "heads": True},
+        "pipeline": {"pipeline": True},
+        "residency_cot": {"resident": True, "cot": True},
+        "combined": {"resident": True, "heads": True, "pipeline": True, "cot": True},
+    }
+    results = {name: [] for name in arms}
+    budgets = None
+    for repeat in range(repeats):
+        # Rotate arm order to reduce fixed-order bias in repeated manual runs.
+        names = list(arms)
+        shift = repeat % len(names)
+        for name in names[shift:] + names[:shift]:
+            outputs, metrics = run_arm(
+                config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes,
+                pinned_bytes=pinned_bytes, batched=True, performance=True, **arms[name],
+            )
+            metrics["comparison"] = _compare(reference, outputs, label=name, atol=atol)
+            if budgets is None:
+                budgets = metrics["budgets"]
+            assert metrics["budgets"] == budgets, "unequal ablation resource budgets"
+            metrics["h2d_bytes"] = sum(work[1] for work in metrics["raw_work"].values())
+            metrics["d2h_bytes"] = sum(work[2] for work in metrics["raw_work"].values())
+            results[name].append(metrics)
+    return {
+        "budgets": budgets, "repeats": repeats, "arms": {
+            name: {
+                "runs": rows,
+                "median_workload_ms": median(r["workload_ms"] for r in rows),
+                "median_h2d_bytes": median(r["h2d_bytes"] for r in rows),
+                "median_d2h_bytes": median(r["d2h_bytes"] for r in rows),
+            } for name, rows in results.items()
+        },
+        "scope": "worker memory-layer workload including state capture and fences; not end-to-end inference or measured CUDA overlap",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, required=True)
@@ -331,7 +416,11 @@ def main():
     parser.add_argument("--atol", type=float, default=0.0)
     parser.add_argument("--head-vabp", action="store_true")
     parser.add_argument("--pipeline", action="store_true")
+    parser.add_argument("--u4-ablation", action="store_true")
+    parser.add_argument("--u4-repeats", type=int, default=1)
     args = parser.parse_args()
+    if args.u4_repeats < 1:
+        parser.error("--u4-repeats must be positive")
     if not torch.cuda.is_available():
         raise RuntimeError("U3 checkpoint regression requires real CUDA")
     config, blocks = load_memory_blocks(args.checkpoint, layer_count=args.layer_count)
@@ -379,6 +468,10 @@ def main():
             "comparison": _compare(reference, streamed, label="resident_vs_pipeline", atol=args.atol),
             "metrics": pipeline_metrics,
         }
+    if args.u4_ablation:
+        result["u4_ablation"] = u4_ablation(
+            config, blocks, inputs, reference, repeats=args.u4_repeats, atol=args.atol,
+        )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "tensors"}, indent=2))
