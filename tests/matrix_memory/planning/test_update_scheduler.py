@@ -110,7 +110,7 @@ def test_discovery_index_charge_released_on_close():
 
 @pytest.mark.parametrize("schedule,window", [("vabp", 6), ("ve-vabp", 2)])
 @pytest.mark.parametrize("authorized,expected", [(False, (0,)), (True, (5,))])
-def test_protected_scheduler_scores_only_lane_authorized_residents(schedule, window, authorized):
+def test_protected_scheduler_scores_only_lane_authorized_residents(schedule, window, authorized, expected):
     from contextlib import closing
     from memt_stack.matrix_memory.planning.completion import _ProtectedPlanning
     from memt_stack.matrix_memory.planning.update_scheduler import iter_update_candidates
