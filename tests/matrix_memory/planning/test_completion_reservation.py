@@ -423,3 +423,52 @@ def test_optional_planning_credits_retained_until_safe_window_retirement(monkeyp
         owner.close()
         owner.close()
         assert rt._planning_metadata_entries == rt.device_pool.stats().allocated_bytes == 0
+
+
+def _protected_subset(tx, coordinates, calls):
+    def kernel(inputs, output, workspace, tile, stream, transition):
+        calls.append(tile.coordinate)
+        output[...] = inputs.pages[0] + 3
+    return tx.stage_update(
+        UpdateSpec(DESC, tuple(DESC.page_valid_region(q) for q in coordinates)),
+        Policy(), kernel, coordinates=coordinates,
+        options=UpdateExecutionOptions(protected_window=True),
+    )
+
+
+def test_protected_subsets_share_transaction_wide_envelope():
+    with runtime(storage_bytes=2 * DATA.nbytes) as rt:
+        h = rt.create_matrix(DESC, DATA)
+        calls = []
+        with h.snapshot() as old, h.begin_transaction() as tx:
+            tx.reserve_update_pages(COORDS)
+            envelope = tx._completion
+            entries = rt._planning_metadata_entries
+            _protected_subset(tx, COORDS[:2], calls)
+            assert tx._completion is envelope
+            assert rt._planning_metadata_entries == entries
+            assert rt.disk_store.reserved_payload_bytes > 0
+            assert rt.device_pool.stats().allocated_bytes == 0
+            np.testing.assert_array_equal(h.read(), DATA)
+            _protected_subset(tx, COORDS[2:], calls)
+            assert rt.disk_store.reserved_payload_bytes == 0
+            assert tx.commit().committed
+            np.testing.assert_array_equal(h.read(snapshot=old), DATA)
+        assert set(calls) == set(COORDS) and len(calls) == len(COORDS)
+        assert rt._planning_metadata_entries == 0
+        np.testing.assert_array_equal(h.read(), DATA + 3)
+
+
+def test_protected_subset_duplicate_rejected_before_kernel():
+    with runtime() as rt:
+        h = rt.create_matrix(DESC, DATA)
+        calls = []
+        with h.begin_transaction() as tx:
+            tx.reserve_update_pages(COORDS)
+            _protected_subset(tx, COORDS[:1], calls)
+            with pytest.raises(ValueError, match="already staged"):
+                _protected_subset(tx, COORDS[:1], calls)
+            assert calls == list(COORDS[:1])
+        assert rt.device_pool.stats().allocated_bytes == 0
+        assert rt.disk_store.reserved_payload_bytes == rt._planning_metadata_entries == 0
+        np.testing.assert_array_equal(h.read(), DATA)

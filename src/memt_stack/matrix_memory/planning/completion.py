@@ -69,6 +69,17 @@ class CompletionReservation:
                 or array.dtype != np.dtype(tx.descriptor.dtype)):
             raise ValueError("reserved Page payload does not match descriptor")
 
+    def validate_subset(self, tx, coordinates):
+        """Reject overlap or out-of-envelope work before any kernel launch."""
+        coords = tuple(tuple(q) for q in coordinates)
+        selected = frozenset(coords)
+        if (not coords or len(selected) != len(coords)
+                or tx.descriptor != tx.base_descriptor
+                or not selected <= self.coordinates
+                or any(tx._staged_pages.contains(q) for q in selected)):
+            raise ValueError("invalid or already staged completion subset")
+        return selected
+
     def validate_coverage(self, tx):
         if (tx.descriptor != tx.base_descriptor
                 or frozenset(tx._staged_pages.keys()) != self.coordinates):
@@ -379,9 +390,14 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                     alignment = max(alignment, np.dtype(page.dtype).alignment)
                     if 4 * page.byte_length > host_window(runtime):
                         raise ResourceBudgetExceeded("protected input exceeds pageable Host window")
-            coordinates = (tuple(a // p for a, p in zip(region.starts, spec.target.page_shape))
-                           for region in spec.writes)
-            tx.reserve_update_pages(coordinates, _tile_entries=per_plan)
+            coordinates = tuple(tuple(a // p for a, p in zip(region.starts, spec.target.page_shape))
+                                for region in spec.writes)
+            existing = tx._completion is not None
+            if existing:
+                selected = tx._completion.validate_subset(tx, coordinates)
+            else:
+                tx.reserve_update_pages(coordinates, _tile_entries=per_plan)
+                selected = tx._completion.coordinates
             tx._successor_hint = successor_hint if successor_hint is not None and successor_hint.matches(tx, spec.target) else None
             owner = _ProtectedExecution(runtime)
             tx._device_tile_cleanup = owner
@@ -398,6 +414,15 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                 fallback.append("scheduler metadata")
             owner.extra_entries += planning_extra
             try:
+                # A caller-owned envelope may span multiple layer barriers.
+                # Reserve only the missing transient planning credits here;
+                # output and publication reservations remain transaction-owned.
+                if existing:
+                    extra = max(0, per_plan - tx._completion.tile_entries)
+                    if extra:
+                        if not runtime._try_reserve_planning_entries(extra):
+                            raise ResourceBudgetExceeded("completion subset planning exceeds budget")
+                        owner.extra_entries += extra
                 owner.windows.append(ProtectedWindow(runtime, summary.minimum_pool_bytes, alignment=alignment))
                 if options.pipeline_depth == 2 and summary.tile_count > 1:
                     if runtime._try_reserve_planning_entries(per_plan):
@@ -437,7 +462,10 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                         window.finish(tx, transfer=owner)
                 if planning.used:
                     raise RuntimeError("protected planner leaked local credits")
-                tx._completion.validate_coverage(tx)
+                if not all(tx._staged_pages.contains(q) for q in selected):
+                    raise ValueError("completion subset has incomplete coverage")
+                if not existing:
+                    tx._completion.validate_coverage(tx)
                 report = ProtectedExecutionReport(count, summary.max_input_bytes, summary.max_output_bytes,
                                                    summary.max_workspace_bytes, summary.minimum_pool_bytes, depth, schedule,
                                                    sum(w.hits for w in owner.windows),

@@ -159,10 +159,12 @@ def stage_bound_pages(tx, spec, policy, kernel, *, sources=(), options=None, str
 
     if type(tx) is not Transaction:
         raise TypeError("expected ordinary Transaction")
-    if tx._completion is not None:
-        raise ValueError("reserved updates do not support the legacy subset pipeline")
     options = UpdateExecutionOptions(pipeline_depth=2) if options is None else options
-    if not isinstance(options, UpdateExecutionOptions) or options.pipeline_depth != 2:
+    if not isinstance(options, UpdateExecutionOptions):
+        raise ValueError("expected UpdateExecutionOptions")
+    if tx._completion is not None and not options.protected_window:
+        raise ValueError("reserved updates do not support the legacy subset pipeline")
+    if not options.protected_window and options.pipeline_depth != 2:
         raise ValueError("bound page staging requires depth 2")
     with tx.runtime._execution_lock:
         tx._ensure_open()
@@ -178,6 +180,11 @@ def stage_bound_pages(tx, spec, policy, kernel, *, sources=(), options=None, str
             coordinates = tuple(coordinates)
             with _planning_declaration(tx.runtime, spec, coordinates):
                 admission = UpdateAdmission(bound, policy, tuple(sources), tuple(coordinates))
+                if options.protected_window:
+                    if tx._completion is None:
+                        raise ValueError("protected subset staging requires a transaction-wide reservation")
+                    from .completion import stage_protected_update
+                    return stage_protected_update(tx, admission, kernel, stream=stream, options=options)
                 return stage_update_pipeline(
                     tx, admission, kernel, stream=stream, schedule=options.schedule,
                     ready_window=options.ready_window, scratch=options.scratch,
