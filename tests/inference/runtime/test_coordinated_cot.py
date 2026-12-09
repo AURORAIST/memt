@@ -31,10 +31,12 @@ def test_candidate_claim_moves_without_copy_or_refund(device, pages, commit, ret
     with Runtime.open(device=device, budget=budget) as rt:
         host = rt.page_store.cache.capacity_bytes
         caps = {"hbm": 4096, "host": host, "ssd": 4096}
-        # One cold window needs 272 bytes; each optional page adds 16.
-        # Exact quotas exercise full, partial and zero retention.
+        # CPU and CUDA use different DevicePool alignment. Match the
+        # protected plan's input/output layout, not a CUDA-only constant.
+        alignment = max(rt.device_pool.alignment, np.dtype(desc.dtype).alignment)
+        window_bytes = ((16 + alignment - 1) // alignment) * alignment + 16
         quota = dict(caps)
-        quota["hbm"] = 272 + 16 * retained
+        quota["hbm"] = window_bytes + 16 * retained
         c = StateCoordinator(caps, [TenantQuota("a", tuple(quota.items()))],
                              CostProfile("cot", (1,) * 8), quantum=128, max_cost=1024)
         rt.configure_backing_tenants({"a": {"host": host, "ssd": 4096}}, authority=c.physical)
