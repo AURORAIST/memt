@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 
-from .residency_authority import audit_prepared_windows, assert_hbm_inventory
+from .residency_authority import assert_hbm_inventory, audit_prepared_windows
 
 
 @dataclass(frozen=True)
@@ -129,7 +129,7 @@ def _cleanup(group, lanes):
             for claim in (*a._resources, *(record.claim for record in a._outputs.values())):
                 if claim in c.physical._claims:
                     c.physical.uncertain(claim)
-    if c._group is group and all(l.state == "selected" for l in group._lanes.values()):
+    if c._group is group and all(lane.state == "selected" for lane in group._lanes.values()):
         if not c.physical.frozen:
             try:
                 group.abandon()
@@ -148,12 +148,12 @@ def prepare_native_group(group, lanes):
     retry occurs. Keep all execution and settlement inside this context.
     """
     lanes = tuple(lanes)
-    if not lanes or tuple(l.authority.operation for l in lanes) != group.operations:
+    if not lanes or tuple(lane.authority.operation for lane in lanes) != group.operations:
         raise ValueError("native lanes must match the selected group order")
     runtime = lanes[0].transaction.runtime
-    if any(l.transaction.runtime is not runtime or l.authority.group is not group
-           or l.authority.residency is not runtime.device_residency._residency_authority
-           or l.authority._bound or l.authority._done for l in lanes):
+    if any(lane.transaction.runtime is not runtime or lane.authority.group is not group
+           or lane.authority.residency is not runtime.device_residency._residency_authority
+           or lane.authority._bound or lane.authority._done for lane in lanes):
         raise ValueError("native group requires one runtime and fresh authorities")
     with runtime._execution_lock:
         try:
