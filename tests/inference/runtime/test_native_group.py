@@ -11,7 +11,7 @@ from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, Resourc
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-@pytest.mark.parametrize("scenario", ["success", "second_refused", "stale", "untracked"])
+@pytest.mark.parametrize("scenario", ["success", "cancel_before_start", "unknown_event", "second_refused", "stale", "untracked"])
 def test_joint_native_prepare_actual_windows(device, scenario):
     if device.startswith("cuda"):
         import torch
@@ -63,6 +63,22 @@ def test_joint_native_prepare_actual_windows(device, scenario):
                         auth.finish()
                         auth.retire()
                     assert c.snapshot()["state"] == "idle"
+            elif scenario == "cancel_before_start":
+                with prepare_native_group(group, lanes):
+                    assert c.snapshot()["state"] == "group"
+                assert c.snapshot()["state"] == "idle"
+                assert all(auth.receipt.cancelled for auth in authorities)
+            elif scenario == "unknown_event":
+                with prepare_native_group(group, lanes) as grants:
+                    group.start()
+                    group.submit(grants[0], 0, ops[0].upper)
+                assert c.snapshot()["frozen"]
+                assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] == 1024
+                assert rt.device_pool.stats().allocated_bytes == 0
+                assert all(tx._device_candidate_failed for tx in (ta, tb))
+                ta.rollback()
+                tb.rollback()
+                return
             else:
                 rogue = rt.device_pool.allocate(512, owner="untracked") if scenario == "untracked" else None
                 try:

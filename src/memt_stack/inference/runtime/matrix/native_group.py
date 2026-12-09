@@ -46,6 +46,18 @@ def _cleanup(group, lanes):
     """Known pre-launch failure returns resources; unknown work never refunds."""
     c = group.coordinator
     errors = []
+    # Detect unknown work before any peer can be cancelled and refunded.
+    # A submitted service event is authoritative even if local bookkeeping
+    # failed before inserting the corresponding window into _pending.
+    if c._group is group:
+        for lane in lanes:
+            a = lane.authority
+            state = group._lanes.get(a.operation)
+            if (state is not None and state.state == "started"
+                    and (a._pending or any(event[1] is None
+                                           for event in state.service.events.values()))):
+                group.unknown(a.grant)
+                break
     for lane in reversed(lanes):
         a = lane.authority
         if a._done:
