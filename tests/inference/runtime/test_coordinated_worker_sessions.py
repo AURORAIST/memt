@@ -70,7 +70,8 @@ def test_worker_sessions_preserve_trusted_tenant_across_state_lifetimes():
         assert not any(c.physical.snapshot()["backing_commitments"].values())
 
 
-def test_native_service_automatically_grants_query_and_update_cuda():
+@pytest.mark.parametrize("batched", [False, True])
+def test_native_service_automatically_grants_query_and_update_cuda(batched):
     import torch
 
     from tests.inference.fixtures.state_fixtures import batch
@@ -89,11 +90,12 @@ def test_native_service_automatically_grants_query_and_update_cuda():
         )
         pool = PagedStatePool(
             {0: (1, 1, 2, 2), 1: (1, 1, 2, 2)}, max_sessions_per_rank=2,
-            max_inflight_commits_per_rank=1, device="cuda:0", external_storage=True,
+            max_inflight_commits_per_rank=2 if batched else 1, device="cuda:0", external_storage=True,
         )
         runtime = MemoryRuntime(
             pool, gmmr_runtime=matrix, gmmr_page_bytes=16, gmmr_native=True,
             backing_coordinator=c, tenant_resolver={"alice": "a", "bob": "b"}.get,
+            coordinated_batch=batched,
         )
         sessions = runtime.worker_sessions
 
@@ -117,7 +119,7 @@ def test_native_service_automatically_grants_query_and_update_cuda():
 
                 if request.commit:
                     def launch(operands, source, output):
-                        torch.add(source, 1, out=output)
+                        torch.add(source, float(request.hidden[0, 0].item()) + 1, out=output)
 
                     writer = bindings.writers[0]
                     writer.write_native_heads(
@@ -161,6 +163,56 @@ def test_native_service_automatically_grants_query_and_update_cuda():
                 sessions.publish(session, "t")
                 forward(f"memt|{session}|query|after")
                 torch.testing.assert_close(out, torch.ones_like(out))
+            if batched:
+                def multi(rids, txns, values, *, fail=False):
+                    for rid, txn in zip(rids, txns, strict=True):
+                        sessions.prepare(rid, txn)
+                    runtime.begin(batch(rids, [1] * len(rids)))
+                    values = torch.tensor(values, device="cuda:0", dtype=torch.bfloat16).view(-1, 1)
+                    result = torch.empty_like(values)
+                    try:
+                        with patch.object(runtime, "matrix_adapter", side_effect=lambda layer, block: Adapter(layer)):
+                            runtime.run_layer(0, values, result, object())
+                            if not fail:
+                                runtime.run_layer(1, values, result, object())
+                        runtime.finish(not fail)
+                    finally:
+                        if runtime.plan is not None:
+                            runtime.finish(False)
+                    for rid in rids:
+                        sessions.fence(rid.split("|")[1], rid)
+                    assert c.snapshot()["state"] == "idle"
+                    assert matrix.device_pool.stats().allocated_bytes == 0
+                    return result
+
+                # Both writes stage separately, use the shared pool sequentially,
+                # and must remain invisible until each session publishes.
+                sessions.begin("alice", "batch")
+                sessions.begin("bob", "batch")
+                multi(["memt|alice|commit:1|batch", "memt|bob|commit:1|batch"],
+                      ["batch", "batch"], [1, 3])
+                sessions.publish("alice", "batch")
+                sessions.publish("bob", "batch")
+                result = multi(["memt|bob|query|joint", "memt|alice|query|joint"],
+                               [None, None], [0, 0])
+                torch.testing.assert_close(result, torch.tensor([[5], [3]], device="cuda:0", dtype=torch.bfloat16))
+                # A commit can coexist with a different tenant's read.
+                sessions.begin("alice", "mixed")
+                result = multi(["memt|bob|query|mixed", "memt|alice|commit:1|mixed"],
+                               [None, "mixed"], [0, 0])
+                torch.testing.assert_close(result[0], torch.tensor([5], device="cuda:0", dtype=torch.bfloat16))
+                sessions.publish("alice", "mixed")
+                # Fail the whole forward after one completed layer; no private
+                # writer may become visible and both reservations must unwind.
+                sessions.begin("alice", "fail")
+                sessions.begin("bob", "fail")
+                multi(["memt|alice|commit:1|fail", "memt|bob|commit:1|fail"],
+                      ["fail", "fail"], [9, 9], fail=True)
+                sessions.abort("alice", "fail")
+                sessions.abort("bob", "fail")
+                result = multi(["memt|alice|query|afterfail", "memt|bob|query|afterfail"],
+                               [None, None], [0, 0])
+                torch.testing.assert_close(result, torch.tensor([[4], [5]], device="cuda:0", dtype=torch.bfloat16))
         finally:
             runtime.close()
         assert not any(c.physical.snapshot()["backing_commitments"].values())

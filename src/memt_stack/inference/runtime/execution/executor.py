@@ -50,6 +50,7 @@ class MemoryRuntime:
         gmmr_ready_window=8,
         backing_coordinator=None,
         tenant_resolver=None,
+        coordinated_batch=False,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -122,6 +123,9 @@ class MemoryRuntime:
         self._owned_matrix_runtime = None
         self._owned_matrix_closed = False
         self.coordinated_native = backing_coordinator is not None and gmmr_native
+        if type(coordinated_batch) is not bool or (coordinated_batch and not self.coordinated_native):
+            raise ValueError("Coordinated batch requires coordinated native execution")
+        self.coordinated_batch = coordinated_batch
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -307,7 +311,7 @@ class MemoryRuntime:
             for rid in (forward_batch.rids or [])
         ]
         plan = StepPlan.from_batch(batch)
-        if self.gmmr_native and len(plan.samples) > 1:
+        if self.gmmr_native and len(plan.samples) > 1 and not self.coordinated_batch:
             raise ValueError("Native GMMR R2c supports one memory sample per forward")
         if self.coordinated_native and plan.samples:
             c = self.backing_coordinator
@@ -318,7 +322,7 @@ class MemoryRuntime:
         if self.external_storage:
             if graph:
                 raise ValueError("GMMR reference mode does not support graph capture")
-            if sum(s.request.operation == "commit" for s in plan.samples) > 1:
+            if not self.coordinated_batch and sum(s.request.operation == "commit" for s in plan.samples) > 1:
                 raise ValueError("GMMR reference mode supports one commit per forward")
         if self.pool.host_backed and plan.token_count > getattr(
             self.pool, "matrix_max_tokens", 256
@@ -404,45 +408,79 @@ class MemoryRuntime:
                 batch_request_id = (
                     ",".join(sample.request.rid for sample in plan.samples) or None
                 )
-                matrix_step = self._matrix_bridge.step(
-                    access, request_id=batch_request_id
-                )
-                for sample in plan.samples:
-                    binding = resolved[sample.request.rid]
-                    if self.external_storage:
-                        tenant_id = self.worker_sessions.states.inspect(binding.handle).tenant_id
-                    else:
-                        tenant_id = (
-                            None if self.tenancy is None
-                            else self.tenancy.tenant_for_session(sample.request.session)
-                        )
-                    if sample.request.operation == "commit":
-                        matrix_step.add_writer(
-                            binding.slot_id,
-                            binding.write_slot_id,
-                            update,
-                            consumer=self._matrix_contract.compatibility,
-                            tenant_id=tenant_id,
-                        )
-                    else:
-                        matrix_step.add_reader(
-                            binding.slot_id,
-                            consumer=self._matrix_contract.compatibility,
-                            tenant_id=tenant_id,
-                        )
-                if self.coordinated_native:
+                if self.coordinated_batch and len(plan.samples) > 1:
+                    from memt_stack.inference.runtime.matrix.coordinated_batch import CoordinatedBatch
+
+                    # Retain the batch owner before any child setup may fail.
+                    matrix_step = CoordinatedBatch()
                     from memt_stack.inference.runtime.matrix.native_dispatch import NativeDispatch
 
-                    sample = plan.samples[0]
-                    binding = resolved[sample.request.rid]
-                    prepared = self.worker_sessions.requests[sample.request.rid]
-                    matrix_step.native_dispatch = NativeDispatch(
-                        self.backing_coordinator, matrix_step, sample.request,
-                        prepared, binding, self.worker_sessions,
-                        write_operation=writes.get(sample.request.rid),
+                    for sample in plan.samples:
+                        rid = sample.request.rid
+                        binding = resolved[rid]
+                        commit = sample.request.operation == "commit"
+                        tenant = self.worker_sessions.states.inspect(binding.handle).tenant_id
+                        child = self._matrix_bridge.step(
+                            AccessPlan(regions, regions if commit else ()), request_id=rid,
+                        )
+                        matrix_step.add(rid, child)
+                        if commit:
+                            child.add_writer(
+                                binding.slot_id, binding.write_slot_id, UpdatePlan(regions),
+                                consumer=self._matrix_contract.compatibility, tenant_id=tenant,
+                            )
+                        else:
+                            child.add_reader(
+                                binding.slot_id, consumer=self._matrix_contract.compatibility,
+                                tenant_id=tenant,
+                            )
+                        child.native_dispatch = NativeDispatch(
+                            self.backing_coordinator, child, sample.request,
+                            self.worker_sessions.requests[rid], binding, self.worker_sessions,
+                            write_operation=writes.get(rid),
+                        )
+                        if commit:
+                            child._writer.reserve_native_update()
+                else:
+                    matrix_step = self._matrix_bridge.step(
+                        access, request_id=batch_request_id
                     )
-                    if matrix_step._writer is not None:
-                        matrix_step._writer.reserve_native_update()
+                    for sample in plan.samples:
+                        binding = resolved[sample.request.rid]
+                        if self.external_storage:
+                            tenant_id = self.worker_sessions.states.inspect(binding.handle).tenant_id
+                        else:
+                            tenant_id = (
+                                None if self.tenancy is None
+                                else self.tenancy.tenant_for_session(sample.request.session)
+                            )
+                        if sample.request.operation == "commit":
+                            matrix_step.add_writer(
+                                binding.slot_id,
+                                binding.write_slot_id,
+                                update,
+                                consumer=self._matrix_contract.compatibility,
+                                tenant_id=tenant_id,
+                            )
+                        else:
+                            matrix_step.add_reader(
+                                binding.slot_id,
+                                consumer=self._matrix_contract.compatibility,
+                                tenant_id=tenant_id,
+                            )
+                    if self.coordinated_native:
+                        from memt_stack.inference.runtime.matrix.native_dispatch import NativeDispatch
+
+                        sample = plan.samples[0]
+                        binding = resolved[sample.request.rid]
+                        prepared = self.worker_sessions.requests[sample.request.rid]
+                        matrix_step.native_dispatch = NativeDispatch(
+                            self.backing_coordinator, matrix_step, sample.request,
+                            prepared, binding, self.worker_sessions,
+                            write_operation=writes.get(sample.request.rid),
+                        )
+                        if matrix_step._writer is not None:
+                            matrix_step._writer.reserve_native_update()
         except BaseException as error:
             # No model layer has started, so cancellation can preserve contents.
             if self.external_storage:
@@ -642,6 +680,8 @@ class MemoryRuntime:
         return output
 
     def _run_prepared(self, layer, hidden, output, compute):
+        if self.coordinated_batch and len(self.plan.samples) > 1:
+            return self._run_coordinated_batch(layer, hidden, output, compute)
         if (
             self.padded_decode_query
             and self.slot_read
@@ -698,6 +738,32 @@ class MemoryRuntime:
             else:
                 output.index_copy_(0, group.indices, residual)
 
+    def _run_coordinated_batch(self, layer, hidden, output, compute):
+        """Independent token spans and candidate transactions; one window at a time.
+
+        All samples of this layer are ready. Rotate the deterministic starting
+        sample across layers; full cost-based Head-level selection is separate.
+        """
+        samples = self.plan.samples
+        shift = len(self._layers) % len(samples)
+        for sample in samples[shift:] + samples[:shift]:
+            rid = sample.request.rid
+            commit = sample.request.operation == "commit"
+            if not commit and not self.worker_sessions.memory_read[sample.request.session]:
+                continue
+            binding = self._resolved_states[rid]
+            rows = hidden[sample.start:sample.stop]
+            result, final = self._execute_matrix(
+                layer, compute, rows, (binding.slot_id,), (len(rows),),
+                (binding.write_slot_id,) if commit else None,
+                matrix_step=self._matrix_step.child(rid),
+            )
+            if final is not None or result.shape != output[sample.start:sample.stop].shape or result.dtype != output.dtype:
+                raise RuntimeError("Coordinated sample output invariant violated")
+            output[sample.start:sample.stop].copy_(result)
+            self.metrics.increment("memt_coordinated_batch_samples_total")
+        self.metrics.increment("memt_coordinated_batch_layers_total")
+
     def matrix_adapter(self, layer, compute):
         from memt_stack.inference.models.common.matrix_adapter import (
             MemTMatrixAdapter,
@@ -731,10 +797,11 @@ class MemoryRuntime:
         return adapter
 
     def _execute_matrix(
-        self, layer, compute, rows, read_slots, lengths, write_slots=None
+        self, layer, compute, rows, read_slots, lengths, write_slots=None, *, matrix_step=None
     ):
         from memt_stack.inference.models.common.matrix_adapter import NativeRequest
 
+        step = self._matrix_step if matrix_step is None else matrix_step
         adapter = self.matrix_adapter(layer, compute)
         if self.pool.host_backed:
             # Full packed projections/gates/output and per-head writer operands.
@@ -750,7 +817,7 @@ class MemoryRuntime:
                 )
             pages.workspace_peak = max(getattr(pages, "workspace_peak", 0), workspace)
             self._matrix_ledger.record_scratch_peak(
-                None, self._matrix_step.request_id, workspace
+                None, step.request_id, workspace
             )
         request = NativeRequest(rows, tuple(lengths), write_slots is not None)
         if adapter._tiled_enabled:
@@ -769,7 +836,7 @@ class MemoryRuntime:
                         write_id is not None,
                         adapter.slice_context(context, offset, offset + length),
                     )
-                    self._matrix_step.run_tiled(adapter, read_id, write_id, item)
+                    step.run_tiled(adapter, read_id, write_id, item)
                     outputs.append(adapter.take_tiled_output()[0])
                 offset += length
             return torch.cat(outputs), None
@@ -777,7 +844,7 @@ class MemoryRuntime:
             raise ValueError(
                 "Host-backed execution requires a TILED-capable model adapter"
             )
-        bindings = self._matrix_step.bindings(read_slots, write_slots)
+        bindings = step.bindings(read_slots, write_slots)
         self.last_gmmr_page_report = None
         if self.gmmr_native:
             result = adapter.execute_gmmr_native(
@@ -786,8 +853,8 @@ class MemoryRuntime:
                 live_schedule=self.matrix_memory_vabp,
                 ready_window=self.gmmr_ready_window,
             )
-            if self._matrix_step is not None:
-                self.last_gmmr_page_report = self._matrix_step.last_page_report
+            if step is not None:
+                self.last_gmmr_page_report = step.last_page_report
             return result
         return adapter.execute(bindings, request)
 
