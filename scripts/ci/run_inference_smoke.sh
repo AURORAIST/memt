@@ -44,8 +44,8 @@ env -u LD_LIBRARY_PATH \
   --host 127.0.0.1 --port "${PORT}" --state-directory "${STATE_DIR}" \
   --tp-size 1 --ep 1 --dp-size 1 --max-sessions-per-rank 2 \
   --max-inflight-commits-per-rank 1 --min-kv-tokens 256 \
-  --context-length 8192 --max-prefill-tokens 4096 --max-total-tokens 16384 \
-  --max-running-requests 2 --mem-fraction-static 0.2 --dtype bfloat16 \
+  --context-length 8192 --max-prefill-tokens 4096 --max-total-tokens 8192 \
+  --max-running-requests 2 --mem-fraction-static 0.3 --dtype bfloat16 \
   --attention-backend triton --linear-attn-backend triton \
   --moe-runner-backend triton --sampling-backend pytorch \
   --mamba-ssm-dtype float32 --disable-custom-all-reduce \
