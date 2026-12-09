@@ -21,6 +21,7 @@ from memt_sglang.protocol import CapacityError
 class Resource(StrEnum):
     HBM = "hbm"
     HOST = "host"
+    SSD = "ssd"
     STAGING = "staging"
     CANDIDATE = "candidate"
     DOUBLE_BUFFER = "double_buffer"
