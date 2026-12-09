@@ -55,6 +55,7 @@ class WorkerSessions:
         if tenant_resolver is not None and not callable(tenant_resolver):
             raise TypeError("tenant_resolver must be a trusted worker callable")
         self._tenant_resolver = tenant_resolver
+        self.retire_prepared = None
         self.metrics = metrics or RuntimeMetrics()
         self.tracer = tracer or RuntimeTracer()
         self.states = StateRegistry(pool, host_pool=host_pool)
@@ -362,6 +363,8 @@ class WorkerSessions:
         for key, record in list(self.requests.items()):
             if record.request.session != session or (rid is not None and key != rid):
                 continue
+            if self.retire_prepared is not None:
+                self.retire_prepared(key)
             del self.requests[key]
             if record.request.operation == "commit" and not record.complete:
                 self.transactions[session].receipts[record.receipt] = (

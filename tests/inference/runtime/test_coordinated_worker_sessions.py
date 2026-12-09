@@ -2,7 +2,7 @@
 
 import pytest
 
-from memt_stack.inference.protocol import SessionError
+from memt_stack.inference.protocol import CapacityError, SessionError
 from memt_stack.inference.runtime.execution.executor import MemoryRuntime
 from memt_stack.inference.runtime.state.paged import PagedStatePool
 from memt_stack.inference.runtime.state_coordination import CostProfile, StateCoordinator
@@ -84,7 +84,7 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
         host = matrix.page_store.cache.capacity_bytes
         c = StateCoordinator(
             {"hbm": 4096, "host": host, "ssd": 4096},
-            [TenantQuota("a", (("hbm", 2048), ("ssd", 2048))),
+            [TenantQuota("a", (("hbm", 2048), ("ssd", 96))),
              TenantQuota("b", (("hbm", 2048), ("ssd", 2048)))],
             CostProfile("worker-native", (1,) * 8), quantum=128, max_cost=1024,
         )
@@ -139,6 +139,7 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
 
         def forward(rid, txn=None):
             sessions.prepare(rid, txn)
+            runtime.prepare_coordinated_request(rid)
             runtime.begin(batch([rid]))
             try:
                 with patch.object(runtime, "matrix_adapter", side_effect=lambda layer, block: Adapter(layer)):
@@ -167,6 +168,7 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
                 def multi(rids, txns, values, *, fail=False):
                     for rid, txn in zip(rids, txns, strict=True):
                         sessions.prepare(rid, txn)
+                        runtime.prepare_coordinated_request(rid)
                     runtime.begin(batch(rids, [1] * len(rids)))
                     values = torch.tensor(values, device="cuda:0", dtype=torch.bfloat16).view(-1, 1)
                     result = torch.empty_like(values)
@@ -184,6 +186,37 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
                     assert c.snapshot()["state"] == "idle"
                     assert matrix.device_pool.stats().allocated_bytes == 0
                     return result
+
+                # A owns 32 bytes of published state. Another real 32-byte
+                # object leaves insufficient room for its destination AND
+                # staged output, while Bob can still run independently.
+                extra = matrix.create_matrix(runtime._matrix_bridge.descriptor, tenant_id="a")
+                sessions.begin("alice", "pressure")
+                blocked = "memt|alice|commit:1|pressure"
+                sessions.prepare(blocked, "pressure")
+                with pytest.raises(CapacityError, match="state capacity exhausted"):
+                    runtime.prepare_coordinated_request(blocked)
+                assert blocked not in sessions.requests
+                assert not runtime._prepared_matrix_steps
+                assert matrix.device_pool.stats().allocated_bytes == 0
+                forward("memt|bob|query|while-blocked")
+                torch.testing.assert_close(out, torch.ones_like(out))
+                sessions.abort("alice", "pressure")
+                matrix.delete_matrix(extra)
+                matrix.collect_garbage()
+
+                # Cancellation of an admitted but not yet launched write
+                # must release the exact reserved bytes without a GPU grant.
+                sessions.begin("alice", "queued-cancel")
+                queued = "memt|alice|commit:1|queued-cancel"
+                sessions.prepare(queued, "queued-cancel")
+                runtime.prepare_coordinated_request(queued)
+                assert queued in runtime._prepared_matrix_steps
+                assert matrix.disk_store.reserved_payload_bytes == 32
+                sessions.fence("alice", queued)
+                assert matrix.disk_store.reserved_payload_bytes == 0
+                assert not runtime._prepared_matrix_steps
+                sessions.abort("alice", "queued-cancel")
 
                 # Both writes stage separately, use the shared pool sequentially,
                 # and must remain invisible until each session publishes.

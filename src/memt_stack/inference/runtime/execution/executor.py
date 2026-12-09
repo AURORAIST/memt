@@ -8,7 +8,7 @@ from copy import copy
 
 import torch
 
-from memt_stack.inference.protocol import SessionError
+from memt_stack.inference.protocol import CapacityError, SessionError
 from memt_stack.inference.runtime.features import enabled
 from memt_stack.inference.runtime.metrics import RuntimeMetrics
 from memt_stack.inference.runtime.rank.agreement import RankAgreement
@@ -184,6 +184,9 @@ class MemoryRuntime:
         self._matrix_bridge = None
         self._matrix_contract = None
         self._matrix_step = None
+        self._prepared_matrix_steps = {}
+        if self.coordinated_native:
+            self.worker_sessions.retire_prepared = self._retire_prepared_matrix_step
         self._matrix_ledger = None
         from memt_stack.inference.runtime.matrix.compatibility import (
             CompatibilityDescriptor,
@@ -298,6 +301,70 @@ class MemoryRuntime:
                     self.residency.cancel(self._residency_lease)
                 self._clear_step()
             raise
+
+    def _retire_prepared_matrix_step(self, rid):
+        child = self._prepared_matrix_steps.get(rid)
+        if child is not None:
+            child.close()
+            del self._prepared_matrix_steps[rid]
+
+    @state_locked
+    def prepare_coordinated_request(self, rid):
+        """Reserve the real private SSD output before forwarding to SGLang.
+
+        The queued child holds its own snapshot and CompletionReservation.
+        No GPU window is allocated here. Ownership moves to the forward step
+        exactly once, or is retired by the normal WorkerSessions fence.
+        """
+        if not self.coordinated_native:
+            return
+        from memt_stack.inference.runtime.matrix.plans import AccessPlan, UpdatePlan
+        from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
+
+        sessions = self.worker_sessions
+        registry = sessions.states
+        prepared = sessions.requests[rid]
+        if prepared.complete or rid in self._prepared_matrix_steps:
+            return
+        try:
+            if self.plan is not None:
+                raise SessionError("Cannot prepare coordinated state during a forward")
+            c = self.backing_coordinator
+            if c.frozen or c.physical.frozen or c.snapshot()["state"] != "idle":
+                raise SessionError("Coordinated native worker requires recovery")
+            if prepared.request.operation != "commit":
+                registry.materialize(prepared.state_handle)
+                return
+            source = sessions.commit_source(rid)
+            registry.materialize(source)
+            registry.materialize_destination(prepared.state_handle)
+            src = registry.inspect(source)
+            dst = registry.inspect(prepared.state_handle)
+            regions = tuple(d.region for d in self._matrix_contract.matrices)
+            child = self._matrix_bridge.step(AccessPlan(regions, regions), request_id=rid)
+            self._prepared_matrix_steps[rid] = child
+            child.add_writer(
+                src.external_slot.slot_id, dst.external_slot.slot_id, UpdatePlan(regions),
+                consumer=self._matrix_contract.compatibility, tenant_id=src.tenant_id,
+            )
+            child._writer.reserve_native_update()
+        except BaseException as error:
+            try:
+                sessions.fence(prepared.request.session, rid)
+            except BaseException as cleanup:
+                raise OSError("Prepared state cleanup remains owned; recover session") from cleanup
+            if isinstance(error, (ResourceBudgetExceeded, CapacityError)):
+                self.metrics.increment("memt_coordinated_preflight_rejected_total")
+                raise CapacityError("Coordinated state capacity exhausted; abort and retry the request") from error
+            raise
+
+    def _take_prepared_matrix_step(self, rid, access):
+        child = self._prepared_matrix_steps.get(rid)
+        if child is None:
+            return self._matrix_bridge.step(access, request_id=rid)
+        if child.access != access:
+            raise SessionError("Prepared matrix access changed before forward")
+        return self._prepared_matrix_steps.pop(rid)
 
     def _begin_local(self, forward_batch, graph) -> StepPlan:
         if self.plan is not None:
@@ -424,8 +491,8 @@ class MemoryRuntime:
                         binding = resolved[rid]
                         commit = sample.request.operation == "commit"
                         tenant = self.worker_sessions.states.inspect(binding.handle).tenant_id
-                        child = self._matrix_bridge.step(
-                            AccessPlan(regions, regions if commit else ()), request_id=rid,
+                        child = self._take_prepared_matrix_step(
+                            rid, AccessPlan(regions, regions if commit else ()),
                         )
                         matrix_step.add(rid, child)
                         if commit:
@@ -443,12 +510,13 @@ class MemoryRuntime:
                             self.worker_sessions.requests[rid], binding, self.worker_sessions,
                             write_operation=writes.get(rid),
                         )
-                        if commit:
+                        if commit and child._writer.transaction._completion is None:
                             child._writer.reserve_native_update()
                 else:
-                    matrix_step = self._matrix_bridge.step(
-                        access, request_id=batch_request_id
-                    )
+                    if self.coordinated_native and len(plan.samples) == 1:
+                        matrix_step = self._take_prepared_matrix_step(batch_request_id, access)
+                    else:
+                        matrix_step = self._matrix_bridge.step(access, request_id=batch_request_id)
                     for sample in plan.samples:
                         binding = resolved[sample.request.rid]
                         if self.external_storage:
@@ -485,7 +553,8 @@ class MemoryRuntime:
                             prepared, binding, self.worker_sessions,
                             write_operation=writes.get(sample.request.rid),
                         )
-                        if matrix_step._writer is not None:
+                        if (matrix_step._writer is not None
+                                and matrix_step._writer.transaction._completion is None):
                             matrix_step._writer.reserve_native_update()
         except BaseException as error:
             # No model layer has started, so cancellation can preserve contents.
@@ -607,6 +676,7 @@ class MemoryRuntime:
                 "memt_coordinated_hbm_allocated_bytes": runtime.device_pool.stats().allocated_bytes,
                 "memt_coordinated_frozen": int(service["frozen"] or c.physical.frozen),
                 "memt_coordinated_idle": int(service["state"] == "idle"),
+                "memt_coordinated_prepared_writers": len(self._prepared_matrix_steps),
             })
             for tier, value in physical["backing_commitments"].items():
                 gauges[f"memt_coordinated_{tier}_committed_bytes"] = value

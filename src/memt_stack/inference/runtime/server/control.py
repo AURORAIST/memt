@@ -290,6 +290,8 @@ class WorkerControl:
             envelope.get("transaction"),
             receipt=envelope.get("receipt"),
         )
+        if getattr(self.runtime, "coordinated_native", False):
+            self.runtime.prepare_coordinated_request(envelope["request_id"])
         from memt_stack.inference.runtime.features import enabled
 
         if enabled("NATIVE_RADIX_CACHE"):
