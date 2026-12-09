@@ -117,7 +117,7 @@ class MatrixMemoryWindowProvider:
     Fail closed on unknown work/retirement, retain the actual buffer and claim,
     and require an explicit worker recovery. No automatic re-execution.
     """
-    def __init__(self, runtime, coordinator, *, provider_id="matrix-memory-window"):
+    def __init__(self, runtime, coordinator, *, provider_id="matrix-memory-window", residency=None):
         from memt_stack.matrix_memory import Runtime
         if not isinstance(runtime, Runtime) or runtime.device_pool is None:
             raise TypeError("managed GMMR Runtime required")
@@ -125,8 +125,12 @@ class MatrixMemoryWindowProvider:
         self.pool = runtime.device_pool
         self.provider_id = provider_id
         self.cuda = self.pool.device.startswith("cuda")
+        self.residency = residency
+        if (residency is not None and (residency.runtime is not runtime
+                or residency.coordinator is not coordinator)):
+            raise ValueError("wrong residency authority")
         if (coordinator.physical.budgets.get("hbm") != self.pool.capacity_bytes
-                or self.pool.stats().allocated_bytes or runtime.retain_backed_outputs):
+                or (residency is None and (self.pool.stats().allocated_bytes or runtime.retain_backed_outputs))):
             raise ValueError("exclusive empty DevicePool and matching window budget required")
         self._buffer = self._lease = self._window = None
         self._busy = False
@@ -141,6 +145,7 @@ class MatrixMemoryWindowProvider:
         Returns (Operation, host_result, CostReceipt), or None for no work.
         A failed preflight must not launch a kernel or refund an unknown extent.
         """
+        from memt_stack.inference.runtime.tenancy import TenantQuotaError
         from memt_stack.matrix_memory.errors import DeviceOutOfMemory
         from memt_stack.matrix_memory.planning.completion import ProtectedWindow
         if not callable(revalidate):
@@ -151,7 +156,9 @@ class MatrixMemoryWindowProvider:
                 raise RuntimeError("provider already owns a window")
             self._busy = True
         try:
-            if self.pool.stats().allocated_bytes:
+            if self.residency is not None:
+                self.residency.assert_tracked()
+            elif self.pool.stats().allocated_bytes:
                 raise RuntimeError("untracked DevicePool allocation")
             candidates = {}
             for request in requests:
@@ -169,23 +176,34 @@ class MatrixMemoryWindowProvider:
             if op is None:
                 return None
             req = candidates[op]
-            try:
-                claim = c.physical.reserve(op.owner, "hbm", req.nbytes)
-            except BaseException:
-                c.abandon(op)
-                raise
-            c.physical.begin_prepare(claim)
-            try:
-                self._window = ProtectedWindow(self.runtime, req.nbytes,
-                                               alignment=req.alignment, optional=True)
-                self._buffer = self._window.buffer
-            except DeviceOutOfMemory:
-                c.physical.cancel(claim, confirmed_no_allocation=True)
-                c.abandon(op)
-                raise
-            except BaseException:
-                c.physical.uncertain(claim)
-                raise
+            while True:
+                try:
+                    claim = c.physical.reserve(op.owner, "hbm", req.nbytes)
+                except TenantQuotaError:
+                    if self.residency is not None and self.residency.reclaim_one(op.owner.tenant):
+                        continue
+                    c.abandon(op)
+                    raise
+                except BaseException:
+                    c.abandon(op)
+                    raise
+                c.physical.begin_prepare(claim)
+                try:
+                    self._window = ProtectedWindow(self.runtime, req.nbytes,
+                                                   alignment=req.alignment, optional=True)
+                    self._buffer = self._window.buffer
+                    break
+                except DeviceOutOfMemory:
+                    c.physical.cancel(claim, confirmed_no_allocation=True)
+                    if self.residency is not None and self.residency.reclaim_one(
+                        op.owner.tenant, own_only=False,
+                    ):
+                        continue
+                    c.abandon(op)
+                    raise
+                except BaseException:
+                    c.physical.uncertain(claim)
+                    raise
             buf = self._buffer
             key = AllocationKey("hbm", self.pool.pool_id, buf.allocation_id, buf.generation)
             try:

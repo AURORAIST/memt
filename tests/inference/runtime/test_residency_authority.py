@@ -5,7 +5,7 @@ import pytest
 from memt_stack.inference.runtime.matrix.residency_authority import ResidencyAuthority
 from memt_stack.inference.runtime.state_coordination import CostProfile, Operation, Owner, StateCoordinator
 from memt_stack.inference.runtime.tenancy import TenantQuota, TenantQuotaError
-from memt_stack.matrix_memory import MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import PageResidencyBusy
 
 
@@ -32,7 +32,7 @@ def test_resident_claim_survives_lease_and_retires_with_actual_extent(device):
         authority = ResidencyAuthority(rt, c)
         manager = rt.device_residency
         manager.configure_residency_authority(authority)
-        descriptor = MatrixDescriptor(dtype="float32", shape=(8,), page_shape=(4,))
+        descriptor = MatrixDescriptor("float32", (8,), (4,), LayoutDescriptor("logical-c", (0,), 0))
         a = rt.create_matrix(descriptor, np.arange(8, dtype=np.float32), tenant_id="a")
         b = rt.create_matrix(descriptor, np.arange(8, dtype=np.float32), tenant_id="b")
         with a.snapshot() as sa, b.snapshot() as sb:
@@ -74,7 +74,10 @@ def test_resident_claim_survives_lease_and_retires_with_actual_extent(device):
             manager.prefetch(peer)
             assert rt.device_pool.stats().allocated_bytes == 32
             assert c.physical.snapshot()["pools"]["hbm"]["active"] == 32
-            assert manager.evict(first.page_version_id)
+            assert authority.reclaim_one("a", own_only=True)
+            assert manager.get_replica(first.page_version_id) is None
+            assert manager.get_replica(peer.page_version_id) is not None
+            assert not authority.reclaim_one("a", own_only=True)
             assert rt.device_pool.stats().allocated_bytes == 16
             manager.prefetch(second)
             assert rt.device_pool.stats().allocated_bytes == 32

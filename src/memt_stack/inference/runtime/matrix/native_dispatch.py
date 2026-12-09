@@ -117,13 +117,20 @@ class NativeDispatch:
             handle = backend._slot(reader.object_id).handle
             with rt._metadata_lock:
                 version = handle._resolve_page_version(coordinate, reader.snapshot)
-            try:
-                rt.device_residency.prefetch(version)
-            except (TenantQuotaError, DeviceOutOfMemory):
-                # Optional caching must not block an otherwise executable
-                # cold query. Return all cache rights before cold allocation.
-                residency.flush()
-            else:
+            tenant = self.sessions.states.inspect(self.binding.handle).tenant_id
+            while True:
+                try:
+                    rt.device_residency.prefetch(version)
+                    cached = True
+                    break
+                except (TenantQuotaError, DeviceOutOfMemory) as exc:
+                    if not residency.reclaim_one(
+                        tenant, protect=(version.page_version_id,),
+                        own_only=isinstance(exc, TenantQuotaError),
+                    ):
+                        cached = False
+                        break
+            if cached:
                 op = self._operation(
                     reader, (coordinate,), (elements, 0, 0, 0, 0, 0, 0, 0),
                     provider="native-query-resident", transaction=f"query:{self.request.rid}",
@@ -136,7 +143,7 @@ class NativeDispatch:
                 )
         if self.query_provider is None:
             self.query_provider = MatrixMemoryWindowProvider(
-                rt, self.coordinator, provider_id="native-query",
+                rt, self.coordinator, provider_id="native-query", residency=residency,
             )
         provider = self.query_provider
         op = self._operation(
