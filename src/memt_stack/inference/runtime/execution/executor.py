@@ -919,11 +919,11 @@ class MemoryRuntime:
         )
 
     def _run_joint_heads(self, layer, hidden, output, compute, samples):
-        from memt_stack.inference.models.common.matrix_adapter import NativeRequest
         from memt_stack.inference.models.common.joint_heads import (
             PreparedSample,
             execute_ready_heads,
         )
+        from memt_stack.inference.models.common.matrix_adapter import NativeRequest
 
         adapter = self.matrix_adapter(layer, compute)
         prepared = []
