@@ -225,6 +225,21 @@ class PhysicalLedger:
                 raise RuntimeError("protected or nonactive allocation")
             c.role = role
 
+    def adopt_candidate(self, claim, old_owner, new_owner):
+        """Rebind a fenced candidate without releasing/re-admitting its ticket."""
+        with self._lock:
+            c = self._claims[claim]
+            if (self.frozen or c.role != "candidate" or c.state != "active"
+                    or c.pool != "hbm" or c.owner != old_owner
+                    or c.grant is not None or c.holders
+                    or new_owner.tenant != old_owner.tenant
+                    or new_owner.worker_epoch != old_owner.worker_epoch
+                    or old_owner.provider != "native-update"
+                    or new_owner.provider != "page-residency"):
+                raise RuntimeError("invalid candidate ownership transfer")
+            c.owner = new_owner
+            c.role = "resident"
+
     def request_retirement(self, claim):
         with self._lock:
             c = self._claims[claim]
@@ -335,6 +350,7 @@ class Grant:
     upper_credits: int
     profile_id: str
     resident_claims: tuple = ()
+    candidate_claims: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -491,7 +507,7 @@ class StateCoordinator:
             self._selected = None
             self._state = "idle"
 
-    def authorize(self, op, claims, *, revalidated, resident_inputs=()):
+    def authorize(self, op, claims, *, revalidated, resident_inputs=(), candidate_outputs=()):
         with self._lock:
             if (self._state != "selected" or self._selected != op or revalidated is not True
                     or self.physical.frozen or self.frozen):
@@ -508,8 +524,17 @@ class StateCoordinator:
             resident_claims = tuple(key for _, key in resident_inputs)
             if resident_inputs and op.owner.provider != "native-update":
                 raise RuntimeError("only native update may bind resident inputs")
-            if len(set(claims + resident_claims)) != len(claims + resident_claims):
-                raise ValueError("duplicate resident or window claim")
+            candidate_outputs = tuple(candidate_outputs)
+            all_claims = claims + resident_claims + candidate_outputs
+            if len(set(all_claims)) != len(all_claims):
+                raise ValueError("duplicate grant claim")
+            if candidate_outputs and op.owner.provider != "native-update":
+                raise RuntimeError("only native update may bind candidate outputs")
+            for key in candidate_outputs:
+                c = self.physical._claims[key]
+                if (c.owner != op.owner or c.state != "active" or c.role != "candidate"
+                        or c.pool != "hbm" or c.grant is not None or c.holders):
+                    raise RuntimeError("invalid candidate output")
             for version_id, key in resident_inputs:
                 c = self.physical._claims[key]
                 if (c.state != "active" or c.role != "resident" or c.pool != "hbm"
@@ -522,9 +547,8 @@ class StateCoordinator:
             if op.upper[0] and not any(self.physical._claims[k].pool == "hbm" for k in claims):
                 raise RuntimeError("GPU work requires a prepared HBM window")
             self._next += 1
-            all_claims = claims + resident_claims
             g = Grant(self._next, op, all_claims, self._service.profile.cost(op.upper),
-                      self._service.profile.profile_id, resident_claims)
+                      self._service.profile.profile_id, resident_claims, candidate_outputs)
             self._service.open(g)
             for key in all_claims:
                 self.physical._claims[key].grant = g.grant_id
@@ -635,7 +659,7 @@ class StateCoordinator:
         for key in g.claims:
             c = self.physical._claims[key]
             c.grant = None
-            if key not in g.resident_claims:
+            if key not in g.resident_claims and key not in g.candidate_claims:
                 self.physical.request_retirement(key)
         self._state = "retiring"
         if receipt.over_bound:
@@ -649,6 +673,11 @@ class StateCoordinator:
                     c = self.physical._claims.get(key)
                     if c is None or c.state != "active" or c.grant is not None:
                         raise RuntimeError("resident grant not safely detached")
+                elif key in g.candidate_claims:
+                    candidate = self.physical._claims.get(key)
+                    if candidate is not None and (candidate.state != "active"
+                            or candidate.role != "candidate" or candidate.grant is not None):
+                        raise RuntimeError("candidate grant not safely detached")
                 elif key in self.physical._claims:
                     raise RuntimeError("window not actually retired")
             receipt = self._service.receipt(self._cancelled)

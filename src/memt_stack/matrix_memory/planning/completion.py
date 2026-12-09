@@ -119,6 +119,7 @@ class ProtectedWindow:
         # None is the legacy uncoordinated path; an explicit set requires
         # every borrowed input to be authorized by the current Grant.
         self.authorized_input_versions = None
+        self.authorized_outputs = None
         self.adoptable = 0
 
     def fence(self):
@@ -224,8 +225,13 @@ class ProtectedWindow:
         if self.lease is None:
             self.lease = self.buffer.lease(owner="protected-tile")
         if tx.runtime.retain_backed_outputs:
-            self.optional = manager.try_optional_output(tile.output_bytes,
-                                                        alignment=np.dtype(tx.descriptor.dtype).alignment)
+            if self.authorized_outputs is None:
+                self.optional = manager.try_optional_output(tile.output_bytes,
+                                                            alignment=np.dtype(tx.descriptor.dtype).alignment)
+            else:
+                self.optional = self.authorized_outputs.get(tile.coordinate)
+                if self.optional is not None and self.optional.byte_length != tile.output_bytes:
+                    raise RuntimeError("authorized candidate extent size mismatch")
             if self.optional is not None:
                 self.output_lease = self.optional.lease(owner="optional-output")
         out_lease = self.output_lease or self.lease

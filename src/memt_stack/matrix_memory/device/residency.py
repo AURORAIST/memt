@@ -283,9 +283,8 @@ class PageResidencyManager:
         with self.runtime._metadata_lock, self._lock:
             self._ensure_open()
             if (self._residency_authority is not None or self._records
-                    or self._backed_candidates or self.pool.stats().allocated_bytes
-                    or self.runtime.retain_backed_outputs):
-                raise ValueError("residency authority requires a pristine non-COT pool")
+                    or self._backed_candidates or self.pool.stats().allocated_bytes):
+                raise ValueError("residency authority requires a pristine pool")
             if authority.runtime is not self.runtime:
                 raise ValueError("residency authority belongs to another runtime")
             self._residency_authority = authority
@@ -367,6 +366,9 @@ class PageResidencyManager:
             budget = self.runtime.budget
             if budget is not None and self.runtime._metadata_entry_count() + 1 > budget.cached_metadata_entries:
                 return False
+            if (self._residency_authority is not None
+                    and not self._residency_authority.validate_candidate(key, buffer)):
+                return False
             # Reserve metadata before moving. Registry is inaccessible while
             # the lock is held. Failed physical validation leaves the caller owner.
             record = _BackedCandidate(key, buffer, receipt=receipt,
@@ -380,6 +382,8 @@ class PageResidencyManager:
             except BaseException:
                 del self._backed_candidates[key]
                 raise
+            if self._residency_authority is not None:
+                self._residency_authority.retained(key, record.buffer)
             return True
 
     def _candidate_reclaimable_locked(self, record):
@@ -408,6 +412,8 @@ class PageResidencyManager:
                 raise DevicePoolBusy("candidate allocation still has outstanding ownership")
         finally:
             if not self.pool.has_allocation(buffer.allocation_id, buffer.generation):
+                if self._residency_authority is not None:
+                    self._residency_authority.discard_candidate(key, buffer)
                 del self._backed_candidates[key]
                 if reclaimed:
                     self._reclaimed_candidate_count += 1
@@ -543,6 +549,13 @@ class PageResidencyManager:
                     state="VALID",
                 )
                 # Registry handoff is atomic under manager + metadata locks.
+                if self._residency_authority is not None:
+                    try:
+                        self._residency_authority.adopt(key, page, buffer)
+                    except Exception as exc:
+                        errors.append(f"candidate {key.coordinate} accounting adoption: {exc}")
+                        self._release_candidate_locked(key, wait=True)
+                        continue
                 del self._backed_candidates[key]
                 replica = _DeviceReplica(info=info, buffer=buffer)
                 self._records[page.page_version_id] = replica
@@ -902,6 +915,8 @@ class PageResidencyManager:
 
     def try_optional_output(self, size, *, alignment):
         """Allocate O only from actual free space, with no eviction of hot Pages."""
+        if self._residency_authority is not None:
+            raise ValueError("accounted output must be prepared before Grant start")
         with self._lock:
             self._ensure_open()
             retained = sum(r.buffer.byte_length for r in self._backed_candidates.values())

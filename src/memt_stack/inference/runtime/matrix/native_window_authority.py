@@ -16,7 +16,7 @@ def native_scope(coordinates):
 
 class NativeWindowAuthority:
     def __init__(self, coordinator, operation, *, revalidate, residency=None, input_versions=(),
-                 pipeline_depth=1):
+                 pipeline_depth=1, retain_output=False):
         coordinator.validate_selection(operation)
         if not callable(revalidate):
             raise TypeError("snapshot revalidation callback required")
@@ -26,6 +26,8 @@ class NativeWindowAuthority:
         self.operation = operation
         self.revalidate = revalidate
         self.pipeline_depth = pipeline_depth
+        self.retain_output = retain_output
+        self._output = None
         self.grant = self.receipt = None
         self._bound = self._done = False
         self._event = 0
@@ -135,7 +137,8 @@ class NativeWindowAuthority:
         if (not self._bound or self._done or op.owner.transaction != tx.transaction_id
                 or op.scope != native_scope(coordinates) or self.windows
                 or (self.residency is None and pool.stats().allocated_bytes)
-                or tx.runtime.retain_backed_outputs
+                or (tx.runtime.retain_backed_outputs and not self.retain_output)
+                or (self.retain_output and self.residency is None)
                 or c.physical.budgets.get("hbm") != pool.capacity_bytes):
             raise ValueError("coordinated native window requires bound scope and tracked pool")
         if self.residency is not None:
@@ -164,6 +167,17 @@ class NativeWindowAuthority:
                     execution.windows.pop()
                     self.windows.pop()
                     fallback = "pinned staging entitlement/allocation"
+        if self.retain_output:
+            # At most one optional page per Grant; no eviction for this
+            # speculative allocation. Required cold windows already exist.
+            import numpy as np
+
+            coordinate = tuple(coordinates[0])
+            size = tx.descriptor.page_valid_region(coordinate).size * np.dtype(tx.descriptor.dtype).itemsize
+            self._output = self.residency.prepare_output(op, tx, coordinate, size, alignment)
+            if self._output is not None:
+                for window in self.windows:
+                    window.authorized_outputs = {coordinate: self._output.buffer}
         resident_inputs = ()
         if self.residency is not None:
             resident_inputs = tuple(
@@ -175,7 +189,8 @@ class NativeWindowAuthority:
         for window in self.windows:
             window.authorized_input_versions = versions
         self.grant = c.authorize(op, tuple(self._resources), revalidated=self.revalidate(op),
-                                 resident_inputs=resident_inputs)
+                                 resident_inputs=resident_inputs,
+                                 candidate_outputs=(() if self._output is None else (self._output.claim,)))
         c.start(self.grant)
         return actual_depth, fallback
 
@@ -215,6 +230,8 @@ class NativeWindowAuthority:
     def retire(self):
         for claim in tuple(self._resources):
             self._retire_resource(claim)
+        if self._output is not None:
+            self.residency.release_output(self._output)
         self.receipt = self.coordinator.settle(self.grant)
         self._done = True
 
@@ -230,10 +247,14 @@ class NativeWindowAuthority:
                     self.retire()
                 elif state in ("started", "retiring"):
                     c.unknown(self.grant)
+                    if self._output is not None:
+                        self.residency.release_output(self._output)
                 # Physical cleanup never implies retirement of unknown work.
             elif state == "selected" and not c.physical.frozen:
                 for claim in tuple(self._resources):
                     self._retire_resource(claim, selected=True)
+                if self._output is not None:
+                    self.residency.release_output(self._output)
                 c.abandon(self.operation)
         except BaseException:
             for claim in tuple(self._resources):

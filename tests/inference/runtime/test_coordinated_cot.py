@@ -1,0 +1,103 @@
+"""Real extent identity across private staging, CAS and resident adoption."""
+import numpy as np
+import pytest
+
+from memt_stack.inference.runtime.matrix.native_window_authority import NativeWindowAuthority, native_scope
+from memt_stack.inference.runtime.matrix.residency_authority import ResidencyAuthority
+from memt_stack.inference.runtime.state_coordination import CostProfile, Operation, Owner, StateCoordinator
+from memt_stack.inference.runtime.tenancy import TenantQuota
+from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory.adapters.update import UpdateExecutionOptions
+from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
+from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+@pytest.mark.parametrize("commit", [True, False])
+def test_candidate_claim_moves_without_copy_or_refund(device, commit):
+    cuda = device.startswith("cuda")
+    if cuda:
+        import torch
+
+        if not torch.cuda.is_available():
+            pytest.skip("requires real CUDA")
+    budget = ResourceBudget(device_bytes=4096, host_payload_bytes=16384,
+                            pinned_bytes=0, storage_bytes=4096)
+    desc = MatrixDescriptor("float32", (4,), (4,), LayoutDescriptor("logical-c", (0,), 0))
+    data = np.arange(4, dtype=np.float32)
+    with Runtime.open(device=device, budget=budget) as rt:
+        host = rt.page_store.cache.capacity_bytes
+        caps = {"hbm": 4096, "host": host, "ssd": 4096}
+        c = StateCoordinator(caps, [TenantQuota("a", tuple(caps.items()))],
+                             CostProfile("cot", (1,) * 8), quantum=128, max_cost=1024)
+        rt.configure_backing_tenants({"a": {"host": host, "ssd": 4096}}, authority=c.physical)
+        residency = ResidencyAuthority(rt, c)
+        manager = rt.device_residency
+        manager.configure_residency_authority(residency)
+        rt.retain_backed_outputs = True
+        handle = rt.create_matrix(desc, data, tenant_id="a")
+        coords = ((0,),)
+
+        class Policy:
+            def validate_output(self, descriptor):
+                assert descriptor == desc
+
+            def read_regions(self, output):
+                return (ReadRegion(0, output),)
+
+            def workspace_bytes(self, output):
+                return 0
+
+        def kernel(inputs, output, workspace, tile, stream, transition):
+            assert c.physical.snapshot()["roles"][("hbm", "candidate")] == 16
+            if cuda:
+                torch.add(inputs.pages[0], 1, out=output)
+            else:
+                np.add(inputs.pages[0], 1, out=output)
+
+        with handle.snapshot() as old, handle.begin_transaction() as tx:
+            owner = Owner("a", "session", "1", tx.transaction_id, rt.runtime_id,
+                          "native-update", "state", "request")
+            work = (4, 16 if cuda else 0, 16 if cuda else 0,
+                    0 if cuda else 32, 0, 16, 0, 0)
+            op = Operation(owner, "update", old.manifest_id, native_scope(coords), work, 0)
+            c.choose((op,))
+            authority = NativeWindowAuthority(c, op, revalidate=lambda x: x == op,
+                                              residency=residency, retain_output=True)
+            authority.validate_source(tx, old, coords)
+            spec = UpdateSpec(desc, (desc.page_valid_region((0,)),))
+            report = tx.stage_update(spec, Policy(), kernel, options=UpdateExecutionOptions(
+                protected_window=True, window_authority=authority))
+            assert report.retained_outputs == 1
+            residency.assert_tracked()
+            assert len(residency._candidates) == 1
+            record = next(iter(residency._candidates.values()))
+            key, claim = record.key, record.claim
+            assert c.physical.snapshot()["roles"] == {("hbm", "candidate"): 16}
+            np.testing.assert_array_equal(handle.read(snapshot=old), data)
+            np.testing.assert_array_equal(handle.read(), data)
+            if not commit:
+                tx.rollback()
+                assert rt.device_pool.stats().allocated_bytes == 0
+                assert not residency._candidates
+                assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+            else:
+                before = manager.stats().upload_bytes
+                result = tx.commit()
+                assert result.committed and not result.cleanup_errors
+                with handle.snapshot() as snap:
+                    version = handle._resolve_page_version((0,), snap)
+                    resident = residency._resident[version.page_version_id]
+                    assert resident.key == key and resident.claim == claim
+                    assert c.physical.snapshot()["roles"] == {("hbm", "resident"): 16}
+                    with manager.lease_page(version) as lease:
+                        view = lease.view()
+                        actual = view.detach().cpu().numpy().copy() if cuda else view.copy()
+                    np.testing.assert_array_equal(actual, data + 1)
+                    assert manager.stats().upload_bytes == before
+                np.testing.assert_array_equal(handle.read(snapshot=old), data)
+        rt.delete_matrix(handle)
+        rt.collect_garbage()
+        assert not residency._resident and not residency._candidates
+        assert rt.device_pool.stats().allocated_bytes == 0
+        assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0

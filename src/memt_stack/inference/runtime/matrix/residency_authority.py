@@ -6,6 +6,7 @@ retirement. GPU execution authorization is still separate (U4.1c).
 """
 from dataclasses import dataclass
 
+from memt_stack.inference.runtime.tenancy import TenantQuotaError
 from memt_stack.matrix_memory.errors import DeviceOutOfMemory
 
 from ..state_coordination import AllocationKey, Operation, Owner, PreparedReceipt, RetirementReceipt
@@ -31,6 +32,101 @@ class ResidencyAuthority:
             raise ValueError("resident authority requires matching HBM and backing identities")
         self._resident = {}
         self._failed = {}
+        self._outputs = {}
+        self._candidates = {}
+
+    def prepare_output(self, op, tx, coordinate, size, alignment):
+        """Optional output extent reserved before the current Grant starts."""
+        self.coordinator.validate_selection(op)
+        if op.owner.transaction != tx.transaction_id or op.owner.tenant != tx.backing_tenant:
+            raise RuntimeError("candidate transaction owner mismatch")
+        p = self.ledger
+        try:
+            claim = p.reserve(op.owner, "hbm", size, role="candidate")
+        except TenantQuotaError:
+            return None
+        p.begin_prepare(claim)
+        try:
+            buf = self.pool.allocate(size, owner="coordinated-candidate", alignment=alignment)
+        except DeviceOutOfMemory:
+            p.cancel(claim, confirmed_no_allocation=True)
+            return None
+        except BaseException:
+            p.uncertain(claim)
+            raise
+        key = AllocationKey("hbm", self.pool.pool_id, buf.allocation_id, buf.generation)
+        record = _Resident(claim, op.owner, buf, key)
+        self._outputs[buf.allocation_id] = (tuple(coordinate), record)
+        try:
+            if not self.pool.has_allocation(key.extent, key.generation):
+                raise RuntimeError("candidate allocation missing")
+            p.materialize(PreparedReceipt(claim, op.owner, key, buf.byte_length))
+        except BaseException:
+            p.uncertain(claim)
+            raise
+        return record
+
+    def validate_candidate(self, key, buffer):
+        entry = self._outputs.get(buffer.allocation_id)
+        if entry is None:
+            return False
+        coord, record = entry
+        claim = self.ledger._claims[record.claim]
+        grant = self.coordinator._grant
+        return (record.buffer is buffer and coord == key.coordinate
+                and record.owner.transaction == key.transaction_id
+                and claim.state == "active" and claim.role == "candidate"
+                and grant is not None and claim.grant == grant.grant_id
+                and record.claim in grant.candidate_claims
+                and self.coordinator.snapshot()["state"] == "started")
+
+    def retained(self, key, buffer):
+        coord, record = self._outputs.pop(buffer.allocation_id)
+        if coord != key.coordinate or buffer.generation != record.key.generation:
+            self.ledger.uncertain(record.claim)
+            raise RuntimeError("candidate handoff mismatch")
+        record.buffer = buffer
+        self._candidates[key] = record
+
+    def release_output(self, record):
+        """Unused output is cold-retired after all submitted work fences."""
+        if record.buffer.allocation_id not in self._outputs:
+            return  # manager now owns it
+        claim = self.ledger._claims[record.claim]
+        if claim.grant is not None and claim.state != "quarantine":
+            raise RuntimeError("output still grant-bound")
+        record.buffer.close()
+        self.pool.reap(wait=True)
+        if self.pool.has_allocation(record.key.extent, record.key.generation):
+            raise RuntimeError("output retirement unconfirmed")
+        if claim.state != "quarantine":
+            self.ledger.request_retirement(record.claim)
+            self.ledger.retire(RetirementReceipt(record.claim, record.owner, record.key, True))
+        del self._outputs[record.buffer.allocation_id]
+
+    def discard_candidate(self, key, buffer):
+        record = self._candidates[key]
+        if record.buffer is not buffer or self.pool.has_allocation(record.key.extent, record.key.generation):
+            raise RuntimeError("candidate retirement unconfirmed")
+        claim = self.ledger._claims[record.claim]
+        if claim.state != "quarantine":
+            self.ledger.request_retirement(record.claim)
+            self.ledger.retire(RetirementReceipt(record.claim, record.owner, record.key, True))
+        del self._candidates[key]
+
+    def adopt(self, key, page, buffer):
+        record = self._candidates[key]
+        vid = page.page_version_id
+        if (record.buffer is not buffer or vid in self._resident
+                or self.runtime.disk_store.tenant_for_page(vid) != record.owner.tenant
+                or not self.pool.has_allocation(record.key.extent, record.key.generation)):
+            raise RuntimeError("candidate publication identity mismatch")
+        owner = Owner(record.owner.tenant, "residency", "1", "immutable-page",
+                      self.runtime.runtime_id, "page-residency", vid, vid)
+        self.ledger.adopt_candidate(record.claim, record.owner, owner)
+        record.owner = owner
+        self._resident[vid] = record
+        del self._candidates[key]
 
     def allocate(self, version, payload, allocate):
         vid = version.page_version_id
@@ -94,8 +190,9 @@ class ResidencyAuthority:
 
     def assert_tracked(self):
         accounted = sum(record.buffer.byte_length for record in self._resident.values())
+        accounted += sum(record.buffer.byte_length for record in self._candidates.values())
         active = self.ledger.snapshot()["pools"]["hbm"]["active"]
-        if self._failed or accounted != active or accounted != self.pool.stats().allocated_bytes:
+        if self._failed or self._outputs or accounted != active or accounted != self.pool.stats().allocated_bytes:
             raise RuntimeError("untracked or uncertain resident HBM allocation")
 
     def flush(self):
@@ -104,8 +201,10 @@ class ResidencyAuthority:
         manager = self.runtime.device_residency
         for vid, _ in manager._lru_snapshot():
             manager.evict(vid)
+        for key in tuple(self._candidates):
+            manager._discard_backed_candidate(key, wait=True)
         self.assert_tracked()
-        if self._resident:
+        if self._resident or self._candidates:
             raise RuntimeError("resident flush incomplete")
 
     def read(self, op, version, callback, *, stream=None, revalidate):
@@ -160,8 +259,10 @@ class ResidencyAuthority:
             raise RuntimeError("wrong resident extent")
         if self.pool.has_allocation(record.key.extent, record.key.generation):
             raise RuntimeError("resident extent retirement not confirmed")
-        self.ledger.request_retirement(record.claim)
-        self.ledger.retire(RetirementReceipt(record.claim, record.owner, record.key, True))
+        # Physically drained quarantined claims remain charged until recovery.
+        if self.ledger._claims[record.claim].state != "quarantine":
+            self.ledger.request_retirement(record.claim)
+            self.ledger.retire(RetirementReceipt(record.claim, record.owner, record.key, True))
         del self._resident[version_id]
 
     def close_failed_uploads(self):

@@ -174,8 +174,11 @@ def stage_prepared_heads(
             if not protected:
                 raise ValueError("coordinated native execution requires a transaction envelope")
             authority.validate_source(writer.transaction, snapshot, coordinates)
-        if protected and (scratch is not None or backend.runtime.retain_backed_outputs):
-            raise ValueError("protected native execution requires single-slot managed state only")
+        if protected and (scratch is not None or (
+            backend.runtime.retain_backed_outputs and not getattr(authority, "retain_output", False)
+            and backend.runtime.device_residency._residency_authority is not None
+        )):
+            raise ValueError("protected native execution requires accounted output retention")
         if live_schedule or protected:
             # Preserve the existing MemoryStep transaction and layer barrier.
             # Source zero is the target transaction base; source one is the

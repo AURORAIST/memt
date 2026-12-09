@@ -55,6 +55,7 @@ class MemoryRuntime:
         coordinated_resident_query=False,
         coordinated_head_vabp=False,
         coordinated_pipeline_depth=1,
+        coordinated_cot=False,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -149,6 +150,9 @@ class MemoryRuntime:
         if coordinated_pipeline_depth == 2 and coordinated_head_vabp:
             raise ValueError("Joint Head and per-sample pipeline composition not yet supported")
         self.coordinated_pipeline_depth = coordinated_pipeline_depth
+        if type(coordinated_cot) is not bool or (coordinated_cot and not coordinated_resident_query):
+            raise ValueError("Coordinated COT requires accounted resident execution")
+        self.coordinated_cot = coordinated_cot
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -269,7 +273,7 @@ class MemoryRuntime:
                 # This GMMR Runtime is dedicated to the attached external
                 # backend. MemoryRuntime's explicit option is authoritative;
                 # the default therefore cannot inherit a stale opt-in flag.
-                gmmr_runtime.retain_backed_outputs = self.gmmr_retain_backed_outputs
+                gmmr_runtime.retain_backed_outputs = self.gmmr_retain_backed_outputs or self.coordinated_cot
             if backing_coordinator is not None:
                 caps = {
                     "host": gmmr_runtime.page_store.cache.capacity_bytes,
@@ -545,6 +549,7 @@ class MemoryRuntime:
                             self.worker_sessions.requests[rid], binding, self.worker_sessions,
                             write_operation=writes.get(rid),
                             pipeline_depth=self.coordinated_pipeline_depth,
+                            retain_output=self.coordinated_cot,
                         )
                         if commit and child._writer.transaction._completion is None:
                             child._writer.reserve_native_update()
@@ -589,6 +594,7 @@ class MemoryRuntime:
                             prepared, binding, self.worker_sessions,
                             write_operation=writes.get(sample.request.rid),
                             pipeline_depth=self.coordinated_pipeline_depth,
+                            retain_output=self.coordinated_cot,
                         )
                         if (matrix_step._writer is not None
                                 and matrix_step._writer.transaction._completion is None):
