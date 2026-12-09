@@ -39,6 +39,7 @@ class NativeGroupReport:
     actual_transfer_bytes: tuple = ()
     scheduler_seconds: float = 0.0
     ready_window: int = 8
+    fallback_reason: str | None = None
 
 
 def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready_window=8):
@@ -62,6 +63,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
         raise ValueError("native group requires one runtime")
     with rt._execution_lock, ExitStack() as stack:
         lanes, planners, counts = [], [], [0] * len(updates)
+        planning_credit_requests = []
         estimated_transfer = [0] * len(updates)
         actual_transfer = [0] * len(updates)
         scheduler_seconds = 0.0
@@ -104,6 +106,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         if 4 * page.byte_length > host_window(rt):
                             raise ResourceBudgetExceeded("group input exceeds pageable Host window")
                 u.authority.input_versions = frozenset(input_versions)
+                planning_credit_requests.append(2 * len(input_versions) + 2 * ready_window + 1)
                 extra = max(0, per_plan - tx._completion.tile_entries)
                 if extra:
                     if not rt._try_reserve_planning_entries(extra):
@@ -120,6 +123,17 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                             summary.minimum_pool_bytes, alignment, transfer,
                                             (max_input, max_inputs, summary.max_output_bytes), stream))
                 planners.append(_ProtectedPlanning(tile_entries, 0))
+            effective_schedule = schedule
+            fallback_reason = None
+            if schedule == "ve-vabp":
+                requested_credits = sum(planning_credit_requests)
+                if rt._try_reserve_planning_entries(requested_credits):
+                    stack.callback(rt._release_planning_entries, requested_credits)
+                    for planner, credits in zip(planners, planning_credit_requests, strict=True):
+                        planner.credits = credits
+                else:
+                    effective_schedule = "vabp"
+                    fallback_reason = "VE-VABP metadata budget unavailable; fell back to VABP"
             peak = 0
             with prepare_native_group(group, lanes):
                 group.start()
@@ -130,7 +144,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     )
                     cursors = [
                         candidates_stack.enter_context(closing(iter_update_candidates(
-                            u.admission, schedule=schedule, ready_window=ready_window,
+                            u.admission, schedule=effective_schedule, ready_window=ready_window,
                             protected=planner, available_versions=authorized_versions[i],
                         ))) for i, (u, planner) in enumerate(zip(updates, planners, strict=True))
                     ]
@@ -174,8 +188,8 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                 tuple(counts), peak, use_dma, tuple(u.authority.receipt for u in updates),
                 tuple(sum(w.hits for w in u.authority.windows) for u in updates),
                 tuple(sum(w.adoptable for w in u.authority.windows) for u in updates),
-                schedule, tuple(estimated_transfer), tuple(actual_transfer),
-                scheduler_seconds, ready_window,
+                effective_schedule, tuple(estimated_transfer), tuple(actual_transfer),
+                scheduler_seconds, ready_window, fallback_reason,
             )
         except BaseException:
             for u in updates:

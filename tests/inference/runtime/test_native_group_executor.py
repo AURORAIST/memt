@@ -109,6 +109,7 @@ def test_group_stages_two_real_transactions(device, fail, warm, schedule):
                 assert report.pages == (2, 2) and report.max_pending == 2
                 assert report.async_dma == cuda
                 assert report.schedule == schedule
+                assert report.fallback_reason is None
                 expected_transfer = 16 if warm else 32
                 assert report.estimated_transfer_bytes == (expected_transfer, expected_transfer)
                 assert report.actual_transfer_bytes == (expected_transfer, expected_transfer)
