@@ -332,6 +332,11 @@ class TenantPool:
         return since is not None and self._clock() - since > timeout
 
     def release(self, ticket):
+        self.return_bytes(ticket, dict(ticket.amounts))
+
+    def return_bytes(self, ticket, amounts):
+        """Return a proven unused subset of an active ticket without readmission."""
+        values = _normalize(amounts)
         with self._lock:
             if ticket._pool is not self:
                 raise RuntimeError("Resource ticket belongs to another pool")
@@ -344,7 +349,9 @@ class TenantPool:
             changes = {}
             # Borrowing belongs to aggregate tenant usage, not the ticket that
             # originally crossed its floor. Validate the entire release first.
-            for name, nbytes in ticket.amounts.items():
+            if any(n > ticket.amounts.get(name, 0) for name, n in values.items()):
+                raise ValueError("cannot return more than ticket holds")
+            for name, nbytes in values.items():
                 before = usage.get(name, 0)
                 after = before - nbytes
                 if after < 0:
@@ -363,8 +370,13 @@ class TenantPool:
                     self._shared_used[name] = remaining
             if self._borrowed(ticket.tenant_id) == 0:
                 self._borrowed_since.pop(ticket.tenant_id, None)
-            ticket.released = True
-            self._tickets.remove(ticket)
+            remaining_amounts = {name: n - values.get(name, 0)
+                                 for name, n in ticket.amounts.items()
+                                 if n > values.get(name, 0)}
+            ticket.amounts = MappingProxyType(remaining_amounts)
+            if not remaining_amounts:
+                ticket.released = True
+                self._tickets.remove(ticket)
 
     # -- aging ------------------------------------------------------------
     def age(self, *, idle_timeout, now=None):

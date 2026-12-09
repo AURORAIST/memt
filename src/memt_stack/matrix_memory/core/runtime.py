@@ -540,7 +540,7 @@ class Runtime:
             read_callback=self.page_store.read_page,
         )
 
-    def configure_backing_tenants(self, limits):
+    def configure_backing_tenants(self, limits, *, authority=None):
         """Opt-in D0 hard quotas for SSD packs and resident Host cache bytes.
 
         The worker owns all runtime calls. This is not an authentication API,
@@ -560,13 +560,21 @@ class Runtime:
                         or any(type(n) is not int or n < 0 for n in values.values())):
                     raise ValueError("invalid backing tenant limits")
                 normalized[tenant] = values
-            if (not normalized
-                    or sum(v["host"] for v in normalized.values()) > self.page_store.cache.capacity_bytes
-                    or sum(v["ssd"] for v in normalized.values()) > self.budget.storage_bytes):
-                raise ValueError("backing quotas exceed managed capacity")
-            self.disk_store.configure_tenants({k: v["ssd"] for k, v in normalized.items()})
+            caps = {"host": self.page_store.cache.capacity_bytes, "ssd": self.budget.storage_bytes}
+            if not normalized:
+                raise ValueError("backing quotas must be nonempty")
+            if authority is None:
+                if any(sum(v[p] for v in normalized.values()) > caps[p] for p in caps):
+                    raise ValueError("backing quotas exceed managed capacity")
+            else:
+                if (frozenset(normalized) != authority.tenants
+                        or any(authority.budgets.get(p) != caps[p] for p in caps)
+                        or any(v != caps for v in normalized.values())):
+                    raise ValueError("unified backing requires identical U2 capacities and tenant identities")
+            self.disk_store.configure_tenants({k: v["ssd"] for k, v in normalized.items()}, authority=authority)
             self.page_store.cache.configure_tenants(
                 {k: v["host"] for k, v in normalized.items()}, self.disk_store.tenant_for_page,
+                authority=authority,
             )
             self._backing_limits = normalized
 

@@ -377,6 +377,8 @@ class _PagePack:
     reader_opens: int = field(default=0, compare=False)
     _reader_lock: object = field(default_factory=RLock, repr=False, compare=False)
     tenant_id: str | None = None
+    backing_tickets: list = field(default_factory=list, repr=False, compare=False)
+    reservation_ticket: object = field(default=None, repr=False, compare=False)
 
     def open_reader(self) -> _PackReader:
         if not self.readable:
@@ -470,6 +472,8 @@ class DiskStore:
         self._capacity_uncertain = False
         self._capacity_bytes = capacity_bytes
         self._tenant_limits = None
+        self._backing_authority = None
+        self._uncertain_backing_tickets = []
         self._pack_lock = RLock()
         self._reader_order: "OrderedDict[Path, None]" = OrderedDict()
         self._reader_limit = 256
@@ -489,13 +493,34 @@ class DiskStore:
     def _filename(page_version_id: str) -> str:
         return sha256(page_version_id.encode("utf-8")).hexdigest() + ".page"
 
-    def configure_tenants(self, limits):
+    def configure_tenants(self, limits, *, authority=None):
         """Install hard managed-payload limits on an empty temporary store."""
         with self._pack_lock:
             if (self.durable or self._closed or self._capacity_uncertain
                     or self._tenant_limits is not None or self._packs or self._paths):
                 raise ValueError("tenant backing requires a pristine temporary store")
             self._tenant_limits = dict(limits)
+            self._backing_authority = authority
+
+    def _admit_backing(self, pack, nbytes):
+        if self._backing_authority is None or not nbytes:
+            return None
+        ticket = self._backing_authority.admit_backing(pack.tenant_id, "ssd", nbytes)
+        if ticket is None:
+            raise ResourceBudgetExceeded("U2 tenant SSD entitlement exceeded")
+        pack.backing_tickets.append(ticket)
+        return ticket
+
+    def _return_backing(self, pack, ticket, nbytes=None):
+        if ticket is None:
+            return
+        self._backing_authority.return_backing(ticket, nbytes)
+        if ticket.released:
+            pack.backing_tickets.remove(ticket)
+
+    def _return_pack_backing(self, pack):
+        for ticket in tuple(pack.backing_tickets):
+            self._return_backing(pack, ticket)
 
     def tenant_usage(self):
         with self._pack_lock:
@@ -557,14 +582,19 @@ class DiskStore:
                 raise ValueError("pack is not eligible for a payload reservation")
             self._check_payload_growth_locked(upper_bytes)
             self._check_tenant_growth_locked(pack.tenant_id, upper_bytes)
+            pack.reservation_ticket = self._admit_backing(pack, upper_bytes)
             token = PayloadReservation(transaction_id, self._reservation_store_id, pack.path)
             self._payload_reservations[pack.path] = (token, upper_bytes)
             self._reserved_payload_bytes += upper_bytes
             return token
 
     def _release_pack_reservation_locked(self, pack):
-        entry = self._payload_reservations.pop(pack.path, None)
+        entry = self._payload_reservations.get(pack.path)
         if entry is not None:
+            if entry[1]:
+                self._return_backing(pack, pack.reservation_ticket, entry[1])
+            pack.reservation_ticket = None
+            del self._payload_reservations[pack.path]
             self._reserved_payload_bytes -= entry[1]
 
     def release_payload(self, reservation):
@@ -576,8 +606,7 @@ class DiskStore:
             entry = self._payload_reservations.get(reservation._pack_path)
             if entry is None or entry[0] is not reservation:
                 return 0
-            del self._payload_reservations[reservation._pack_path]
-            self._reserved_payload_bytes -= entry[1]
+            self._release_pack_reservation_locked(self._packs[reservation._pack_path])
             return entry[1]
 
     def append_to_pack(self, pack, array, *, reservation=None):
@@ -588,11 +617,13 @@ class DiskStore:
             if self._packs.get(pack.path) is not pack or not pack.owned or pack.writer.closed:
                 raise RuntimeError("page pack is sealed or foreign")
             entry = self._payload_reservations.get(pack.path)
+            ticket = None
             if entry is None:
                 if reservation is not None:
                     raise ValueError("inactive payload reservation")
                 self._check_payload_growth_locked(length)
                 self._check_tenant_growth_locked(pack.tenant_id, length)
+                ticket = self._admit_backing(pack, length)
             else:
                 if reservation is not entry[0]:
                     raise ValueError("pack requires its own payload reservation")
@@ -612,7 +643,10 @@ class DiskStore:
                         raise OSError("could not verify truncated pack size")
                 except BaseException:
                     self._capacity_uncertain = True
+                    if self._backing_authority is not None:
+                        self._backing_authority.freeze_backing()
                     raise
+                self._return_backing(pack, ticket)
                 raise
             if entry is not None:
                 self._payload_reservations[pack.path] = (entry[0], entry[1] - length)
@@ -666,9 +700,10 @@ class DiskStore:
             with self._pack_lock:
                 self._reader_order.pop(pack.path, None)
             pack.path.unlink(missing_ok=True)
+            self._release_pack_reservation_locked(pack)
+            self._return_pack_backing(pack)
             del self._packs[pack.path]
             self._pack_bytes -= pack.size
-            self._release_pack_reservation_locked(pack)
 
     def _reclaim_pack(self, pack):
         if not pack.owned and pack.published_refs == 0 and pack.path in self._packs:
@@ -679,6 +714,7 @@ class DiskStore:
             with self._pack_lock:
                 self._reader_order.pop(pack.path, None)
             pack.path.unlink(missing_ok=True)
+            self._return_pack_backing(pack)
             del self._packs[pack.path]
             self._pack_bytes -= pack.size
 
@@ -1115,6 +1151,12 @@ class DiskStore:
                     self.compaction_skipped_count += 1
                     skipped += 1
                     continue
+                # U2 mode retains dead pack bytes until physical reclaim.
+                # Compaction is disabled until relocation has its own receipts.
+                if self._backing_authority is not None:
+                    skipped += 1
+                    self.compaction_skipped_count += 1
+                    continue
                 destination = self.packs_directory / f"{uuid4().hex}.pack"
                 replacement = _PagePack(
                     destination, destination.open("x+b", buffering=0), tenant_id=pack.tenant_id
@@ -1242,6 +1284,8 @@ class DiskStore:
             self._reader_order.clear()
             if self._temporary_directory is not None:
                 self._temporary_directory.cleanup()
+            for pack in self._packs.values():
+                self._return_pack_backing(pack)
             self._paths.clear()
             self._extents.clear()
             self._packs.clear()
@@ -1273,6 +1317,8 @@ class PageCache:
         self._resident_bytes = 0
         self._tenant_limits = None
         self._tenant_for_page = None
+        self._backing_authority = None
+        self._backing_tickets = {}
         self.peak_bytes = 0
         self.hit_count = 0
         self.miss_count = 0
@@ -1284,12 +1330,24 @@ class PageCache:
         )
         self._end_eviction = end_eviction or (lambda _page_version_id: None)
 
-    def configure_tenants(self, limits, tenant_for_page):
+    def configure_tenants(self, limits, tenant_for_page, *, authority=None):
         with self._lock:
             if self._tenant_limits is not None or self._resident:
                 raise ValueError("tenant cache requires a pristine cache")
             self._tenant_limits = dict(limits)
             self._tenant_for_page = tenant_for_page
+            self._backing_authority = authority
+
+    def _return_host_backing(self, replica_id):
+        ticket = self._backing_tickets.get(replica_id)
+        if ticket is not None:
+            self._backing_authority.return_backing(ticket)
+            del self._backing_tickets[replica_id]
+
+    def clear_backing(self):
+        with self._lock:
+            for replica_id in tuple(self._backing_tickets):
+                self._return_host_backing(replica_id)
 
     def tenant_usage(self):
         with self._lock:
@@ -1328,6 +1386,7 @@ class PageCache:
             replica = self.host_store.catalog.get(victim_replica_id)
             self._resident_bytes -= replica.byte_length
             self.host_store.discard_replica(victim_replica_id)
+            self._return_host_backing(victim_replica_id)
             self.eviction_count += 1
             return True
         finally:
@@ -1358,6 +1417,7 @@ class PageCache:
                 self._resident.pop(page_version.page_version_id, None)
                 self._resident_bytes -= replica.byte_length
                 self.host_store.discard_replica(existing)
+                self._return_host_backing(existing)
 
             if self._tenant_limits is not None:
                 tenant = self._tenant_for_page(page_version.page_version_id)
@@ -1375,11 +1435,24 @@ class PageCache:
                         # All resident Pages are pinned. Keep this read uncached.
                         return None
 
-            replica = (
-                self.host_store._create_host_replica(page_version, array, verify=False)
-                if trusted
-                else self.host_store.create_host_replica(page_version, array)
-            )
+            ticket = None
+            if self._backing_authority is not None and size:
+                ticket = self._backing_authority.admit_backing(tenant, "host", size)
+                if ticket is None:
+                    return None
+            try:
+                replica = (
+                    self.host_store._create_host_replica(page_version, array, verify=False)
+                    if trusted
+                    else self.host_store.create_host_replica(page_version, array)
+                )
+            except BaseException:
+                if ticket is not None:
+                    # Uncertain allocation remains charged, block future admissions.
+                    self._backing_authority.freeze_backing()
+                raise
+            if ticket is not None:
+                self._backing_tickets[replica.replica_id] = ticket
             self._resident[page_version.page_version_id] = replica.replica_id
             self._resident_bytes += replica.byte_length
             self.peak_bytes = max(self.peak_bytes, self._resident_bytes)
@@ -1420,6 +1493,7 @@ class PageCache:
                 replica = self.host_store.catalog.get(replica_id)
                 self._resident_bytes -= replica.byte_length
                 self.host_store.release_replica(replica_id)
+                self._return_host_backing(replica_id)
             else:
                 self.host_store.release_page_version(page_version_id)
 
@@ -1432,6 +1506,7 @@ class PageCache:
                 replica = self.host_store.catalog.get(replica_id)
                 self._resident_bytes -= replica.byte_length
                 self.host_store.discard_replica(replica_id)
+                self._return_host_backing(replica_id)
             else:
                 self.host_store.discard_page_version(page_version_id)
 
@@ -1532,4 +1607,5 @@ class PageStore:
             return
         self._closed = True
         self.host_store.clear()
+        self.cache.clear_backing()
         self.disk_store.close()

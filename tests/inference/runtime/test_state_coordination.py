@@ -333,3 +333,52 @@ def test_event_bound_and_conflicting_receipt_are_not_refunded():
         c.confirm(g, 0, work(26))
     assert c.snapshot()["unknown"] and c.snapshot()["frozen"]
     assert c.snapshot()["pending_events"][0][1] == work(25)
+
+
+def test_u2_backing_tickets_follow_actual_pack_lifetime():
+    import numpy as np
+
+    from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+    from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
+
+    desc = MatrixDescriptor("float32", (4,), (2,), LayoutDescriptor("c", (0,)))
+    budget = ResourceBudget(device_bytes=512, host_payload_bytes=4096,
+                            pinned_bytes=0, storage_bytes=128, cached_metadata_entries=1024)
+    with Runtime.open(device="cpu", budget=budget) as rt:
+        host = rt.page_store.cache.capacity_bytes
+        c = StateCoordinator(
+            {"hbm": 512, "host": host, "ssd": 128},
+            [TenantQuota("a", (("ssd", 32), ("host", 16))),
+             TenantQuota("b", (("ssd", 32), ("host", 16)))],
+            CostProfile("backing", (1,) * 8), quantum=16, max_cost=128,
+        )
+        rt.configure_backing_tenants(
+            {tenant: {"host": host, "ssd": 128} for tenant in ("a", "b")},
+            authority=c.physical,
+        )
+        a = rt.create_matrix(desc, np.arange(4, dtype=np.float32), tenant_id="a")
+        b = rt.create_matrix(desc, tenant_id="b")
+        assert c.physical.snapshot()["backing_commitments"]["ssd"] == 32
+        with a.snapshot() as old:
+            with a.begin_transaction() as tx:
+                tx.reserve_update_pages(((0,), (1,)))
+                assert c.physical.snapshot()["backing_commitments"]["ssd"] == 48
+                tx.write(desc.page_valid_region((0,)), np.ones(2, dtype=np.float32))
+                tx.write(desc.page_valid_region((1,)), np.ones(2, dtype=np.float32))
+                assert tx.commit().committed
+            with a.begin_transaction() as tx:
+                with pytest.raises(ResourceBudgetExceeded, match="U2 tenant SSD"):
+                    tx.reserve_update_pages(((0,), (1,)))
+            np.testing.assert_array_equal(a.read(snapshot=old), np.arange(4, dtype=np.float32))
+            assert c.backing_snapshot(rt)["tenant_backing_enforced"]
+            assert c.physical.snapshot()["backing_commitments"]["host"] <= 16
+        rt.collect_garbage()
+        assert c.physical.snapshot()["backing_commitments"]["ssd"] == 32
+        with a.begin_transaction() as tx:
+            tx.reserve_update_pages(((0,), (1,)))
+            tx.write(desc.page_valid_region((0,)), np.ones(2, dtype=np.float32))
+        assert c.physical.snapshot()["backing_commitments"]["ssd"] == 32
+        rt.delete_matrix(a)
+        rt.delete_matrix(b)
+        assert c.physical.snapshot()["backing_commitments"]["ssd"] == 0
+    assert not any(c.physical.snapshot()["backing_commitments"].values())

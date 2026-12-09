@@ -9,7 +9,7 @@ from threading import RLock
 from time import monotonic_ns
 from types import MappingProxyType
 
-from .tenancy import TenantPool
+from .tenancy import TenantPool, TenantQuotaError
 
 
 def integer(n, minimum=0):
@@ -108,6 +108,7 @@ class PhysicalLedger:
         self._lock = lock or RLock()
         self._clock = clock
         self._claims = {}
+        self._backing_tickets = set()
         self._allocations = {}
         self._next = 0
         self._max_claims = integer(max_claims, 1)
@@ -131,6 +132,38 @@ class PhysicalLedger:
             self._next += 1
             self._claims[self._next] = _Claim(owner, pool, nbytes, pinned, role, ticket)
             return self._next
+
+    def admit_backing(self, tenant, pool, nbytes):
+        """One U2 entitlement for allocator-owned Host/SSD payload.
+
+        The storage allocator supplies physical lifetime evidence. These
+        tickets are distinct from the exact-extent execution claims.
+        """
+        integer(nbytes, 1)
+        with self._lock:
+            if self.frozen or tenant not in self.tenants or pool not in ("host", "ssd") or pool not in self.budgets:
+                raise RuntimeError("backing admission blocked")
+            try:
+                ticket = self._pool.admit(tenant, {pool: nbytes})
+            except TenantQuotaError:
+                return None
+            self._backing_tickets.add(ticket)
+            return ticket
+
+    def return_backing(self, ticket, nbytes=None):
+        with self._lock:
+            if ticket not in self._backing_tickets:
+                raise RuntimeError("unknown backing ticket")
+            if nbytes is None:
+                ticket.release()
+            else:
+                self._pool.return_bytes(ticket, {next(iter(ticket.amounts)): nbytes})
+            if ticket.released:
+                self._backing_tickets.remove(ticket)
+
+    def freeze_backing(self):
+        with self._lock:
+            self.frozen = True
 
     def begin_prepare(self, claim):
         with self._lock:
@@ -233,7 +266,11 @@ class PhysicalLedger:
                     for h in c.holders:
                         key = (h, c.pool)
                         holders[key] = holders.get(key, 0) + c.nbytes
-            return dict(pools=pools, roles=roles, holders=holders,
+            backing = {p: 0 for p in self.budgets}
+            for ticket in self._backing_tickets:
+                for pool, nbytes in ticket.amounts.items():
+                    backing[pool] += nbytes
+            return dict(pools=pools, roles=roles, holders=holders, backing_commitments=backing,
                         pinned=sum(c.nbytes for c in self._claims.values() if c.pinned),
                         entitlement=self._pool.snapshot(), frozen=self.frozen,
                         capacity_known=not self.frozen)
@@ -569,7 +606,7 @@ class StateCoordinator:
         return {
             "observed": actual,
             "entitlements": accounting,
-            "tenant_backing_enforced": False,
+            "tenant_backing_enforced": runtime.disk_store._backing_authority is self.physical,
             "allocator_hard_limits_enforced": actual["tenants"] is not None,
         }
 
