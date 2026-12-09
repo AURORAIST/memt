@@ -123,7 +123,7 @@ class MatrixMemoryWindowProvider:
         if (coordinator.physical.budgets.get("hbm") != self.pool.capacity_bytes
                 or self.pool.stats().allocated_bytes or runtime.retain_backed_outputs):
             raise ValueError("exclusive empty DevicePool and matching window budget required")
-        self._buffer = self._lease = None
+        self._buffer = self._lease = self._window = None
         self._busy = False
         from threading import Lock
         self._lock = Lock()
@@ -137,6 +137,7 @@ class MatrixMemoryWindowProvider:
         A failed preflight must not launch a kernel or refund an unknown extent.
         """
         from memt_stack.matrix_memory.errors import DeviceOutOfMemory
+        from memt_stack.matrix_memory.planning.completion import ProtectedWindow
         if not callable(revalidate):
             raise TypeError("trusted snapshot revalidation callback required")
         c = self.coordinator
@@ -170,8 +171,9 @@ class MatrixMemoryWindowProvider:
                 raise
             c.physical.begin_prepare(claim)
             try:
-                self._buffer = self.pool.allocate(req.nbytes, owner=op.operation_id,
-                                                  alignment=req.alignment)
+                self._window = ProtectedWindow(self.runtime, req.nbytes,
+                                               alignment=req.alignment, optional=True)
+                self._buffer = self._window.buffer
             except DeviceOutOfMemory:
                 c.physical.cancel(claim, confirmed_no_allocation=True)
                 c.abandon(op)
@@ -230,12 +232,12 @@ class MatrixMemoryWindowProvider:
                 self._busy = False
 
     def _retire(self, claim, owner, key):
-        self._buffer.close()
+        self._window.close()
         self.pool.reap(wait=True)
         if self.pool.has_allocation(key.extent, key.generation):
             raise RuntimeError("allocation retirement unconfirmed")
         self.coordinator.physical.retire(RetirementReceipt(claim, owner, key, True))
-        self._buffer = None
+        self._buffer = self._window = None
 
     def close_failed_window(self):
         """Fence and dispose of a failed window; never refund unknown work.
@@ -254,8 +256,8 @@ class MatrixMemoryWindowProvider:
                 self._lease = None
             if self._buffer is not None:
                 self.pool._synchronize_device_after_event_error()
-                self._buffer.close()
+                self._window.close()
                 self.pool.reap(wait=True)
                 if self.pool.has_allocation(self._buffer.allocation_id, self._buffer.generation):
                     raise RuntimeError("unknown allocation")
-                self._buffer = None
+                self._buffer = self._window = None

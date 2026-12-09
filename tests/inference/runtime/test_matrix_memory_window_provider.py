@@ -125,3 +125,20 @@ def test_stale_snapshot_compensates_window_without_work():
         assert rt.device_pool.stats().allocated_bytes == 0
         assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
         assert c.snapshot()["state"] == "idle"
+
+
+def test_provider_reuses_protected_window_lifecycle():
+    from memt_stack.matrix_memory.planning.completion import ProtectedWindow
+    with runtime() as rt:
+        c, p = setup(rt)
+        before = rt.device_pool.stats().total_allocations
+        def execute(op, io):
+            assert isinstance(p._window, ProtectedWindow)
+            assert p._window.buffer is p._buffer
+            io.write(bytes(16))
+            return io.read(16)
+        _, result, _ = p.run([request()], execute, revalidate=lambda op: True)
+        assert result == bytes(16)
+        assert rt.device_pool.stats().total_allocations == before + 1
+        assert rt.device_pool.stats().allocated_bytes == 0
+        assert p._window is None and p._buffer is None
