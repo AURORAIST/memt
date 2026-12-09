@@ -54,6 +54,7 @@ class MemoryRuntime:
         coordinated_host_vabp=False,
         coordinated_resident_query=False,
         coordinated_head_vabp=False,
+        coordinated_pipeline_depth=1,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -142,6 +143,12 @@ class MemoryRuntime:
         ):
             raise ValueError("Head VABP requires coordinated batch and resident execution")
         self.coordinated_head_vabp = coordinated_head_vabp
+        if (type(coordinated_pipeline_depth) is not int or coordinated_pipeline_depth not in (1, 2)
+                or (coordinated_pipeline_depth == 2 and not self.coordinated_native)):
+            raise ValueError("Coordinated pipeline requires native execution and depth 1 or 2")
+        if coordinated_pipeline_depth == 2 and coordinated_head_vabp:
+            raise ValueError("Joint Head and per-sample pipeline composition not yet supported")
+        self.coordinated_pipeline_depth = coordinated_pipeline_depth
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -537,6 +544,7 @@ class MemoryRuntime:
                             self.backing_coordinator, child, sample.request,
                             self.worker_sessions.requests[rid], binding, self.worker_sessions,
                             write_operation=writes.get(rid),
+                            pipeline_depth=self.coordinated_pipeline_depth,
                         )
                         if commit and child._writer.transaction._completion is None:
                             child._writer.reserve_native_update()
@@ -580,6 +588,7 @@ class MemoryRuntime:
                             self.backing_coordinator, matrix_step, sample.request,
                             prepared, binding, self.worker_sessions,
                             write_operation=writes.get(sample.request.rid),
+                            pipeline_depth=self.coordinated_pipeline_depth,
                         )
                         if (matrix_step._writer is not None
                                 and matrix_step._writer.transaction._completion is None):
@@ -1031,6 +1040,9 @@ class MemoryRuntime:
             )
             if step is not None:
                 self.last_gmmr_page_report = step.last_page_report
+                if (self.coordinated_pipeline_depth == 2 and step.last_page_report is not None
+                        and step.last_page_report.depth == 2 and write_slots is not None):
+                    self.metrics.increment("memt_u4_pipeline_depth_two_layers_total")
             return result
         return adapter.execute(bindings, request)
 

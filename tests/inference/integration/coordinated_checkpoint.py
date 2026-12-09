@@ -169,7 +169,7 @@ def failure_probe(runtime, blocks, hidden):
             "unknown_work_quarantined": True, "new_forward_blocked": True}
 
 
-def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, heads=False):
+def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, heads=False, pipeline=False):
     geometry = {layer: config.state_shapes[layer] for layer in blocks}
     state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
                       for shape in geometry.values())
@@ -179,7 +179,8 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
     if coordinated:
         budget = ResourceBudget(device_bytes=pool_bytes,
                                 host_payload_bytes=max(64 << 20, 8 * page_bytes),
-                                pinned_bytes=0, storage_bytes=8 * state_bytes)
+                                pinned_bytes=4 * page_bytes if pipeline else 0,
+                                storage_bytes=8 * state_bytes)
         store = Runtime.open(device="cuda:0", budget=budget)
         host = store.page_store.cache.capacity_bytes
         c = StateCoordinator(
@@ -188,6 +189,7 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
                              ("ssd", 4 * state_bytes))) for t in ("a", "b")],
             CostProfile("u3-checkpoint-logical-work", (1,) * 8),
             quantum=page_bytes, max_cost=16 * state_bytes,
+            pinned_bytes=budget.pinned_bytes,
         )
     pool = PagedStatePool(
         geometry, max_sessions_per_rank=2, max_inflight_commits_per_rank=2 if batched else 1,
@@ -199,6 +201,7 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
         tenant_resolver=(lambda name: name) if coordinated else None,
         coordinated_batch=batched, coordinated_resident_query=heads,
         coordinated_head_vabp=heads,
+        coordinated_pipeline_depth=2 if pipeline else 1,
     )
     sessions = runtime.worker_sessions
     tensors = {}
@@ -301,6 +304,11 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, h
                 store.device_residency._residency_authority.flush()
                 check_accounting(runtime, c)
             else:
+                if pipeline:
+                    metrics["pipeline_depth_two_layers"] = runtime.metrics.counters().get(
+                        "memt_u4_pipeline_depth_two_layers_total", 0)
+                    assert metrics["pipeline_depth_two_layers"] > 0, "pipeline fell back to single slot"
+                    metrics["raw_work"] = c.snapshot()["raw"]
                 metrics["failure_probe"] = failure_probe(runtime, blocks, inputs["a", 0][1])
         return tensors, metrics
     finally:
@@ -322,6 +330,7 @@ def main():
     parser.add_argument("--layer-count", type=int, default=2)
     parser.add_argument("--atol", type=float, default=0.0)
     parser.add_argument("--head-vabp", action="store_true")
+    parser.add_argument("--pipeline", action="store_true")
     args = parser.parse_args()
     if not torch.cuda.is_available():
         raise RuntimeError("U3 checkpoint regression requires real CUDA")
@@ -361,6 +370,14 @@ def main():
         result["joint_heads"] = {
             "comparison": _compare(reference, joint_heads, label="resident_vs_joint_heads", atol=args.atol),
             "metrics": head_metrics,
+        }
+    if args.pipeline:
+        streamed, pipeline_metrics = run_arm(
+            config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes, pipeline=True,
+        )
+        result["pipeline"] = {
+            "comparison": _compare(reference, streamed, label="resident_vs_pipeline", atol=args.atol),
+            "metrics": pipeline_metrics,
         }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")

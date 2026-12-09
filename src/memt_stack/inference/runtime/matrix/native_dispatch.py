@@ -11,7 +11,7 @@ from .native_window_authority import NativeWindowAuthority, native_scope
 
 class NativeDispatch:
     def __init__(self, coordinator, step, request, prepared, binding, sessions,
-                 *, write_operation=None):
+                 *, write_operation=None, pipeline_depth=1):
         self.coordinator = coordinator
         self.step = step
         self.request = request
@@ -19,6 +19,7 @@ class NativeDispatch:
         self.binding = binding
         self.sessions = sessions
         self.write_operation = write_operation
+        self.pipeline_depth = pipeline_depth
         self._sequence = 0
         self.query_provider = None
 
@@ -90,6 +91,7 @@ class NativeDispatch:
         return NativeWindowAuthority(
             self.coordinator, op, revalidate=lambda candidate: candidate == op and self._revalidate(reader),
             residency=residency, input_versions=input_versions,
+            pipeline_depth=self.pipeline_depth,
         )
 
     def query_head(self, reader, matrix_id, callback, stream):

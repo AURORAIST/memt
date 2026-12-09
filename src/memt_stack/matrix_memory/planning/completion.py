@@ -434,8 +434,21 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                 if authority is None:
                     owner.windows.append(ProtectedWindow(runtime, summary.minimum_pool_bytes, alignment=alignment))
                 else:
-                    owner.windows.append(authority.prepare(tx, selected, summary.minimum_pool_bytes, alignment))
-                if options.pipeline_depth == 2 and summary.tile_count > 1:
+                    desired_depth = 1
+                    if options.pipeline_depth == 2 and summary.tile_count > 1:
+                        if runtime._try_reserve_planning_entries(per_plan):
+                            owner.extra_entries += per_plan
+                            desired_depth = 2
+                        else:
+                            fallback.append("second slot metadata")
+                    depth, reason = authority.prepare_execution(
+                        tx, selected, summary.minimum_pool_bytes, alignment, owner,
+                        depth=desired_depth, max_input=max_input, max_inputs=max_inputs,
+                        max_output=summary.max_output_bytes, stream=stream,
+                    )
+                    if reason:
+                        fallback.append(reason)
+                if authority is None and options.pipeline_depth == 2 and summary.tile_count > 1:
                     if runtime._try_reserve_planning_entries(per_plan):
                         owner.extra_entries += per_plan
                         try:
@@ -462,19 +475,23 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                         if window.tile is not None:
                             assert pending.pop(0) is window
                             window.finish(tx, transfer=owner if depth == 2 else None)
+                            if authority is not None:
+                                authority.after_tile(window)
                         if authority is not None:
-                            authority.before_tile(candidate.physical)
+                            authority.before_tile(candidate.physical, window)
                         window.launch(tx, candidate.plan, candidate.physical, kernel, candidate.transition,
                                       stream, transfer=owner if depth == 2 else None)
                         count += 1
                         if depth == 1:
                             window.finish(tx)
                             if authority is not None:
-                                authority.after_tile(candidate.physical)
+                                authority.after_tile(window)
                         else:
                             pending.append(window)
                     for window in pending:
                         window.finish(tx, transfer=owner)
+                        if authority is not None:
+                            authority.after_tile(window)
                 if planning.used:
                     raise RuntimeError("protected planner leaked local credits")
                 if not all(tx._staged_pages.contains(q) for q in selected):

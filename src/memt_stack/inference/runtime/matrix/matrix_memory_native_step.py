@@ -218,7 +218,7 @@ def stage_prepared_heads(
                 coordinates=coordinates,
                 options=UpdateExecutionOptions(
                     schedule=("fifo" if protected else "ve-vabp"),
-                    pipeline_depth=(1 if protected else 2),
+                    pipeline_depth=(getattr(authority, "pipeline_depth", 1) if protected else 2),
                     ready_window=ready_window, scratch=scratch,
                     protected_window=protected, window_authority=authority,
                 ),

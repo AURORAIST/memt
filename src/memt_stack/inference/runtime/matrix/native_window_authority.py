@@ -1,10 +1,12 @@
-"""Opt-in D0 native layer grant, using the core's actual ProtectedWindow.
+"""Grant-bound protected single/double-slot execution.
 
-Caller must choose from the complete ready set before constructing this object.
-Only cold, exclusive, single-slot state execution is supported. This accounts
-managed HBM extents and logical work, not whole-model allocations or persistent
-Host/SSD ownership. Unknown work freezes the coordinator; no implicit retry.
+All managed window and pinned staging allocations are reserved before start.
+One Grant owns the in-flight events of a single transaction subset. Resident
+inputs remain immutable. Unknown completion freezes every affected claim.
 """
+from memt_stack.inference.runtime.tenancy import TenantQuotaError
+from memt_stack.matrix_memory.errors import DeviceOutOfMemory
+
 from ..state_coordination import AllocationKey, PreparedReceipt, RetirementReceipt
 
 
@@ -13,21 +15,25 @@ def native_scope(coordinates):
 
 
 class NativeWindowAuthority:
-    def __init__(self, coordinator, operation, *, revalidate, residency=None, input_versions=()):
+    def __init__(self, coordinator, operation, *, revalidate, residency=None, input_versions=(),
+                 pipeline_depth=1):
         coordinator.validate_selection(operation)
         if not callable(revalidate):
             raise TypeError("snapshot revalidation callback required")
+        if type(pipeline_depth) is not int or pipeline_depth not in (1, 2):
+            raise ValueError("invalid coordinated pipeline depth")
         self.coordinator = coordinator
         self.operation = operation
         self.revalidate = revalidate
-        self.claim = self.key = self.window = self.grant = self.receipt = None
+        self.pipeline_depth = pipeline_depth
+        self.grant = self.receipt = None
         self._bound = self._done = False
         self._event = 0
-        self._pending = None
+        self._pending = {}
+        self._resources = {}
+        self.windows = []
         self.residency = residency
         self.input_versions = frozenset(input_versions)
-        self._authorized_versions = frozenset()
-        self._last_hot_bytes = 0
 
     def validate_source(self, tx, snapshot, coordinates):
         op = self.operation
@@ -38,50 +44,126 @@ class NativeWindowAuthority:
             raise ValueError("native grant binding mismatch")
         self._bound = True
 
-    def prepare(self, tx, coordinates, nbytes, alignment):
-        from memt_stack.inference.runtime.tenancy import TenantQuotaError
-        from memt_stack.matrix_memory.errors import DeviceOutOfMemory
+    def _allocate_window(self, tx, nbytes, alignment):
         from memt_stack.matrix_memory.planning.completion import ProtectedWindow
 
+        p, op = self.coordinator.physical, self.operation
+        claim = p.reserve(op.owner, "hbm", nbytes)
+        p.begin_prepare(claim)
+        try:
+            window = ProtectedWindow(tx.runtime, nbytes, alignment=alignment, optional=True)
+        except DeviceOutOfMemory:
+            p.cancel(claim, confirmed_no_allocation=True)
+            raise
+        except BaseException:
+            p.uncertain(claim)
+            raise
+        buf = window.buffer
+        pool = window.pool
+        key = AllocationKey("hbm", pool.pool_id, buf.allocation_id, buf.generation)
+        self._resources[claim] = (key, window)
+        self.windows.append(window)
+        if not pool.has_allocation(key.extent, key.generation):
+            p.uncertain(claim)
+            raise RuntimeError("native allocation missing")
+        p.materialize(PreparedReceipt(claim, op.owner, key, buf.byte_length))
+        return claim, window
+
+    def _retire_resource(self, claim, *, selected=False):
+        key, resource = self._resources[claim]
+        p = self.coordinator.physical
+        if selected:
+            p.request_retirement(claim)
+        resource.close()
+        if key.pool == "hbm":
+            if resource.pool.has_allocation(key.extent, key.generation):
+                raise RuntimeError("native window retirement unconfirmed")
+        elif not resource._closed or resource._slots or resource.active_bytes:
+            raise RuntimeError("staging retirement unconfirmed")
+        p.retire(RetirementReceipt(claim, self.operation.owner, key, True))
+        del self._resources[claim]
+
+    def _prepare_staging(self, execution, max_input, max_inputs, max_output, stream):
+        """Reserve each actual staging pool before allocating either one."""
+        p, op = self.coordinator.physical, self.operation
+        rt = execution.runtime
+        if not rt.device_pool.device.startswith("cuda"):
+            return False
+        sizes = (("inputs", 2 * max_input * max_inputs), ("outputs", 2 * max_output))
+        sizes = tuple((name, size) for name, size in sizes if size)
+        total = sum(size for _, size in sizes)
+        if total > rt.budget.pinned_bytes or total + p.snapshot()["pinned"] > p._pinned_cap:
+            return False
+        claims = []
+        try:
+            for name, size in sizes:
+                claims.append((name, size, p.reserve(op.owner, "host", size, pinned=True)))
+        except TenantQuotaError:
+            for _, _, claim in claims:
+                p.cancel(claim)
+            return False
+        except BaseException:
+            for _, _, claim in claims:
+                p.cancel(claim)
+            raise
+        for _, _, claim in claims:
+            p.begin_prepare(claim)
+        try:
+            if not execution.open_staging(max_input, max_inputs, max_output, stream):
+                # open_staging guarantees that all partial pools were closed.
+                for _, _, claim in claims:
+                    p.cancel(claim, confirmed_no_allocation=True)
+                return False
+            for name, size, claim in claims:
+                pool = getattr(execution, name)
+                key = AllocationKey("host", rt.runtime_id, str(id(pool)), claim)
+                self._resources[claim] = (key, pool)
+                if not pool.pin_memory or pool.capacity_bytes != size:
+                    raise RuntimeError("staging allocation evidence mismatch")
+                p.materialize(PreparedReceipt(claim, op.owner, key, pool.capacity_bytes))
+            return True
+        except BaseException:
+            for _, _, claim in claims:
+                p.uncertain(claim)
+            raise
+
+    def prepare_execution(self, tx, coordinates, nbytes, alignment, execution, *,
+                          depth, max_input, max_inputs, max_output, stream):
         c, op = self.coordinator, self.operation
         c.validate_selection(op)
         pool = tx.runtime.device_pool
         if (not self._bound or self._done or op.owner.transaction != tx.transaction_id
-                or op.scope != native_scope(coordinates) or self.window is not None
+                or op.scope != native_scope(coordinates) or self.windows
                 or (self.residency is None and pool.stats().allocated_bytes)
                 or tx.runtime.retain_backed_outputs
                 or c.physical.budgets.get("hbm") != pool.capacity_bytes):
-            raise ValueError("coordinated native window requires exclusive empty pool and bound scope")
+            raise ValueError("coordinated native window requires bound scope and tracked pool")
         if self.residency is not None:
             self.residency.assert_tracked()
-        # Preserve the full cold window. If resident usage or fragmentation
-        # prevents preparation, evict before any GPU work and retry once.
-        def allocate_window():
-            self.claim = c.physical.reserve(op.owner, "hbm", nbytes)
-            c.physical.begin_prepare(self.claim)
-            try:
-                self.window = ProtectedWindow(tx.runtime, nbytes, alignment=alignment, optional=True)
-            except DeviceOutOfMemory:
-                c.physical.cancel(self.claim, confirmed_no_allocation=True)
-                self.claim = None
-                raise
-            except BaseException:
-                c.physical.uncertain(self.claim)
-                raise
-
         try:
-            allocate_window()
+            _, first = self._allocate_window(tx, nbytes, alignment)
         except (TenantQuotaError, DeviceOutOfMemory):
             if self.residency is None:
                 raise
             self.residency.flush()
-            allocate_window()
-        buf = self.window.buffer
-        self.key = AllocationKey("hbm", pool.pool_id, buf.allocation_id, buf.generation)
-        if not pool.has_allocation(buf.allocation_id, buf.generation):
-            c.physical.uncertain(self.claim)
-            raise RuntimeError("native allocation missing")
-        c.physical.materialize(PreparedReceipt(self.claim, op.owner, self.key, buf.byte_length))
+            _, first = self._allocate_window(tx, nbytes, alignment)
+        execution.windows.append(first)
+        actual_depth = 1
+        fallback = None
+        if depth == 2 and self.pipeline_depth == 2:
+            try:
+                claim, second = self._allocate_window(tx, nbytes, alignment)
+            except (TenantQuotaError, DeviceOutOfMemory):
+                fallback = "second slot entitlement/allocation"
+            else:
+                execution.windows.append(second)
+                if self._prepare_staging(execution, max_input, max_inputs, max_output, stream):
+                    actual_depth = 2
+                else:
+                    self._retire_resource(claim, selected=True)
+                    execution.windows.pop()
+                    self.windows.pop()
+                    fallback = "pinned staging entitlement/allocation"
         resident_inputs = ()
         if self.residency is not None:
             resident_inputs = tuple(
@@ -89,58 +171,50 @@ class NativeWindowAuthority:
                 for vid, record in sorted(self.residency._resident.items())
                 if vid in self.input_versions and record.owner.tenant == op.owner.tenant
             )
-        self._authorized_versions = frozenset(vid for vid, _ in resident_inputs)
-        self.window.authorized_input_versions = self._authorized_versions
-        self.grant = c.authorize(op, (self.claim,), revalidated=self.revalidate(op),
+        versions = frozenset(vid for vid, _ in resident_inputs)
+        for window in self.windows:
+            window.authorized_input_versions = versions
+        self.grant = c.authorize(op, tuple(self._resources), revalidated=self.revalidate(op),
                                  resident_inputs=resident_inputs)
         c.start(self.grant)
-        return self.window
+        return actual_depth, fallback
 
-    def before_tile(self, tile):
-        if self.grant is None or self._pending is not None:
+    def before_tile(self, tile, window):
+        if self.grant is None or window not in self.windows or window in self._pending:
             raise RuntimeError("native tile has no usable grant")
-        # Semantic work units and logical payload traffic, not FLOPs or bus bytes.
         inputs = sum(p.byte_length for p in tile.input_pages)
         output = tile.output_bytes
-        cuda = self.window.pool.device.startswith("cuda")
+        cuda = window.pool.device.startswith("cuda")
         work = (tile.output.size, inputs if cuda else 0, output if cuda else 0,
                 0 if cuda else inputs + output, 0, output, 0, 0)
-        if not self.coordinator.submit(self.grant, self._event, work):
+        seq = self._event
+        if not self.coordinator.submit(self.grant, seq, work):
             raise RuntimeError("duplicate native event")
-        self._pending = work
-        self._last_hot_bytes = self.window.hot_input_bytes
+        self._event += 1
+        self._pending[window] = (seq, tile.coordinate, work, window.hot_input_bytes, inputs)
 
-    def after_tile(self, tile):
-        if self._pending is None or self.window.tile is not None:
+    def after_tile(self, window):
+        if window not in self._pending or window.tile is not None:
             raise RuntimeError("unconfirmed native tile")
-        hot = self.window.hot_input_bytes - self._last_hot_bytes
-        total = sum(p.byte_length for p in tile.input_pages)
+        seq, _, work, previous, total = self._pending[window]
+        hot = window.hot_input_bytes - previous
         if not 0 <= hot <= total or (hot and self.residency is None):
             raise RuntimeError("invalid resident input traffic")
-        actual = list(self._pending)
-        actual[1 if self.window.pool.device.startswith("cuda") else 3] -= hot
-        self.coordinator.confirm(self.grant, self._event, tuple(actual))
-        self._pending = None
-        self._event += 1
+        actual = list(work)
+        actual[1 if window.pool.device.startswith("cuda") else 3] -= hot
+        self.coordinator.confirm(self.grant, seq, tuple(actual))
+        del self._pending[window]
 
     def finish(self):
-        if self._pending is not None:
+        if self._pending:
             raise RuntimeError("native tile still in flight")
-        self.window.fence()
+        for window in self.windows:
+            window.fence()
         self.coordinator.finish(self.grant, fenced=True)
 
-    def _release(self):
-        self.window.close()
-        pool = self.window.pool
-        if pool.has_allocation(self.key.extent, self.key.generation):
-            raise RuntimeError("native window retirement unconfirmed")
-        self.coordinator.physical.retire(
-            RetirementReceipt(self.claim, self.operation.owner, self.key, True)
-        )
-        self.claim = None
-
     def retire(self):
-        self._release()
+        for claim in tuple(self._resources):
+            self._retire_resource(claim)
         self.receipt = self.coordinator.settle(self.grant)
         self._done = True
 
@@ -153,21 +227,17 @@ class NativeWindowAuthority:
             if self.grant is not None:
                 if state == "authorized":
                     c.cancel(self.grant)
-                    self._release()
-                    c.settle(self.grant)
+                    self.retire()
                 elif state in ("started", "retiring"):
                     c.unknown(self.grant)
-                # Unknown claims remain charged even if core cleanup frees the extent.
-            elif state == "selected":
-                if self.claim is not None:
-                    if c.physical.frozen:
-                        return
-                    c.physical.request_retirement(self.claim)
-                    self._release()
+                # Physical cleanup never implies retirement of unknown work.
+            elif state == "selected" and not c.physical.frozen:
+                for claim in tuple(self._resources):
+                    self._retire_resource(claim, selected=True)
                 c.abandon(self.operation)
         except BaseException:
-            if self.claim is not None:
-                c.physical.uncertain(self.claim)
+            for claim in tuple(self._resources):
+                c.physical.uncertain(claim)
             raise
         finally:
             self._done = True
