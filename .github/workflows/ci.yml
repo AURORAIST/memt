@@ -54,5 +54,16 @@ jobs:
         run: |
           "${MEMT_CI_PYTHON}" -c "import torch; assert torch.cuda.is_available(), 'real CUDA required'"
           "${MEMT_CI_PYTHON}" -m pytest tests/matrix_memory/planning/test_completion_reservation.py tests/inference/runtime/test_matrix_memory_window_provider.py tests/inference/matrix/test_matrix_memory_vabp.py -q -rs
+      - name: U3 real checkpoint multi-tenant regression
+        run: |
+          MODEL="${MEMT_MODEL_PATH:-$HOME/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial}"
+          env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MODEL}" --output "${RUNNER_TEMP}/u3-coordinated-checkpoint.json"
+      - name: Upload U3 checkpoint evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u3-coordinated-checkpoint
+          path: ${{ runner.temp }}/u3-coordinated-checkpoint.json
+          if-no-files-found: warn
       - name: Live server smoke
         run: bash scripts/ci/run_inference_smoke.sh

@@ -1,0 +1,270 @@
+"""U3.3: real trained Qwen memory layers, alternating tenant requests.
+
+Reference: ordinary resident MemT. Candidate: coordinated native Head Pages.
+Uses real projections, read kernels and recurrence (no numerical mocks).
+This is a worker-level test, not HTTP/SGLang scheduling or a fairness claim.
+"""
+import argparse
+import gc
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+
+from checkpoint_fixture import load_memory_blocks
+from matrix_memory_vabp_checkpoint import _compare, _digest, _read_layer
+from memt_stack.inference.runtime.execution.executor import MemoryRuntime
+from memt_stack.inference.runtime.state.paged import PagedStatePool
+from memt_stack.inference.runtime.state_coordination import CostProfile, StateCoordinator
+from memt_stack.inference.runtime.tenancy import TenantQuota
+from memt_stack.matrix_memory import ResourceBudget, Runtime
+from tests.inference.fixtures.state_fixtures import batch
+
+
+def check_accounting(runtime, coordinator):
+    if coordinator is None:
+        return
+    store = runtime._matrix_bridge.runtime
+    observed = store.backing_accounting()
+    ledger = coordinator.physical.snapshot()
+    assert store.device_pool.stats().allocated_bytes == 0
+    assert ledger["pools"]["hbm"]["active"] == 0
+    assert ledger["pools"]["hbm"]["reserved"] == 0
+    assert ledger["pools"]["hbm"]["quarantine"] == 0
+    assert coordinator.snapshot()["state"] == "idle"
+    assert not coordinator.snapshot()["frozen"]
+    for tier in ("ssd", "host"):
+        total = sum(row["used_bytes"] + row.get("reserved_bytes", 0)
+                    for row in observed["tenants"][tier].values())
+        assert total == ledger["backing_commitments"][tier]
+
+
+def forward(runtime, blocks, session, label, hidden, *, transaction=None):
+    sessions = runtime.worker_sessions
+    count = len(hidden)
+    rid = (f"memt|{session}|commit:{count}|{label}" if transaction is not None
+           else f"memt|{session}|query|{label}")
+    sessions.prepare(rid, transaction)
+    runtime.begin(batch([rid], [count]))
+    outputs = {}
+    try:
+        for layer, block in blocks.items():
+            output = hidden.new_empty((count, block.value_dim))
+            runtime.run_layer(layer, hidden, output, block)
+            torch.cuda.synchronize()
+            outputs[layer] = output.detach().cpu().contiguous()
+            check_accounting(runtime, runtime.backing_coordinator)
+        runtime.finish(True)
+    finally:
+        if runtime.plan is not None:
+            runtime.finish(False)
+    sessions.fence(session, rid)
+    check_accounting(runtime, runtime.backing_coordinator)
+    return outputs
+
+
+def capture(runtime, blocks, session):
+    return {layer: _read_layer(runtime, runtime.worker_sessions, session, layer)
+            for layer in blocks}
+
+
+def failure_probe(runtime, blocks, hidden):
+    from memt_stack.inference.models.common import matrix_memory_head_scan
+
+    sessions = runtime.worker_sessions
+    before = {name: capture(runtime, blocks, name) for name in ("a", "b")}
+    handles = dict(sessions.sessions)
+    generations = dict(sessions.published_generations)
+    c = runtime.backing_coordinator
+    store = runtime._matrix_bridge.runtime
+    ssd_before = c.physical.snapshot()["backing_commitments"]["ssd"]
+    original = matrix_memory_head_scan.launch_prepared_head
+    launches = 0
+
+    def fail_after_launch(*args, **kwargs):
+        nonlocal launches
+        result = original(*args, **kwargs)
+        launches += 1
+        if launches == 2:
+            raise RuntimeError("U3_INJECTED_NATIVE_FAILURE")
+        return result
+
+    sessions.begin("a", "failure")
+    try:
+        with patch.object(matrix_memory_head_scan, "launch_prepared_head", fail_after_launch):
+            forward(runtime, blocks, "a", "failure", hidden, transaction="failure")
+    except RuntimeError as error:
+        if "U3_INJECTED_NATIVE_FAILURE" not in str(error):
+            raise
+    else:
+        raise AssertionError("injected failure did not propagate")
+    sessions.abort("a", "failure")
+    store.collect_garbage()
+    assert launches == 2
+    assert sessions.sessions == handles
+    assert sessions.published_generations == generations
+    for name in before:
+        _compare(before[name], capture(runtime, blocks, name),
+                 label=f"rollback/{name}", atol=0.0)
+    assert store.device_pool.stats().allocated_bytes == 0
+    assert c.snapshot()["frozen"] and c.snapshot()["unknown"]
+    assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] > 0
+    assert c.physical.snapshot()["backing_commitments"]["ssd"] == ssd_before
+    # A frozen worker must refuse another forward rather than retry unknown work.
+    rid = "memt|b|query|blocked"
+    sessions.prepare(rid)
+    try:
+        runtime.begin(batch([rid]))
+    except Exception as error:
+        if "requires recovery" not in str(error):
+            raise
+    else:
+        runtime.finish(False)
+        raise AssertionError("frozen worker admitted another request")
+    finally:
+        sessions.fence("b", rid)
+    return {"injected_launches": launches, "published_unchanged": True,
+            "ssd_returned": True, "hbm_physically_freed": True,
+            "unknown_work_quarantined": True, "new_forward_blocked": True}
+
+
+def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
+    geometry = {layer: config.state_shapes[layer] for layer in blocks}
+    state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
+                      for shape in geometry.values())
+    page_bytes = next(iter(geometry.values()))[-2] * next(iter(geometry.values()))[-1] * 4
+    store = None
+    c = None
+    if coordinated:
+        budget = ResourceBudget(device_bytes=pool_bytes,
+                                host_payload_bytes=max(64 << 20, 8 * page_bytes),
+                                pinned_bytes=0, storage_bytes=8 * state_bytes)
+        store = Runtime.open(device="cuda:0", budget=budget)
+        host = store.page_store.cache.capacity_bytes
+        c = StateCoordinator(
+            {"hbm": pool_bytes, "host": host, "ssd": budget.storage_bytes},
+            [TenantQuota(t, (("hbm", pool_bytes // 2), ("host", host // 2),
+                             ("ssd", 4 * state_bytes))) for t in ("a", "b")],
+            CostProfile("u3-checkpoint-logical-work", (1,) * 8),
+            quantum=page_bytes, max_cost=16 * state_bytes,
+        )
+    pool = PagedStatePool(
+        geometry, max_sessions_per_rank=2, max_inflight_commits_per_rank=1,
+        device="cuda:0", external_storage=coordinated,
+    )
+    runtime = MemoryRuntime(
+        pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes,
+        gmmr_native=coordinated, backing_coordinator=c,
+        tenant_resolver=(lambda name: name) if coordinated else None,
+    )
+    sessions = runtime.worker_sessions
+    tensors = {}
+    metrics = {}
+    try:
+        for name in ("a", "b"):
+            sessions.create(name)
+        for turn in range(2):
+            # Distinct inputs per tenant and turn; switch owner at every commit.
+            for name in ("a", "b"):
+                query, commit = inputs[name, turn]
+                txn = f"turn-{turn}"
+                for layer, value in forward(runtime, blocks, name, f"q{turn}", query).items():
+                    tensors[f"{name}/{turn}/query/{layer}"] = value
+                sessions.begin(name, txn)
+                for layer, value in forward(runtime, blocks, name, f"c{turn}", commit,
+                                            transaction=txn).items():
+                    tensors[f"{name}/{turn}/commit/{layer}"] = value
+                sessions.publish(name, txn)
+                for layer, value in capture(runtime, blocks, name).items():
+                    tensors[f"{name}/{turn}/state/{layer}"] = value
+                for layer, value in forward(runtime, blocks, name, f"post{turn}", query).items():
+                    tensors[f"{name}/{turn}/post/{layer}"] = value
+            if c is not None:
+                check_accounting(runtime, c)
+        if c is not None:
+            # Tenant's next reservation must not use the other tenant's floor.
+            handle = sessions.sessions["a"]
+            record = sessions.states.resolve(handle)
+            matrix = runtime._matrix_bridge._slot(record.external_slot.slot_id).handle
+            snapshot = matrix.snapshot()
+            try:
+                coordinates = tuple((i,) for i in range(matrix.descriptor.page_count))
+                # A whole-state write consumes another state-sized pack.
+                # Hold successive old versions to exhaust A's four-state quota.
+                # Do not mutate published states during the admission probe:
+                # reserve directly on three pristine concurrent transactions.
+                txs = []
+                try:
+                    from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
+
+                    for _ in range(3):
+                        tx = matrix.begin_transaction()
+                        txs.append(tx)
+                        tx.reserve_update_pages(coordinates)
+                    tx = matrix.begin_transaction()
+                    txs.append(tx)
+                    try:
+                        tx.reserve_update_pages(coordinates)
+                    except ResourceBudgetExceeded:
+                        metrics["tenant_quota_rejection"] = True
+                    else:
+                        raise AssertionError("tenant SSD quota was not enforced")
+                finally:
+                    for tx in reversed(txs):
+                        tx.rollback()
+            finally:
+                snapshot.close()
+            check_accounting(runtime, c)
+            metrics["service"] = c.snapshot()["service"]
+            metrics["failure_probe"] = failure_probe(runtime, blocks, inputs["a", 0][1])
+        return tensors, metrics
+    finally:
+        if runtime.plan is not None:
+            runtime.finish(False)
+        runtime.close()
+        if store is not None:
+            assert not any(c.physical.snapshot()["backing_commitments"].values())
+            store.close()
+        torch.cuda.synchronize()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--layer-count", type=int, default=2)
+    parser.add_argument("--atol", type=float, default=0.0)
+    args = parser.parse_args()
+    if not torch.cuda.is_available():
+        raise RuntimeError("U3 checkpoint regression requires real CUDA")
+    config, blocks = load_memory_blocks(args.checkpoint, layer_count=args.layer_count)
+    assert len(blocks) >= 2, "checkpoint must provide at least two memory layers"
+    page_bytes = next(iter(config.state_shapes.values()))[-2] * next(iter(config.state_shapes.values()))[-1] * 4
+    assert config.num_heads >= 2
+    pool_bytes = max(8 * page_bytes, 4096)
+    generator = torch.Generator().manual_seed(20261209)
+    inputs = {
+        (name, turn): tuple(torch.randn((1, config.hidden_size), generator=generator)
+                            .to(device="cuda:0", dtype=torch.bfloat16) for _ in range(2))
+        for name in ("a", "b") for turn in range(2)
+    }
+    reference, _ = run_arm(config, blocks, inputs, coordinated=False, pool_bytes=pool_bytes)
+    actual, metrics = run_arm(config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes)
+    comparison = _compare(reference, actual, label="resident_vs_coordinated", atol=args.atol)
+    result = {"checkpoint": str(args.checkpoint), "layers": list(blocks),
+              "device": torch.cuda.get_device_name(0), "tenants": ["a", "b"],
+              "turns_per_tenant": 2, "pool_bytes": pool_bytes,
+              "comparison": comparison, "metrics": metrics,
+              "tensors": {key: _digest(value) for key, value in actual.items()},
+              "scope": "real Qwen memory blocks, serial worker; not HTTP serving or fairness"}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in result.items() if k != "tensors"}, indent=2))
+
+
+if __name__ == "__main__":
+    with torch.inference_mode():
+        main()
