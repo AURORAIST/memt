@@ -567,6 +567,12 @@ def test_group_selection_respects_same_tenant_predebit_and_transaction_identity(
     c = coordinator()
     a, b, d = (group_op("a", "tx-a", 0), group_op("a", "tx-b", 1),
                group_op("b", "tx-a", 2))
+    # Distinct operations may refer to the same transaction; the test must
+    # not accidentally exercise the separate duplicate operation-ID guard.
+    with pytest.raises(ValueError, match="duplicate group operation"):
+        c.choose_group((a, b, d))
+    d = Operation(d.owner, "other-op-same-transaction", d.snapshot, d.scope,
+                  d.upper, d.sequence)
     group = c.choose_group((a, b, d))
     assert group.operations == (a, b)
     assert c.snapshot()["effective"]["a"] == -4
