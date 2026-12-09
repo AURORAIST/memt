@@ -83,7 +83,9 @@ jobs:
           name: u35-coordinated-http
           path: ${{ runner.temp }}/u35-coordinated-http.json
           if-no-files-found: warn
-      - name: U3.6 joint HTTP regression
+      - name: U3.6 joint HTTP regression (100-round release soak)
+        env:
+          MEMT_CI_SOAK_ROUNDS: "100"
         run: MEMT_CI_MODE=joint bash scripts/ci/run_inference_smoke.sh
       - name: Upload U3.6 HTTP evidence
         if: always()
@@ -104,6 +106,7 @@ jobs:
       - name: U3 release evidence gate
         run: |
           "${MEMT_CI_PYTHON}" scripts/ci/check_u3_evidence.py --directory "${RUNNER_TEMP}" --sha "${GITHUB_SHA}" --run-id "${GITHUB_RUN_ID}" --output "${RUNNER_TEMP}/u3-release-evidence.json"
+          "${MEMT_CI_PYTHON}" -c 'import json, os; from pathlib import Path; report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "u3-release-evidence.json").read_text()); assert report["extended_soak_passed"] is True, "Extended release soak evidence missing"'
       - name: Upload U3 release evidence
         if: always()
         uses: actions/upload-artifact@v4

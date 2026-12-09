@@ -23,3 +23,5 @@ U3 保留一个真实状态 DevicePool、单 HBM Head 执行窗口、独立私�
 ## 扩展回归补充
 
 100 轮联合 HTTP 扩展模式每轮重新创建三会话的相同逻辑记忆并执行真实 commit/publish（共 300 次重建提交），随后并发读取并比较原始确定性输出。逐轮记录 HBM、Host、SSD、候选预留和不确定许可；SSD 必须保持在初始稳定占用，不能只在最后 close 后归零。验收脚本逐个验证 session/round/tenant，而不是只比较请求数量；新增独立 CPU 单元测试验证错误证据被拒绝。扩展模式不是纯查询吞吐 benchmark。
+
+最终 GPU CI 的 joint HTTP 作业显式固定为 100 轮，且 release evidence gate 要求扩展回归通过；仅 DeepSeek 真实训练权重仍取决于 Runner 环境配置。单独运行本地 HTTP 脚本仍可使用默认 8 轮快速诊断。此修改只调整验收配置，不改变运行时。

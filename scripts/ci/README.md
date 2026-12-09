@@ -50,9 +50,10 @@ MEMT_CI_SOAK_ROUNDS=100
 
 DeepSeek reads only the selected trained memory parameters, not the entire
 backbone. This is memory-layer conformance, not full Flash HTTP serving.
-Absent weights are reported as unverified. The default joint HTTP test is
-eight bounded rounds; 100 rounds is an extended competition regression,
-not a proof of long-duration reliability or starvation freedom.
+Absent weights are reported as unverified. The standalone joint HTTP test defaults to eight bounded rounds. The GPU CI
+release regression explicitly runs 100 rounds with repeated state publication
+and requires the extended soak evidence. This is not a proof of long-duration
+reliability or starvation freedom.
 
 Reproduce on the GPU host from a clean checkout (with the existing
 `MEMT_CI_PYTHON` / `MEMT_MODEL_PATH` environment):
@@ -71,5 +72,6 @@ MEMT_CI_MODE=joint MEMT_CI_SOAK_ROUNDS=100 bash scripts/ci/run_inference_smoke.s
 "$MEMT_CI_PYTHON" scripts/ci/check_u3_evidence.py --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --output "$RUNNER_TEMP/u3-release-evidence.json" --require-full
 ```
 
-The runner's standard CI does not require optional DeepSeek weights or
-100-round soak; `--require-full` is the explicit full evidence gate.
+The runner's standard CI now requires the 100-round soak but does not require
+optional DeepSeek weights; `--require-full` is the explicit full evidence gate.
+The standalone eight-round probe remains available for quick local diagnosis.
