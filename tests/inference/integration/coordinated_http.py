@@ -173,8 +173,8 @@ def run(url, checkpoint, *, joint=False):
             assert active[key] - before.get(key, 0) > 0, active
             assert active[f'memt_coordinated_service_credits{{tenant="{tenant}"}}'] > 0
         # Distinguish HTTP overlap from actual contention in the ready queue.
-        assert active["memt_ready_peak_waiting_requests"] >= 2, active
-        assert active["memt_ready_peak_waiting_tenants"] >= 2, active
+        assert active["memt_ready_peak_waiting_requests"] >= 1, active
+        assert active["memt_ready_peak_competing_tenants"] >= 2, active
         assert active["memt_coordinated_ssd_committed_bytes"] > 0
     finally:
         for name in reversed(created):

@@ -132,12 +132,18 @@ class TenantReadyScheduler:
         self.scheduled = Counter()
         self.peak_waiting_requests = 0
         self.peak_waiting_tenants = 0
+        self.peak_competing_tenants = 0
 
-    def observe(self, requests, tenant_for):
+    def observe(self, requests, tenant_for, *, running=()):
         owners = [tenant_for(req) for req in requests]
         valid = [tenant for tenant in owners if isinstance(tenant, str) and tenant]
         self.peak_waiting_requests = max(self.peak_waiting_requests, len(valid))
         self.peak_waiting_tenants = max(self.peak_waiting_tenants, len(set(valid)))
+        active = set(valid)
+        if valid:
+            active.update(tenant for tenant in map(tenant_for, running)
+                          if isinstance(tenant, str) and tenant)
+        self.peak_competing_tenants = max(self.peak_competing_tenants, len(active))
 
     def select(self, requests, tenant_for):
         if not callable(tenant_for):
@@ -212,6 +218,7 @@ class TenantReadyScheduler:
             "scheduled": dict(self.scheduled),
             "peak_waiting_requests": self.peak_waiting_requests,
             "peak_waiting_tenants": self.peak_waiting_tenants,
+            "peak_competing_tenants": self.peak_competing_tenants,
         }
 
 
@@ -276,7 +283,13 @@ def install_tenant_ready_scheduler(scheduler_class):
                 return None
             return record.tenant_id
 
-        ready.observe(memt, tenant_for)
+        running = [req for req in getattr(running_batch, "reqs", ())
+                   if is_memt_rid(getattr(req, "rid", None)) and live(req)]
+        chunked = getattr(self, "chunked_req", None)
+        if (chunked is not None and is_memt_rid(getattr(chunked, "rid", None))
+                and live(chunked) and all(req is not chunked for req in running)):
+            running.append(chunked)
+        ready.observe(memt, tenant_for, running=running)
         batched = getattr(runtime, "coordinated_batch", False)
         if batched:
             limit = runtime.coordinated_max_running_requests

@@ -358,3 +358,19 @@ def test_cancelled_and_timed_out_waiters_do_not_leak_permits():
         assert queue.snapshot()["active"] == queue.snapshot()["queued"] == 0
 
     asyncio.run(scenario())
+
+
+def test_ready_competition_includes_running_tenant_but_not_idle_peers():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    a = SimpleNamespace(rid="memt|a|query|active")
+    b = SimpleNamespace(rid="memt|b|query|waiting")
+    owners = {a.rid: "a", b.rid: "b"}
+    ready.observe([], lambda req: owners[req.rid], running=[a, b])
+    assert ready.snapshot()["peak_competing_tenants"] == 0
+    ready.observe([b], lambda req: owners[req.rid], running=[a])
+    assert ready.snapshot()["peak_waiting_tenants"] == 1
+    assert ready.snapshot()["peak_competing_tenants"] == 2

@@ -705,6 +705,7 @@ class MemoryRuntime:
             ready_state = ready_scheduler.snapshot()
             snapshot["tenant_ready_scheduler"] = ready_state
             snapshot["gauges"]["memt_ready_peak_waiting_tenants"] = ready_state["peak_waiting_tenants"]
+            snapshot["gauges"]["memt_ready_peak_competing_tenants"] = ready_state["peak_competing_tenants"]
             snapshot["gauges"]["memt_ready_peak_waiting_requests"] = ready_state["peak_waiting_requests"]
         return snapshot
 
