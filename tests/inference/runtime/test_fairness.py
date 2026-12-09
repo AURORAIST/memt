@@ -326,3 +326,35 @@ def test_ready_batch_offers_distinct_tenant_heads_without_charging():
     assert ready.last_tenant is None
     ready.mark_scheduled("a")
     assert ready.select_batch([a2, b], lambda req: owners[req.rid], 1) == [("b", b)]
+
+
+def test_cancelled_and_timed_out_waiters_do_not_leak_permits():
+    async def scenario():
+        queue = FairAdmission(capacity=1, timeout=0.02)
+        active = await queue.acquire("a")
+        cancelled = asyncio.create_task(queue.acquire("a"))
+        await asyncio.sleep(0)
+        cancelled.cancel()
+        try:
+            await cancelled
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("expected cancellation")
+        try:
+            await queue.acquire("b")
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("expected admission timeout")
+        assert queue.snapshot()["queued"] == 0
+        assert queue.snapshot()["active"] == 1
+        assert queue.snapshot()["timeouts"] == {"b": 1}
+        queue.release(active)
+        for _ in range(20):
+            for tenant in ("b", "a"):
+                permit = await queue.acquire(tenant)
+                queue.release(permit)
+        assert queue.snapshot()["active"] == queue.snapshot()["queued"] == 0
+
+    asyncio.run(scenario())

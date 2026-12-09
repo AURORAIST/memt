@@ -105,3 +105,48 @@ def test_missing_worker_identity_fences_before_releasing_busy_state(monkeypatch)
         )
     assert calls == ["prepare", "fence"]
     assert not svc.sessions["a"].busy and svc.sessions["a"].active_internal is None
+
+
+@pytest.mark.parametrize("lost_at", ["prepare", "fence"])
+def test_unknown_retirement_keeps_admission_until_recovery(monkeypatch, lost_at):
+    from memt_stack.inference.runtime.server.fairness import FairAdmission
+
+    monkeypatch.setenv("MEMT_EXPERIMENT_NATIVE_RADIX_CACHE", "0")
+    svc, _ = service(None)
+    svc.fairness = FairAdmission(capacity=2, timeout=1)
+    svc._default_tenant = "tenant-a"
+    state = svc.sessions["a"]
+    failed = False
+
+    async def call(rank, action, **payload):
+        nonlocal failed
+        if action == lost_at and not failed:
+            failed = True
+            raise TimeoutError("injected lost acknowledgement")
+        return {"status": "idle", "receipts": {}}
+
+    svc.channel = lambda: SimpleNamespace(call=call)
+
+    async def scenario():
+        payload = dict(rid="memt|a|query|test", input_ids=[1, 2],
+                       sampling_params={"max_new_tokens": 1}, memt_lease="lease")
+        if lost_at == "prepare":
+            with pytest.raises(TimeoutError):
+                await svc.prepare(payload)
+        else:
+            request, internal, prepared, _ = await svc.prepare(payload)
+            with pytest.raises(TimeoutError):
+                await svc.finish(request, internal, prepared, success=False)
+        assert state.uncertain and not state.busy
+        assert state.uncertain_admission in svc._admission_permits
+        assert svc.fairness.snapshot()["active"] == 1
+        # The other tenant can still use its free permit.
+        peer = await svc.fairness.acquire("tenant-b")
+        assert svc.fairness.snapshot()["active"] == 2
+        svc.fairness.release(peer)
+        await svc._recover(state, "a")
+        assert not state.uncertain and state.uncertain_admission is None
+        assert svc.fairness.snapshot()["active"] == 0
+        assert not svc._admission_permits
+
+    asyncio.run(scenario())

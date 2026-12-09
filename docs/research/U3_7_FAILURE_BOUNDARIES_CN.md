@@ -13,3 +13,12 @@
 ## 3. 尚未完成
 
 已知资源不足的独立请求延期/重试需要服务级准入与实际资源预留绑定；不能简单捕获任意 GPU 异常后继续执行。未知 GPU 状态仍全局冻结。在线取消、超时与持续竞争尚需单独回归。此提交不是 U3.7 全部验收。
+
+
+## 4. 预执行资源隔离
+
+服务 prepare 阶段物化必要的源/目标并打开真实 GMMR 私有 writer，完成整个事务的 SSD/metadata 预留。通过 prepared child 将同一个事务转交 forward，不重复预留。未运行的请求被 fence 时关闭 child 后才删除授权。已知容量不足返回 HTTP 429，commit receipt 被中止，调用者 abort 后重试；其他租户不随此请求进入失败前向。不是自动无限等待。HBM 窗口仍在执行时申请，未知 GPU 故障保持全局冻结。
+
+## 5. 退休确认丢失
+
+HTTP prepare 或 fence 的传输超时使会话 uncertain，保留其 FairAdmission permit；仅恢复 fence/abort 确认或确认会话不存在后返还许可。其他仍有许可的租户可执行。新增 timeout/cancellation 与恢复测试。真实在线取消、长期压力、HBM 配额的预授权仍须进一步验证。

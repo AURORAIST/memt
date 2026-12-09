@@ -69,6 +69,7 @@ class Session:
     active_internal: str | None = None
     last_query: str | None = None
     cancelled_query: str | None = None
+    uncertain_admission: str | None = None
 
 
 class SessionService:
@@ -128,6 +129,9 @@ class SessionService:
             snapshots[0]["gauges"].update(
                 memt_fair_queued=state["queued"], memt_fair_active=state["active"],
                 memt_fair_peak_active=state["peak_active"],
+                memt_fair_uncertain_active=sum(
+                    item.uncertain_admission is not None for item in self.sessions.values()
+                ),
             )
             snapshots[0]["counters"]["memt_fair_served_total"] = sum(
                 state["served"].values()
@@ -243,6 +247,16 @@ class SessionService:
             )
         return state
 
+    def _release_admission(self, internal_id):
+        permit = self._admission_permits.pop(internal_id, None)
+        if permit is not None:
+            self.fairness.release(permit)
+
+    def _retire_uncertain_admission(self, state):
+        if state.uncertain_admission is not None:
+            self._release_admission(state.uncertain_admission)
+            state.uncertain_admission = None
+
     async def _recover(self, state, session):
         try:
             result = await self._call(state, "fence", session)
@@ -252,6 +266,7 @@ class SessionService:
             # close that did. Either way there is nothing left to fence, and
             # keeping the tokenizer entry would reserve a session slot that no
             # worker holds.
+            self._retire_uncertain_admission(state)
             del self.sessions[session]
             raise
         except SessionError:
@@ -266,6 +281,7 @@ class SessionService:
             result = await self._call(
                 state, "abort", session, transaction=result["transaction"]
             )
+        self._retire_uncertain_admission(state)
         state.uncertain = False
         if type(result.get("memory_read")) is bool:
             state.memory_read = result["memory_read"]
@@ -1055,7 +1071,10 @@ class SessionService:
             state.busy = False
             state.active_query = state.active_internal = None
             if permit is not None:
-                self.fairness.release(self._admission_permits.pop(internal.rid))
+                if state.uncertain:
+                    state.uncertain_admission = internal.rid
+                else:
+                    self._release_admission(internal.rid)
             raise
         forwarded = dict(payload)
         forwarded.pop("memt_lease", None)
@@ -1072,10 +1091,12 @@ class SessionService:
         return request, internal, state, forwarded
 
     async def finish(self, request, internal, state, *, success, result=None):
+        fenced = False
         try:
             status = await self._call(
                 state, "fence", request.session, request_id=internal.rid
             )
+            fenced = True
             if (
                 success
                 and request.operation == "commit"
@@ -1122,6 +1143,11 @@ class SessionService:
         finally:
             state.active_query = state.active_internal = None
             state.busy = False
-            permit = self._admission_permits.pop(internal.rid, None)
-            if permit is not None:
-                self.fairness.release(permit)
+            if not fenced:
+                # Even a correlated refusal is not a retirement receipt.
+                state.uncertain = True
+            if internal.rid in self._admission_permits:
+                if state.uncertain:
+                    state.uncertain_admission = internal.rid
+                else:
+                    self._release_admission(internal.rid)
