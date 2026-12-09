@@ -333,10 +333,12 @@ class _ProtectedExecution:
                 pool.close()
                 setattr(self, name, None)
 
-    def open_staging(self, max_input, max_inputs, max_output, stream):
+    def open_staging(self, max_input, max_inputs, max_output, stream, *, slots=2):
+        if type(slots) is not int or slots not in (1, 2):
+            raise ValueError("invalid protected staging depth")
         runtime = self.runtime
         cuda = runtime.device_pool.device.startswith("cuda")
-        size = 2 * (max_input * max_inputs + max_output)
+        size = slots * (max_input * max_inputs + max_output)
         if cuda:
             if size > runtime.budget.pinned_bytes:
                 return False
@@ -352,9 +354,9 @@ class _ProtectedExecution:
             return False
         try:
             if max_inputs:
-                self.inputs = PinnedHostStagingPool(max_input, slots=2 * max_inputs, pin_memory=cuda,
+                self.inputs = PinnedHostStagingPool(max_input, slots=slots * max_inputs, pin_memory=cuda,
                                                     device=runtime.device_pool.device)
-            self.outputs = PinnedHostStagingPool(max_output, slots=2, pin_memory=cuda,
+            self.outputs = PinnedHostStagingPool(max_output, slots=slots, pin_memory=cuda,
                                                  device=runtime.device_pool.device)
         except (RuntimeError, MemoryError):
             self.close_staging()

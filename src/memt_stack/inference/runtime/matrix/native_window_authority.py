@@ -90,13 +90,13 @@ class NativeWindowAuthority:
         p.retire(RetirementReceipt(claim, self.operation.owner, key, True))
         del self._resources[claim]
 
-    def _prepare_staging(self, execution, max_input, max_inputs, max_output, stream):
+    def _prepare_staging(self, execution, max_input, max_inputs, max_output, stream, *, slots=2):
         """Reserve each actual staging pool before allocating either one."""
         p, op = self.coordinator.physical, self.operation
         rt = execution.runtime
         if not rt.device_pool.device.startswith("cuda"):
             return False
-        sizes = (("inputs", 2 * max_input * max_inputs), ("outputs", 2 * max_output))
+        sizes = (("inputs", slots * max_input * max_inputs), ("outputs", slots * max_output))
         sizes = tuple((name, size) for name, size in sizes if size)
         total = sum(size for _, size in sizes)
         if total > rt.budget.pinned_bytes or total + p.snapshot()["pinned"] > p._pinned_cap:
@@ -116,7 +116,7 @@ class NativeWindowAuthority:
         for _, _, claim in claims:
             p.begin_prepare(claim)
         try:
-            if not execution.open_staging(max_input, max_inputs, max_output, stream):
+            if not execution.open_staging(max_input, max_inputs, max_output, stream, slots=slots):
                 # open_staging guarantees that all partial pools were closed.
                 for _, _, claim in claims:
                     p.cancel(claim, confirmed_no_allocation=True)

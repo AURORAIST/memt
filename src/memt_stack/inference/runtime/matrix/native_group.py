@@ -1,11 +1,13 @@
 """Joint physical preparation over the existing native GrantGroup.
 
-This is a cold, one-window-per-lane provider boundary, not an async executor.
+One required cold window per lane, with optional grant-bound pinned staging.
 The runtime execution lock spans preparation, use, and compensation. The
 caller still owns its transactions and must commit/rollback independently.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+
+from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 
 from .residency_authority import audit_prepared_windows, assert_hbm_inventory
 
@@ -18,6 +20,9 @@ class NativeGroupLane:
     coordinates: tuple
     nbytes: int
     alignment: int
+    transfer: object = None
+    staging_geometry: tuple = ()
+    stream: object = None
 
 
 def _audit(runtime, group, lanes):
@@ -27,7 +32,30 @@ def _audit(runtime, group, lanes):
         (claim, key, window, lane.authority.operation.owner)
         for lane in lanes
         for claim, (key, window) in lane.authority._resources.items()
+        if key.pool == "hbm"
     )
+    # Verify exact pinned pool identities in addition to the HBM inventory.
+    with ledger._lock:
+        seen = set()
+        for lane in lanes:
+            for claim_id, (key, resource) in lane.authority._resources.items():
+                if key.pool == "hbm":
+                    continue
+                claim = ledger._claims.get(claim_id)
+                if (key.pool != "host" or key.epoch != runtime.runtime_id
+                        or key.extent != str(id(resource)) or key.generation != claim_id
+                        or lane.transfer is None
+                        or not any(resource is pool for pool in (lane.transfer.inputs, lane.transfer.outputs))
+                        or resource._closed or not resource.pin_memory or resource.active_bytes
+                        or claim is None or claim.owner != lane.authority.operation.owner
+                        or claim.role != "window" or not claim.pinned
+                        or claim.state != "active" or claim.grant is not None or claim.holders
+                        or claim.nbytes != resource.capacity_bytes or claim.allocation != key
+                        or ledger._allocations.get(key) != claim_id or claim_id in seen):
+                    raise RuntimeError("untracked native pinned staging")
+                seen.add(claim_id)
+        if seen != {i for i, claim in ledger._claims.items() if claim.pinned}:
+            raise RuntimeError("untracked pinned claims at native group boundary")
     residency = manager._residency_authority
     if residency is not None:
         if residency.coordinator is not group.coordinator:
@@ -82,7 +110,9 @@ def _cleanup(group, lanes):
                 lane.transaction._device_candidate_failed = True
                 if state == "started":
                     group.unknown(a.grant)
-                for _, resource in a._resources.values():
+                # Windows fence DMA and release staging leases before pools close.
+                for key, resource in sorted(a._resources.values(),
+                                            key=lambda pair: pair[0].pool != "hbm"):
                     resource.close()
                 a._done = True
         except BaseException as exc:
@@ -129,6 +159,12 @@ def prepare_native_group(group, lanes):
                 lane.authority.prepare_group_window(
                     lane.transaction, lane.coordinates, lane.nbytes, lane.alignment,
                 )
+            for lane in lanes:
+                if lane.transfer is not None:
+                    if not lane.authority._prepare_staging(
+                        lane.transfer, *lane.staging_geometry, lane.stream, slots=1,
+                    ):
+                        raise ResourceBudgetExceeded("native group pinned staging unavailable")
             _audit(runtime, group, lanes)
             grants = group.authorize({
                 lane.authority.operation: lane.authority.authorization_binding() for lane in lanes
