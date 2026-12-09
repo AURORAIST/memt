@@ -79,6 +79,7 @@ def stage_prepared_head(writer, matrix_id, prepared, *, stream=None, read_callba
 def stage_prepared_heads(
     writer, matrix_ids, prepare_head, read_head, *, stream=None,
     live_schedule=False, ready_window=8, scratch=None, launch_fn=None,
+    authority=None,
 ):
     """Stage one Layer's independent Head Pages inside the existing candidate.
 
@@ -165,6 +166,10 @@ def stage_prepared_heads(
             launch_fn(operands, src, out.reshape(shape))
 
         protected = writer.transaction._completion is not None
+        if authority is not None:
+            if not protected:
+                raise ValueError("coordinated native execution requires a transaction envelope")
+            authority.validate_source(writer.transaction, snapshot, coordinates)
         if protected and (scratch is not None or backend.runtime.retain_backed_outputs):
             raise ValueError("protected native execution requires single-slot managed state only")
         if live_schedule or protected:
@@ -211,7 +216,7 @@ def stage_prepared_heads(
                     schedule=("fifo" if protected else "ve-vabp"),
                     pipeline_depth=(1 if protected else 2),
                     ready_window=ready_window, scratch=scratch,
-                    protected_window=protected,
+                    protected_window=protected, window_authority=authority,
                 ),
                 stream=stream,
             )

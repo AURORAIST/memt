@@ -10,7 +10,12 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from ..state_coordination import (
-    AllocationKey, Operation, PreparedReceipt, RetirementReceipt, ZERO, integer,
+    ZERO,
+    AllocationKey,
+    Operation,
+    PreparedReceipt,
+    RetirementReceipt,
+    integer,
 )
 
 

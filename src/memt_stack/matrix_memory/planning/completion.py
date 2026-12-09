@@ -10,8 +10,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from .._internal import host_window
-from ..errors import DeviceOutOfMemory, ResourceBudgetExceeded
 from ..device.pinned_staging import PinnedHostStagingPool
+from ..errors import DeviceOutOfMemory, ResourceBudgetExceeded
 from ..execution.page_output_executor import TileInputs
 from ..execution.page_output_plan import PagePlanSummary
 
@@ -365,6 +365,7 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
 
     options = UpdateExecutionOptions(protected_window=True) if options is None else options
     runtime = tx.runtime
+    authority = options.window_authority
     spec = admission.bound.geometry.spec
     if (spec.target != tx.base_descriptor or spec.sparse or spec.fill_new
             or not spec._full_page_writes):
@@ -423,7 +424,10 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                         if not runtime._try_reserve_planning_entries(extra):
                             raise ResourceBudgetExceeded("completion subset planning exceeds budget")
                         owner.extra_entries += extra
-                owner.windows.append(ProtectedWindow(runtime, summary.minimum_pool_bytes, alignment=alignment))
+                if authority is None:
+                    owner.windows.append(ProtectedWindow(runtime, summary.minimum_pool_bytes, alignment=alignment))
+                else:
+                    owner.windows.append(authority.prepare(tx, selected, summary.minimum_pool_bytes, alignment))
                 if options.pipeline_depth == 2 and summary.tile_count > 1:
                     if runtime._try_reserve_planning_entries(per_plan):
                         owner.extra_entries += per_plan
@@ -451,11 +455,15 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                         if window.tile is not None:
                             assert pending.pop(0) is window
                             window.finish(tx, transfer=owner if depth == 2 else None)
+                        if authority is not None:
+                            authority.before_tile(candidate.physical)
                         window.launch(tx, candidate.plan, candidate.physical, kernel, candidate.transition,
                                       stream, transfer=owner if depth == 2 else None)
                         count += 1
                         if depth == 1:
                             window.finish(tx)
+                            if authority is not None:
+                                authority.after_tile(candidate.physical)
                         else:
                             pending.append(window)
                     for window in pending:
@@ -471,11 +479,17 @@ def stage_protected_update(tx, admission, kernel, *, stream=None, options=None, 
                                                    sum(w.hits for w in owner.windows),
                                                    sum(w.adoptable for w in owner.windows),
                                                    "; ".join(fallback) or None)
+                if authority is not None:
+                    authority.finish()
             finally:
                 # Cleanup owns all active DMA/leases until it succeeds.
                 owner.close()
                 tx._device_tile_cleanup = None
+            if authority is not None:
+                authority.retire()
             return report
         except BaseException:
             tx._device_candidate_failed = True
+            if authority is not None:
+                authority.abort()
             raise

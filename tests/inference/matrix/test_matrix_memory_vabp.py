@@ -197,6 +197,53 @@ class GMMRVABPTests(unittest.TestCase):
         self.assertEqual(self.runtime.disk_store.reserved_payload_bytes, 0)
         self.assertEqual(self.runtime.device_pool.stats().allocated_bytes, 0)
 
+    def test_native_layer_grant_tracks_actual_window(self):
+        from memt_stack.inference.runtime.matrix.native_window_authority import (
+            NativeWindowAuthority, native_scope,
+        )
+        from memt_stack.inference.runtime.state_coordination import (
+            CostProfile, Operation, Owner, StateCoordinator,
+        )
+        from memt_stack.inference.runtime.tenancy import TenantQuota
+
+        c = StateCoordinator(
+            {"hbm": 512}, [TenantQuota("a", (("hbm", 512),))],
+            CostProfile("native", (1,) * 8), quantum=128, max_cost=1024,
+        )
+        self.runtime.retain_backed_outputs = False
+        with self.backend.step(AccessPlan(self.regions, self.regions)) as step:
+            step.add_writer("source", "candidate", UpdatePlan(self.regions))
+            writer = step.bindings(("source",), ("candidate",)).writers[0]
+            writer.reserve_native_update()
+            tx = writer.transaction
+            for layer in (0, 1):
+                owner = Owner("a", "session", "inc", tx.transaction_id,
+                              "worker", "native", "state", "request")
+                op = Operation(owner, str(layer), step._readers["source"].snapshot.manifest_id,
+                               native_scope(((2 * layer,), (2 * layer + 1,))),
+                               (8, 0, 0, 64, 0, 32, 0, 0), layer)
+                self.assertEqual(c.choose((op,)), op)
+                auth = NativeWindowAuthority(c, op, revalidate=lambda op: True)
+                def launch(operands, source, output):
+                    self.assertEqual(c.snapshot()["state"], "started")
+                    self.assertEqual(c.physical.snapshot()["pools"]["hbm"]["active"],
+                                     self.runtime.device_pool.stats().allocated_bytes)
+                    np.add(source, 1, out=output)
+                writer.write_native_heads(
+                    self.backend.groups[layer], lambda index: index,
+                    lambda index, state: None, launch_fn=launch, authority=auth,
+                )
+                self.assertEqual(auth.receipt.work, op.upper)
+                self.assertEqual(c.snapshot()["state"], "idle")
+                self.assertEqual(self.runtime.device_pool.stats().allocated_bytes, 0)
+            step.commit()
+            self.backend.set_version("candidate", 2)
+        torch.testing.assert_close(
+            self._read_all("candidate"),
+            torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2) + 1,
+            rtol=0, atol=0,
+        )
+
     def test_live_vabp_selects_warm_head_and_never_dispatches_other_layer(self):
         order, report = self._run()
         self.assertEqual(order, [1, 0])

@@ -428,6 +428,11 @@ class StateCoordinator:
             self._state = "selected"
             return self._selected
 
+    def validate_selection(self, op):
+        with self._lock:
+            if self._state != "selected" or self._selected != op or self.frozen or self.physical.frozen:
+                raise RuntimeError("operation is not the current usable selection")
+
     def abandon(self, op):
         with self._lock:
             if self._state != "selected" or self._selected != op:
