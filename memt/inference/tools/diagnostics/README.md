@@ -1,6 +1,6 @@
 # 临时诊断目录
 
-临时探针、一次性 GPU 检查及其输出放在本目录，默认忽略；当前没有需要保留的探针。不要将诊断代码导入 `memt_sglang/`。
+临时探针、一次性 GPU 检查及其输出放在本目录，默认忽略；当前没有需要保留的探针。不要将诊断代码导入 `memt_stack.inference/`。
 
 - CPU 正式测试：`tests/` 各职责目录，通用矩阵测试在 `tests/matrix/`。
 - 真实 GPU 集成：`tests/integration/`，显式提供 checkpoint 或输出路径。

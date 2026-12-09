@@ -9,7 +9,7 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from memt_sglang.client import (
+from memt_stack.inference.client import (
     MemTSession,
     NativeClient,
     load_chat_format,

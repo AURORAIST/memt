@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from memt_training.evaluation.native_inference import main  # noqa: E402
+from memt_stack.training.evaluation.native_inference import main  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())

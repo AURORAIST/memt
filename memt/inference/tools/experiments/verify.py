@@ -26,7 +26,7 @@ import argparse
 import sys
 import uuid
 
-from memt_sglang.protocol import PrefixDigest
+from memt_stack.inference.protocol import PrefixDigest
 
 from .common import (
     DEFAULT_MODEL,

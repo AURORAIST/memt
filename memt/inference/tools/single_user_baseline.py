@@ -23,13 +23,13 @@ import torch
 # Import this checkout even when an older build is installed in site-packages.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from memt_sglang.runtime.execution.executor import MemoryRuntime  # noqa: E402
-from memt_sglang.runtime.state.geometry import (  # noqa: E402
+from memt_stack.inference.runtime.execution.executor import MemoryRuntime  # noqa: E402
+from memt_stack.inference.runtime.state.geometry import (  # noqa: E402
     state_bytes_per_session,
 )
-from memt_sglang.runtime.state.host import HostStatePool  # noqa: E402
-from memt_sglang.runtime.state.host_budget import HostPoolConfig  # noqa: E402
-from memt_sglang.runtime.state.paged import PagedStatePool  # noqa: E402
+from memt_stack.inference.runtime.state.host import HostStatePool  # noqa: E402
+from memt_stack.inference.runtime.state.host_budget import HostPoolConfig  # noqa: E402
+from memt_stack.inference.runtime.state.paged import PagedStatePool  # noqa: E402
 
 
 class _Mode:
@@ -74,8 +74,8 @@ def _load_blocks(checkpoint, device):
 
     from safetensors.torch import load_file
 
-    from memt_sglang.models.qwen.layer import QwenMemoryBlock
-    from memt_sglang.models.qwen35.config import parse_memory_config
+    from memt_stack.inference.models.qwen.layer import QwenMemoryBlock
+    from memt_stack.inference.models.qwen35.config import parse_memory_config
 
     checkpoint = Path(checkpoint)
     config = parse_memory_config(

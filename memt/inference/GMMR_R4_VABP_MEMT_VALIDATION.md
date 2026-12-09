@@ -14,7 +14,7 @@
 Install the unified GMMR R4.2 Prep-A branch before importing the MemT integration:
 
 ```bash
-git clone https://github.com/AURORAIST/gmmr.git
+git clone https://github.com/AURORAIST/memt_stack.gmmr.git
 cd gmmr
 git fetch origin research/r4.2-prep-a
 git checkout 858408ec23fcac45a9084bfd0aef6ba828f9e014

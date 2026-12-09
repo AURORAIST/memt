@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from single_user_baseline import Harness  # noqa: E402
 
-from memt_sglang.runtime.state.snapshot import export_state, import_state  # noqa: E402
+from memt_stack.inference.runtime.state.snapshot import export_state, import_state  # noqa: E402
 
 IDENTITY = "drill:single-user"
 

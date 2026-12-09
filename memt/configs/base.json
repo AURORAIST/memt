@@ -1,7 +1,7 @@
 {
   "python": "{workspace}/.venv-memt/bin/python",
   "eval_python": "{workspace}/.venv-memt/bin/python",
-  "memt_repo": "{project}",
+  "memt_repo": "{repo}",
   "eval_repo": "{workspace}/OmniMemEval",
   "initial_checkpoint": "{workspace}/models/MemT-Qwen3.5-0.8B-Initial",
   "trained_checkpoint": "{run_directory}/trained-checkpoint",
@@ -18,7 +18,7 @@
       "--run-directory",
       "{run_directory}"
     ],
-    "implementation_source": "MemT-1.0/training/memt_training/train/native.py supervised CE loop; memory forward and initialization from unchanged pinned MemTensor/MemT-1.0-Nano HF source"
+    "implementation_source": "MemT-1.0/src/memt_stack/training/train/native.py supervised CE loop; memory forward and initialization from unchanged pinned MemTensor/MemT-1.0-Nano HF source"
   },
   "training": {
     "seed": 42,
@@ -43,7 +43,7 @@
     "argv": [
       "{python}",
       "-m",
-      "memt_sglang.launch",
+      "memt_stack.inference.launch",
       "--model-path",
       "{checkpoint}",
       "--host",

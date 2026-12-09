@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-`memt-sglang` provides native session memory for MemT-1.0 models on SGLang 0.5.16. The Python import namespace is `memt_sglang`.
+`memt-sglang` provides native session memory for MemT-1.0 models on SGLang 0.5.16. The Python import namespace is `memt_stack.inference`.
 
 | Model | Backbone | Example deployment configuration | Startup script |
 | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ sh start_memt_flash.sh /models/MemT-1.0-Flash
 sh start_memt_pro.sh /models/MemT-1.0-Pro
 ```
 
-Run one command for the model you intend to serve. The scripts call `python -m memt_sglang.launch`, default to `127.0.0.1:30000` and store memory snapshots in `./memt-state`. Extra launcher arguments are appended, for example:
+Run one command for the model you intend to serve. The scripts call `python -m memt_stack.inference.launch`, default to `127.0.0.1:30000` and store memory snapshots in `./memt-state`. Extra launcher arguments are appended, for example:
 
 ```bash
 sh start_memt_flash.sh /models/MemT-1.0-Flash \
@@ -129,14 +129,14 @@ The launcher identifies the model from the top-level `model_type` in `config.jso
 For example:
 
 ```bash
-python -m memt_sglang.launch --model-path /models/MemT-1.0-Nano --dry-run
+python -m memt_stack.inference.launch --model-path /models/MemT-1.0-Nano --dry-run
 ```
 
 Dry-run does not validate SGLang arguments. Normal startup validates the actual `ServerArgs` returned by SGLang after parsing and post-processing, before launching the server. Configuration validation does not execute checkpoint Python model code.
 
 Serving requires single-node unquantized BF16 safetensors. Chunked prefill (`--chunked-prefill-size -1`) and overlap are disabled by default; radix cache must remain disabled. Compatible prefill/decode shapes may use CUDA Graph replay; incompatible shapes use eager execution. `max_prefill_tokens` must be at least the checkpoint's `memt.chunk_tokens`.
 
-Nano and Pro require DP attention to be disabled. Flash enables DP attention and requires `tp_size == dp_size`, giving attention TP1. Adapted Qwen checkpoints require TP1/DP1; dense Qwen3.5 also pins FP32 Mamba SSM state, and the launcher supplies `--mamba-ssm-dtype float32` when omitted. The launcher rejects `trust_remote_code`, `--config` merging and request header overrides. Additional unsupported execution modes are listed in [validation.py](memt_sglang/validation.py) and [docs/INTEGRATION_CONSTRAINTS.md](docs/INTEGRATION_CONSTRAINTS.md).
+Nano and Pro require DP attention to be disabled. Flash enables DP attention and requires `tp_size == dp_size`, giving attention TP1. Adapted Qwen checkpoints require TP1/DP1; dense Qwen3.5 also pins FP32 Mamba SSM state, and the launcher supplies `--mamba-ssm-dtype float32` when omitted. The launcher rejects `trust_remote_code`, `--config` merging and request header overrides. Additional unsupported execution modes are listed in [validation.py](memt_stack.inference/validation.py) and [docs/INTEGRATION_CONSTRAINTS.md](docs/INTEGRATION_CONSTRAINTS.md).
 
 ### Environment variables
 
@@ -253,7 +253,7 @@ For Flash, pass `tokenizer_type="deepseek_v4"` to `AutoTokenizer.from_pretrained
 ```python
 import os
 from transformers import AutoTokenizer
-from memt_sglang.client import (
+from memt_stack.inference.client import (
     MemTSession,
     NativeClient,
     load_chat_format,
@@ -339,7 +339,7 @@ Create a fresh session and disable memory reading and automatic writes.
 ```python
 import os
 from transformers import AutoTokenizer
-from memt_sglang.client import (
+from memt_stack.inference.client import (
     MemTSession,
     NativeClient,
     load_chat_format,
@@ -423,8 +423,8 @@ with MemTSession(client, chat_format, parser, tools=tools) as tool_session:
 For interactive use:
 
 ```bash
-python -m memt_sglang.client --tokenizer /models/MemT-1.0-Nano --model memt-nano
-python -m memt_sglang.client --tokenizer /models/MemT-1.0-Flash \
+python -m memt_stack.inference.client --tokenizer /models/MemT-1.0-Nano --model memt-nano
+python -m memt_stack.inference.client --tokenizer /models/MemT-1.0-Flash \
   --model memt-flash --deepseek-encoder /models/MemT-1.0-Flash/encoding_dsv4.py
 ```
 
@@ -555,7 +555,7 @@ Original package code is licensed under the [PolyForm Noncommercial License 1.0.
 | Component | License |
 | --- | --- |
 | MemT SGLang integration, client and Nano / Flash / Pro memory implementations | [PolyForm Noncommercial 1.0.0](LICENSE) |
-| Flash memory kernels adapted from flash-linear-attention (`memt_sglang/models/deepseek/ops/_triton/intra.py`, `wy.py`) | Original FLA code: [MIT](memt_sglang/_vendor/fla/FLA_LICENSE); MemT modifications: [PolyForm Noncommercial 1.0.0](LICENSE). |
-| Vendored flash-linear-attention 0.5.2 subset (`memt_sglang/_vendor/fla`) | [MIT](memt_sglang/_vendor/fla/FLA_LICENSE), copyright 2023–2026 Songlin Yang, Yu Zhang and Zhiyuan Li. |
+| Flash memory kernels adapted from flash-linear-attention (`memt_stack.inference/models/deepseek/ops/_triton/intra.py`, `wy.py`) | Original FLA code: [MIT](memt_stack.inference/_vendor/fla/FLA_LICENSE); MemT modifications: [PolyForm Noncommercial 1.0.0](LICENSE). |
+| Vendored flash-linear-attention 0.5.2 subset (`memt_stack.inference/_vendor/fla`) | [MIT](memt_stack.inference/_vendor/fla/FLA_LICENSE), copyright 2023–2026 Songlin Yang, Yu Zhang and Zhiyuan Li. |
 
 SGLang, PyTorch, Transformers, FlashInfer and sglang-kernel are installed dependencies governed by their own licenses. Model weights, tokenizer assets and chat templates are distributed separately under the terms provided with those releases. The repository's paper license does not apply to this software package.

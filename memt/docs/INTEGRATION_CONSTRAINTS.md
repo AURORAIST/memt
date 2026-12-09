@@ -1,7 +1,7 @@
 # Integration constraints
 
 This document records the implementation boundaries enforced by
-`memt_sglang/validation.py` and the model registry. They describe how the
+`memt_stack.inference/validation.py` and the model registry. They describe how the
 serving stack is wired, not which configurations were benchmark-qualified.
 
 ## Supported checkpoint families

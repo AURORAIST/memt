@@ -7,7 +7,7 @@ fi
 model_path=$1
 shift
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
-exec "${MEMT_PYTHON:-python}" -m memt_sglang.launch \
+exec "${MEMT_PYTHON:-python}" -m memt_stack.inference.launch \
     --model-path "$model_path" --port "${MEMT_PORT:-30000}" \
     --state-layout paged \
     --tp-size 8 --ep 8 --dp-size 8 --max-prefill-tokens 16384 \

@@ -17,9 +17,9 @@ MemT-1.0/
 
 默认数据集为 **PersonaMem-v2**。一条命令完成：数据准备 → 训练前原生推理 → 训练记忆模块 → 训练后原生推理 → 公开评分 → 保存统一报告。LoCoMo 保留为可切换配置。
 
-模型为 **Qwen3.5-0.8B 文本骨干 + MemT 记忆模块**：冻结预训练骨干，只训练六个全注意力层上的记忆参数，约 7237 万个。未使用 Nano 权重。服务通过原仓库的 `memt_sglang.launch` 启动，使用 SGLang 和原 `NativeClient` / `MemTSession` 接口。
+模型为 **Qwen3.5-0.8B 文本骨干 + MemT 记忆模块**：冻结预训练骨干，只训练六个全注意力层上的记忆参数，约 7237 万个。未使用 Nano 权重。服务通过原仓库的 `memt_stack.inference.launch` 启动，使用 SGLang 和原 `NativeClient` / `MemTSession` 接口。
 
-单卡适配补充稠密 Qwen3.5 模型注册、构造和训练编排；记忆计算沿用作者公开的 `MemTMemory.forward`，来源及校验值见 `training/vendor/memt_nano_hf/source.json`。训练循环是明确标注的监督 CE 适配，**不代表论文完整训练配方或 Nano 复现**。
+单卡适配补充稠密 Qwen3.5 模型注册、构造和训练编排；记忆计算沿用作者公开的 `MemTMemory.forward`，来源及校验值见 `src/memt_stack/training/vendor/memt_nano_hf/source.json`。训练循环是明确标注的监督 CE 适配，**不代表论文完整训练配方或 Nano 复现**。
 
 ## 开始运行
 
@@ -176,43 +176,42 @@ PY
 
 ## 代码如何解耦
 
-实现代码集中在 `training/memt_training/`，按职责分层；`training/` 根目录的同名脚本只是 CLI 入口，负责把参数转发给包内实现。
+实现代码集中在 `src/memt_stack/training/`，按职责分层；`training/` 根目录的同名脚本只是 CLI 入口，负责把参数转发给包内实现。
 
 ```text
-training/
-├── flow.py、train_native.py 等   CLI 入口，仅转发到 memt_training
-├── memt_training/
-│   ├── config.py                配置继承、路径展开与参数覆盖
-│   ├── artifacts.py             文件、权重与 checkpoint 校验
-│   ├── benchmarks/              PersonaMem / LoCoMo 数据适配
-│   ├── data/prepare.py          数据下载与清单生成
-│   ├── models/                  冻结骨干与记忆模块的训练连接
-│   ├── train/                   训练循环与 checkpoint 导出
-│   ├── evaluation/              原生推理、对齐校验、评分与 judge
-│   ├── serving/                 部署已验证 checkpoint
-│   └── pipeline/flow.py         端到端编排、缓存与失败报告
-├── tests/                       训练/评测测试
-└── vendor/memt_nano_hf/         固定版本的作者记忆实现
+memt/training/                         CLI 入口，仅转发到 memt_stack.training
+src/memt_stack/training/
+├── config.py                          配置继承、路径展开与参数覆盖
+├── artifacts.py                       文件、权重与 checkpoint 校验
+├── benchmarks/                        PersonaMem / LoCoMo 数据适配
+├── data/prepare.py                    数据下载与清单生成
+├── models/                            冻结骨干与记忆模块的训练连接
+├── train/                             训练循环与 checkpoint 导出
+├── evaluation/                        原生推理、对齐校验、评分与 judge
+├── serving/                           部署已验证 checkpoint
+├── pipeline/flow.py                   端到端编排、缓存与失败报告
+└── vendor/memt_nano_hf/               固定版本的作者记忆实现
+tests/training/                        训练/评测测试
 ```
 
 | 模块 | 职责 |
 | --- | --- |
-| `training/memt_training/config.py` | 配置继承、路径展开和参数覆盖 |
-| `training/memt_training/artifacts.py` | 与编排独立的文件及权重校验工具 |
-| `training/memt_training/benchmarks/base.py` | 公共 `UserHistory` / `Question` 数据接口 |
-| `training/memt_training/benchmarks/personamem.py`、`locomo.py` | 数据下载、用户划分及样本构造 |
-| `training/memt_training/models/memory.py` | Qwen2 冻结骨干与可微记忆参考实现 |
-| `training/memt_training/models/qwen35.py` | Qwen3.5 与作者记忆模块的训练侧连接 |
-| `training/memt_training/train/native.py` | 通用训练循环、CE 验证、权重选择 |
-| `training/memt_training/train/export.py` | 原生 checkpoint 导出 |
-| `training/memt_training/evaluation/native_inference.py` | 通用原生推理和用户快照隔离 |
-| `training/memt_training/evaluation/validate_native.py` | 训练侧与服务端记忆数值一致性校验 |
-| `training/memt_training/evaluation/score_personamem.py`、`score_locomo.py` | 公开评分函数的输入/输出衔接 |
-| `training/memt_training/evaluation/judge.py` | 本机 Ollama judge 适配 |
-| `training/memt_training/serving/serve.py` | 部署已验证 checkpoint |
-| `training/memt_training/pipeline/flow.py` | 顺序、日志、缓存和错误报告 |
+| `src/memt_stack/training/config.py` | 配置继承、路径展开和参数覆盖 |
+| `src/memt_stack/training/artifacts.py` | 与编排独立的文件及权重校验工具 |
+| `src/memt_stack/training/benchmarks/base.py` | 公共 `UserHistory` / `Question` 数据接口 |
+| `src/memt_stack/training/benchmarks/personamem.py`、`locomo.py` | 数据下载、用户划分及样本构造 |
+| `src/memt_stack/training/models/memory.py` | Qwen2 冻结骨干与可微记忆参考实现 |
+| `src/memt_stack/training/models/qwen35.py` | Qwen3.5 与作者记忆模块的训练侧连接 |
+| `src/memt_stack/training/train/native.py` | 通用训练循环、CE 验证、权重选择 |
+| `src/memt_stack/training/train/export.py` | 原生 checkpoint 导出 |
+| `src/memt_stack/training/evaluation/native_inference.py` | 通用原生推理和用户快照隔离 |
+| `src/memt_stack/training/evaluation/validate_native.py` | 训练侧与服务端记忆数值一致性校验 |
+| `src/memt_stack/training/evaluation/score_personamem.py`、`score_locomo.py` | 公开评分函数的输入/输出衔接 |
+| `src/memt_stack/training/evaluation/judge.py` | 本机 Ollama judge 适配 |
+| `src/memt_stack/training/serving/serve.py` | 部署已验证 checkpoint |
+| `src/memt_stack/training/pipeline/flow.py` | 顺序、日志、缓存和错误报告 |
 
-调参只需改配置。新增数据集可实现同一接口并在工厂注册；修改记忆机制时不需要改数据划分和评分。`training/native_locomo.py` 保留为旧命令的兼容入口；测试位于 `training/tests/`。
+调参只需改配置。新增数据集可实现同一接口并在工厂注册；修改记忆机制时不需要改数据划分和评分。`memt/training/native_locomo.py` 保留为旧命令的兼容入口；测试位于 `tests/training/`。
 
 ```bash
 ../.venv/bin/python -m unittest discover -s training -p 'test_*.py'
@@ -227,7 +226,7 @@ systemctl --user status memt-server.service --no-pager
 curl -s http://127.0.0.1:30000/memt/capabilities
 journalctl --user -u memt-server.service -n 50 --no-pager
 
-PYTHONPATH="$PWD/inference" ../.venv/bin/python -m memt_sglang.client --url http://127.0.0.1:30000 --tokenizer ../models/MemT-Qwen3.5-0.8B-Initial --model memt-qwen35-adapted --enable-memory --max-new-tokens 128
+PYTHONPATH="$PWD/inference" ../.venv/bin/python -m memt_stack.inference.client --url http://127.0.0.1:30000 --tokenizer ../models/MemT-Qwen3.5-0.8B-Initial --model memt-qwen35-adapted --enable-memory --max-new-tokens 128
 ```
 
 客户端支持 `/status`、`/read on`、`/read off`、`/save`、`/load ID`、`/reset`、`/quit`。初始目录只提供相同的 tokenizer 和输入格式，实际权重以部署指针为准。

@@ -20,9 +20,9 @@ PYTHON = sys.executable
 EXP_DIR = Path(__file__).resolve().parent
 INFERENCE_DIR = EXP_DIR.parents[1]
 REPO_ROOT = INFERENCE_DIR.parent
-# In the unified monorepo the GMMR checkout lives under packages/gmmr.
+# In the unified monorepo the GMMR checkout lives under components/memt_stack.gmmr.
 STACK_ROOT = REPO_ROOT.parent
-GMMR_ROOT = STACK_ROOT / "packages" / "gmmr"
+GMMR_ROOT = STACK_ROOT / "packages" / "memt_stack.gmmr"
 RESULTS_DIR = EXP_DIR / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -91,16 +91,21 @@ class Server:
 
     def command(self):
         if self.kind == "memt":
+            if self.backend != "file":
+                raise ValueError(
+                    "the current launcher has no --state-backend; only 'file' "
+                    "(native matrix) is supported"
+                )
             cmd = [
                 PYTHON,
                 "-m",
-                "memt_sglang.launch",
+                "memt_stack.inference.launch",
                 "--model-path",
                 self.model,
                 "--state-directory",
                 str(self.state_dir),
-                "--state-backend",
-                self.backend,
+                "--state-layout",
+                "paged",
                 "--max-sessions-per-rank",
                 str(self.capacity),
                 "--tp-size",
@@ -144,7 +149,7 @@ class Server:
         paths = [
             str(INFERENCE_DIR),
             str(GMMR_ROOT),
-            str(GMMR_ROOT / "gmmr_store"),
+            str(GMMR_ROOT / "memt_stack.store"),
         ]
         env["PYTHONPATH"] = ":".join(path for path in paths if path) + (
             ":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""

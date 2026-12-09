@@ -134,7 +134,7 @@ minus what the policy actually keeps resident.
 
 ## Current assets
 
-- Placement, retention policy, snapshots, protocol: `memt_sglang/runtime/`.
+- Placement, retention policy, snapshots, protocol: `memt_stack.inference/runtime/`.
 - Capacity and inversion evidence: `tools/experiments/p1_pressure.py` (P1
   groups A-D in `MEMORY_RETENTION.md`).
 - Contract checks: `tools/experiments/verify.py` (6/6 in both modes).

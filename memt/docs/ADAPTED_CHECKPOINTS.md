@@ -61,5 +61,5 @@ a memory block whose layer set does not match the template.
 The assembler is checked by round-tripping an existing adaptation: with the base
 weights, its memory file and its config template it reproduces the same
 `config.json` and the same `weight_map`. Runtime checks are separate: the
-adaptation is usable when `python -m memt_sglang.launch` starts it and
+adaptation is usable when `python -m memt_stack.inference.launch` starts it and
 `python -m tools.experiments.verify` passes against it.

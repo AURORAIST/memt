@@ -37,7 +37,7 @@ The two control-plane modules (placement, retention) share one policy surface. T
 ## Repository layout
 
 ```
-inference/memt_sglang/        manager, launcher, client, model adapters
+src/memt_stack/inference/        manager, launcher, client, model adapters
 inference/patches/            three SGLang source patches and an applier
 inference/tools/experiments/  E1-E8, capacity-pressure runs, contract verifier
 inference/tests/              unit and protocol tests
@@ -52,7 +52,7 @@ The management layer is out-of-tree. SGLang needs code changes for exactly three
 Requirements: Linux, NVIDIA CUDA, Python 3.11 or newer, an SGLang checkout when patched features are needed, and one GPU large enough for the chosen checkpoint. The adapted 0.5B shell runs on a single 24 GB card.
 
 ```bash
-git clone -b memt-main https://github.com/AURORAIST/gmmr.git
+git clone -b memt-main https://github.com/AURORAIST/memt_stack.gmmr.git
 cd gmmr
 python -m venv .venv && . .venv/bin/activate
 pip install -e 'inference[server]'
@@ -62,7 +62,7 @@ python inference/tools/apply_sglang_patch.py /path/to/sglang
 python inference/tools/apply_sglang_patch.py /path/to/sglang --apply
 
 export MEMT_MODEL_ROOT=/models
-python -m memt_sglang.launch \
+python -m memt_stack.inference.launch \
   --model-path "$MEMT_MODEL_ROOT/MemT-Qwen2-0.5B-Initial" \
   --port 30000
 ```

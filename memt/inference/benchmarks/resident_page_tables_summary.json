@@ -10,8 +10,8 @@
   "state_pool_bytes": 251665920,
   "source_matches_measured_candidate": true,
   "allowed_source_differences": [
-    "inference/memt_sglang/runtime/matrix/execution.py",
-    "inference/memt_sglang/runtime/matrix/pages.py",
+    "src/memt_stack/inference/runtime/matrix/execution.py",
+    "src/memt_stack/inference/runtime/matrix/pages.py",
     "inference/tests/matrix/test_gmmr_vabp.py",
     "inference/tests/matrix/test_resident_address_tables.py"
   ],

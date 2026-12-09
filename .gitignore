@@ -20,6 +20,8 @@ dist/
 /models/
 /checkpoints/
 /outputs/
+/memt/data/
+/memt/outputs/
 *.safetensors
 /local-runs/
 /runs/

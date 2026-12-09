@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-`memt-sglang` 为 MemT-1.0 模型提供基于 SGLang 0.5.16 的原生会话记忆。Python 导入命名空间为 `memt_sglang`。
+`memt-sglang` 为 MemT-1.0 模型提供基于 SGLang 0.5.16 的原生会话记忆。Python 导入命名空间为 `memt_stack.inference`。
 
 | 模型 | 骨干模型 | 部署配置示例 | 启动脚本 |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@
 
 ## 安装
 
-服务端部署需要 Linux、NVIDIA CUDA 和 Python 3.11 或更新版本。在选定的环境中，从本目录安装：
+服务端部署需要 Linux、NVIDIA CUDA 和 Python 3.11 或更新版本。统一发行版从仓库根目录安装：
 
 ```bash
 uv pip install '.[server]'
@@ -82,7 +82,7 @@ sh start_memt_flash.sh /models/MemT-1.0-Flash
 sh start_memt_pro.sh /models/MemT-1.0-Pro
 ```
 
-按需要服务的模型运行其中一条命令。三个脚本均调用 `python -m memt_sglang.launch`，默认监听 `127.0.0.1:30000`，记忆快照保存在 `./memt-state`。额外的 launcher 参数追加到命令末尾，例如：
+按需要服务的模型运行其中一条命令。三个脚本均调用 `python -m memt_stack.inference.launch`，默认监听 `127.0.0.1:30000`，记忆快照保存在 `./memt-state`。额外的 launcher 参数追加到命令末尾，例如：
 
 ```bash
 sh start_memt_flash.sh /models/MemT-1.0-Flash \
@@ -131,14 +131,14 @@ Launcher 根据 `config.json` 顶层的 `model_type` 识别模型（Nano、Flash
 例如：
 
 ```bash
-python -m memt_sglang.launch --model-path /models/MemT-1.0-Nano --dry-run
+python -m memt_stack.inference.launch --model-path /models/MemT-1.0-Nano --dry-run
 ```
 
 Dry-run 不校验 SGLang 参数。正常启动会在 SGLang 完成参数解析和后处理后，对实际生成的 `ServerArgs` 进行校验，通过后才启动服务。配置校验不会执行 checkpoint 中的 Python 模型代码。
 
 服务使用单节点未量化的 BF16 safetensors 权重。默认关闭 chunked prefill（`--chunked-prefill-size -1`）与 overlap，radix cache 必须关闭；兼容的 prefill/decode shape 可以使用 CUDA Graph，不兼容时使用 eager 路径。`max_prefill_tokens` 不得小于 checkpoint 的 `memt.chunk_tokens`。
 
-Nano 和 Pro 必须关闭 DP attention。Flash 开启 DP attention，并要求 `tp_size == dp_size`，使 attention TP 为 1。Launcher 拒绝 `trust_remote_code`、`--config` 配置合并和 request header overrides。其他不支持的执行模式见 [validation.py](memt_sglang/validation.py)。
+Nano 和 Pro 必须关闭 DP attention。Flash 开启 DP attention，并要求 `tp_size == dp_size`，使 attention TP 为 1。Launcher 拒绝 `trust_remote_code`、`--config` 配置合并和 request header overrides。其他不支持的执行模式见 [validation.py](memt_stack.inference/validation.py)。
 
 Host 驻留支持单节点、DP/EP/PP 均为 1 的部署，TP 范围遵循模型适配器。使用串行调度、关闭 Prefill Graph。Decode 可选择 eager，或同时启用 `MEMT_EXPERIMENT_DECODE_GRAPH=1` 和 `MEMT_EXPERIMENT_MEMORY_DECODE_GRAPH=1`。只读回放会固定本批物理槽直到 GPU 完成。Writer 在 eager 路径直接更新事务私有的 Candidate。
 
@@ -249,7 +249,7 @@ Flash 在 `AutoTokenizer.from_pretrained()` 中传入 `tokenizer_type="deepseek_
 ```python
 import os
 from transformers import AutoTokenizer
-from memt_sglang.client import (
+from memt_stack.inference.client import (
     MemTSession,
     NativeClient,
     load_chat_format,
@@ -334,7 +334,7 @@ with MemTSession(client, chat_format, parser, state=snapshot["path"]) as restore
 ```python
 import os
 from transformers import AutoTokenizer
-from memt_sglang.client import (
+from memt_stack.inference.client import (
     MemTSession,
     NativeClient,
     load_chat_format,
@@ -418,8 +418,8 @@ with MemTSession(client, chat_format, parser, tools=tools) as tool_session:
 交互式客户端：
 
 ```bash
-python -m memt_sglang.client --tokenizer /models/MemT-1.0-Nano --model memt-nano
-python -m memt_sglang.client --tokenizer /models/MemT-1.0-Flash \
+python -m memt_stack.inference.client --tokenizer /models/MemT-1.0-Nano --model memt-nano
+python -m memt_stack.inference.client --tokenizer /models/MemT-1.0-Flash \
   --model memt-flash --deepseek-encoder /models/MemT-1.0-Flash/encoding_dsv4.py
 ```
 
@@ -434,8 +434,8 @@ python -m memt_sglang.client --tokenizer /models/MemT-1.0-Flash \
 ```bash
 cd memt/inference
 export MEMT_CLIENT_CONFIG=../configs/client_profiles.json
-python -m memt_sglang.client --profile local --user alice --enable-memory
-python -m memt_sglang.client --profile local --user bob --enable-memory
+python -m memt_stack.inference.client --profile local --user alice --enable-memory
+python -m memt_stack.inference.client --profile local --user bob --enable-memory
 ```
 
 `--user` 是本地实验用户标签。不同用户、服务地址和模型身份分别记录快照指针；
@@ -618,7 +618,7 @@ Checkpoint 的 `config.json` 用以下字段标识模型：
 | 组件 | 许可证 |
 | --- | --- |
 | MemT SGLang 集成、客户端以及 Nano / Flash / Pro 记忆实现 | [PolyForm Noncommercial 1.0.0](LICENSE) |
-| 基于 flash-linear-attention 修改的 Flash 记忆 kernel（`memt_sglang/models/deepseek/ops/_triton/intra.py`、`wy.py`） | FLA 原始代码：[MIT](memt_sglang/_vendor/fla/FLA_LICENSE)；MemT 的修改部分：[PolyForm Noncommercial 1.0.0](LICENSE)。 |
-| 随包提供的 flash-linear-attention 0.5.2 源码子集（`memt_sglang/_vendor/fla`） | [MIT](memt_sglang/_vendor/fla/FLA_LICENSE)，版权归 2023–2026 Songlin Yang、Yu Zhang 和 Zhiyuan Li 所有。 |
+| 基于 flash-linear-attention 修改的 Flash 记忆 kernel（`memt_stack.inference/models/deepseek/ops/_triton/intra.py`、`wy.py`） | FLA 原始代码：[MIT](memt_stack.inference/_vendor/fla/FLA_LICENSE)；MemT 的修改部分：[PolyForm Noncommercial 1.0.0](LICENSE)。 |
+| 随包提供的 flash-linear-attention 0.5.2 源码子集（`memt_stack.inference/_vendor/fla`） | [MIT](memt_stack.inference/_vendor/fla/FLA_LICENSE)，版权归 2023–2026 Songlin Yang、Yu Zhang 和 Zhiyuan Li 所有。 |
 
 SGLang、PyTorch、Transformers、FlashInfer 和 sglang-kernel 为安装依赖，遵循各自的许可证。模型权重、tokenizer 文件和 chat template 单独分发，遵循相应发布物提供的条款。仓库的论文许可证不适用于本软件包。

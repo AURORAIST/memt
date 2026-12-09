@@ -11,7 +11,7 @@
 
 R1 integrates GMMR into MemT's **live recurrent-state execution path**. It is not another checkpoint/snapshot-file adapter.
 
-The existing GMMR `gmmr_store` package already provides durable named tensor snapshots, including a MemT-shaped adapter. That path is for save/load of named snapshots. It does **not** replace or participate in `MemoryRuntime.begin()`, `run_layer()`, `finish()`, `WorkerSessions`, or the per-forward Query/Commit lifecycle.
+The existing GMMR `memt_stack.store` package already provides durable named tensor snapshots, including a MemT-shaped adapter. That path is for save/load of named snapshots. It does **not** replace or participate in `MemoryRuntime.begin()`, `run_layer()`, `finish()`, `WorkerSessions`, or the per-forward Query/Commit lifecycle.
 
 R1 therefore introduces a separate live backend implementing MemT's existing `MemoryStatePool` / `MemoryStep` contracts.
 
@@ -281,7 +281,7 @@ The first numerical conformance test should compare the GMMR-backed reference bi
 R1 does not:
 - replace or modify MemT's Query/Commit mathematics;
 - change SGLang's model registration or request protocol;
-- use `gmmr_store.TensorSnapshotStore` as the live state engine;
+- use `memt_stack.store.TensorSnapshotStore` as the live state engine;
 - expose mutable views of published GMMR PageVersions;
 - implement a second scheduler or cache manager;
 - claim CUDA speedup;
@@ -309,7 +309,7 @@ Remaining: actual GMMR slot store, atomic backend reset/step transactions, backe
 
 ## R1c implementation checkpoint
 
-The real opt-in backend is `memt_sglang.runtime.matrix.gmmr_backend.GMMRMemoryStatePool`. Each slot maps to one GMMR MemoryObject, with explicit head offsets and correct rectangular region mapping. It uses public Runtime/MemoryHandle/Snapshot/Transaction operations (including page iteration), not a duplicate payload cache. The same-slot writer binds the pinned source generation; a cross-slot partial update streams the source into the candidate before writes, while a full overwrite avoids the copy. Commit validates declared write coverage and fences a supplied completion before publication. Snapshot ownership prevents slot deletion; the MemT content tag and GMMR manifest identity are separately checked. Reset through PagedStatePool uses the backend's single transaction zero method.
+The real opt-in backend is `memt_stack.inference.runtime.matrix.gmmr_backend.GMMRMemoryStatePool`. Each slot maps to one GMMR MemoryObject, with explicit head offsets and correct rectangular region mapping. It uses public Runtime/MemoryHandle/Snapshot/Transaction operations (including page iteration), not a duplicate payload cache. The same-slot writer binds the pinned source generation; a cross-slot partial update streams the source into the candidate before writes, while a full overwrite avoids the copy. Commit validates declared write coverage and fences a supplied completion before publication. Snapshot ownership prevents slot deletion; the MemT content tag and GMMR manifest identity are separately checked. Reset through PagedStatePool uses the backend's single transaction zero method.
 
 R1c intentionally supports CPU FP32 reference tensors, fixed geometry, synchronous control operations and at most one writer per step; no TILED, CUDA-native path, tenant admission or VABP reorder. Reference tensor materialization is outside the GMMR managed resource budget. The caller owns Runtime lifetime and must not mutate its slot roots directly. Candidate root publication is not WorkerSessions publication; R1d/R1e must wire the existing receipt barrier. MemoryRuntime still rejects external mode. Administrative checkpoint read/export is not enabled.
 
@@ -356,7 +356,7 @@ python -m pytest tests/matrix/test_gmmr_adapter.py tests/matrix/test_gmmr_backen
 ```
 
 No execution result is claimed. A fresh sandbox probe confirmed torch and
-pytest available but gmmr and memt_sglang absent; git ls-remote fails DNS.
+pytest available but gmmr and memt_stack.inference absent; git ls-remote fails DNS.
 R1e must wire external admission and the WorkerSessions receipt lifecycle
 before this path can be used by MemoryRuntime.
 
@@ -390,7 +390,7 @@ cd inference
 python -m pytest tests/matrix/test_gmmr_backend.py tests/matrix/test_gmmr_adapter.py tests/state/test_state_external_registry.py tests/state/test_state_external_storage.py tests/state/test_gmmr_forward.py -q
 ```
 
-The sandbox has torch and pytest, but neither gmmr nor memt_sglang installed;
+The sandbox has torch and pytest, but neither gmmr nor memt_stack.inference installed;
 git ls-remote fails DNS. No local execution or branch CI result is claimed.
 R2 must first establish a managed writable device candidate and a legal
 tile decomposition for real packed kernels, not just increase the reference

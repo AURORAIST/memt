@@ -63,18 +63,17 @@ MemT-1.0 提出了一种智能体框架，用于在长程编程任务中复用�
 <a id="quick-start"></a>
 ## 🚀 快速开始
 
-以下示例通过 SGLang 部署 MemT-1.0-Nano，并使用 `memt_sglang` Python 客户端进行带原生记忆的对话。部署细节和 MemT-1.0-Flash 配置见[中文推理指南](inference/README_zh.md)或[英文推理指南](inference/README.md)。
+以下示例通过 SGLang 部署 MemT-1.0-Nano，并使用 `memt_stack.inference` Python 客户端进行带原生记忆的对话。部署细节和 MemT-1.0-Flash 配置见[中文推理指南](inference/README_zh.md)或[英文推理指南](inference/README.md)。
 
 ### 安装
 
-在配有 NVIDIA CUDA 的 Linux 服务器上，使用 Python 3.11 或更高版本，从仓库的 `inference` 目录安装：
+在配有 NVIDIA CUDA 的 Linux 服务器上，使用 Python 3.11 或更高版本，从仓库根目录安装统一发行版：
 
 ```bash
-cd inference
 uv pip install '.[server]'
 ```
 
-如果 Python 客户端运行在独立环境中，请在该环境中从同一目录安装客户端可选依赖：
+如果 Python 客户端运行在独立环境中，请在该环境中从仓库根目录安装客户端可选依赖：
 
 ```bash
 uv pip install '.[client]'
@@ -85,7 +84,7 @@ uv pip install '.[client]'
 使用完整的本地 MemT-1.0-Nano checkpoint，包含匹配的 BF16 权重、配置和 tokenizer 文件：
 
 ```bash
-sh start_memt_nano.sh /models/MemT-1.0-Nano
+sh memt/inference/start_memt_nano.sh /models/MemT-1.0-Nano
 ```
 
 该示例使用两张 GPU，服务地址为 `http://127.0.0.1:30000`，记忆快照保存在服务端的 `./memt-state`。保持服务运行，并在另一个终端中执行下面的 Python 示例。部署 Flash 时，使用 [start_memt_flash.sh](inference/start_memt_flash.sh) 和[推理指南](inference/README_zh.md#python-客户端)中的 Flash 客户端配置。
@@ -97,7 +96,7 @@ sh start_memt_nano.sh /models/MemT-1.0-Nano
 ```python
 import os
 from transformers import AutoTokenizer
-from memt_sglang.client import MemTSession, NativeClient, load_chat_format
+from memt_stack.inference.client import MemTSession, NativeClient, load_chat_format
 
 model_path = "/models/MemT-1.0-Nano"
 tokenizer = AutoTokenizer.from_pretrained(

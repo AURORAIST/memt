@@ -1,6 +1,6 @@
 # MemT 运行时架构总览
 
-本文面向第一次接手 `inference/memt_sglang/runtime` 的工程师，回答三个问题：
+本文面向第一次接手 `src/memt_stack/inference/runtime` 的工程师，回答三个问题：
 
 1. 这套代码在 SGLang 里扮演什么角色；
 2. 60 多个模块分别负责什么、为什么这样分层；
@@ -57,7 +57,7 @@ Python 客户端 / HTTP 调用方
 ## 3. 目录地图
 
 ```text
-memt_sglang/
+memt_stack.inference/
 ├── launch.py                 启动入口、参数校验、模型识别
 ├── validation.py             不支持的 SGLang 执行模式与环境校验
 ├── protocol/                 前后端共享的线格式、RID、错误类型
@@ -664,7 +664,7 @@ GPU/Host 数据操作复用现有后端或放入对应迁移模块，模型公�
 
 ```bash
 # 在 inference/ 目录
-python -m memt_sglang.launch --model-path /models/MemT-1.0-Nano --dry-run
+python -m memt_stack.inference.launch --model-path /models/MemT-1.0-Nano --dry-run
 sh start_memt_nano.sh /models/MemT-1.0-Nano
 ```
 
@@ -677,8 +677,8 @@ sh start_memt_nano.sh /models/MemT-1.0-Nano
 ### 8.3 低层运行时（集成与测试）
 
 ```python
-from memt_sglang.runtime.state.device import StatePool
-from memt_sglang.runtime.execution.executor import MemoryRuntime
+from memt_stack.inference.runtime.state.device import StatePool
+from memt_stack.inference.runtime.execution.executor import MemoryRuntime
 
 pool = StatePool(
     {2: (1, 1, 2, 2)},          # layer -> (layers, 1, heads, dim)
@@ -821,13 +821,13 @@ PYTHONDONTWRITEBYTECODE=1 python -m pytest tests -q -p no:cacheprovider --ignore
 python - <<'CHECK'
 import ast
 from pathlib import Path
-for root in ('memt_sglang', 'tests', 'tools'):
+for root in ('memt_stack.inference', 'tests', 'tools'):
     for path in Path(root).rglob('*.py'):
         ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
 CHECK
 
 # 确认运行时导入不会加载 SGLang
-python -c "import memt_sglang.runtime, sys; assert 'sglang' not in sys.modules"
+python -c "import memt_stack.inference.runtime, sys; assert 'sglang' not in sys.modules"
 ```
 
 最近一次源路径回归使用 `MEMT_NO_AUTOTUNE=1 MEMT_TEST_REQUIRE_CUDA=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=inference python -m unittest discover -s inference/tests`，共 249 项测试通过（2026-12-05，RTX 5090）。开启 `MEMT_EXPERIMENT_FUSED_WY_U=1` 后，5 项 Reader/Writer 测试也通过。
@@ -872,4 +872,4 @@ python tests/integration/rank_cuda_regression.py \
 | `runtime/server/service.py` 等 8 个文件 | `service.py`、`control.py`、`http.py`、`hooks.py`、`sse.py`、`admission.py`、`state_runtime_factory.py`、`state_shutdown.py` |
 | `runtime/config.py`、`runtime/features.py` | 保持原名 |
 
-对外入口 `memt_sglang.launch`、`memt_sglang.client`、`memt_sglang.protocol` 未改变。
+对外入口 `memt_stack.inference.launch`、`memt_stack.inference.client`、`memt_stack.inference.protocol` 未改变。

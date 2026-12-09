@@ -20,8 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from memt_sglang.models.qwen35.config import parse_memory_config  # noqa: E402
-from memt_sglang.runtime.state.capacity import (  # noqa: E402
+from memt_stack.inference.models.qwen35.config import parse_memory_config  # noqa: E402
+from memt_stack.inference.runtime.state.capacity import (  # noqa: E402
     GIB,
     format_report,
     plan_capacity,

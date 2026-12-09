@@ -129,7 +129,7 @@ The official family is large; the smallest is `MemT-1.0-Nano` (Qwen3.6-35B-A3B,
 | 1 x 48 GB or less | does not fit | mechanism runs on the adapted 0.5B/0.8B shells |
 
 Weight quantization is **not available** in the MemT runtime today:
-`memt_sglang/validation.py` requires `quantization=None`,
+`memt_stack.inference/validation.py` requires `quantization=None`,
 `docs/INTEGRATION_CONSTRAINTS.md` says "no quantization", and the native
 profiles require unquantized BF16 weights. The memory manager reduces
 per-session state (KV), not weight memory, so it cannot make a 36B BF16

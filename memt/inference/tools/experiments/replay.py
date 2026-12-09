@@ -4,7 +4,7 @@ import threading
 import time
 import uuid
 
-from memt_sglang.protocol import PrefixDigest
+from memt_stack.inference.protocol import PrefixDigest
 
 from .common import Client, acquire_with_retry, create_with_retry, error_text
 

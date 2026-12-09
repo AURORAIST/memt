@@ -50,7 +50,7 @@ A session can hold native KV, a latent memory state, or only the acknowledged
 tokens. Evicting it is one decision over
 `RESIDENT / EXACT_RESTORE / OFFLOAD / RECOMPUTE`, with a component reporting
 measured per-token costs and an expected return probability
-(`memt_sglang/runtime/placement.py`). The decision surface is shared by all
+(`memt_stack.inference/runtime/placement.py`). The decision surface is shared by all
 memory kinds; storage backends stay behind it.
 
 **C2. A retention policy whose default inverts the obvious rule.**
@@ -174,11 +174,11 @@ criteria — is in [Paper story and contract](PAPER_STORY.md).
 
 | concept | module |
 | --- | --- |
-| placement decision | `memt_sglang/runtime/placement.py` |
-| online retention policy | `memt_sglang/runtime/policy.py` |
-| session/KV capture and restore | `memt_sglang/runtime/session_kv.py` |
-| snapshots, staging, async writes | `memt_sglang/runtime/snapshots.py` |
-| control plane and degradation | `memt_sglang/runtime/control.py` |
-| worker session table | `memt_sglang/runtime/worker_sessions.py` |
+| placement decision | `memt_stack.inference/runtime/placement.py` |
+| online retention policy | `memt_stack.inference/runtime/policy.py` |
+| session/KV capture and restore | `memt_stack.inference/runtime/session_kv.py` |
+| snapshots, staging, async writes | `memt_stack.inference/runtime/snapshots.py` |
+| control plane and degradation | `memt_stack.inference/runtime/control.py` |
+| worker session table | `memt_stack.inference/runtime/worker_sessions.py` |
 | contract checks | `tools/experiments/verify.py` |
 | capacity experiments | `tools/experiments/p1_pressure.py` |

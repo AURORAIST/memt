@@ -1,17 +1,17 @@
 PYTHON ?= python3
 VENV ?= .venv
 PY := $(abspath $(VENV))/bin/python
-PIP := $(abspath $(VENV))/bin/pip
+PIP := $(PY) -m pip
 
 .PHONY: help venv install install-server install-client apply-patches \
-	test test-gmmr test-gmmr-store test-memt lint verify clean
+	test test-gmmr test-store test-inference test-training lint verify clean
 
 help:
-	@echo "make install        创建 .venv 并安装 gmmr / gmmr-store / memt-sglang"
-	@echo "make install-client 额外安装 MemT 客户端依赖 (transformers)"
-	@echo "make install-server 额外安装 MemT 服务端依赖 (sglang/torch, 需 GPU)"
+	@echo "make install        创建 .venv 并安装 memt-stack（含 dev/client 依赖）"
+	@echo "make install-client 同上，仅客户端依赖"
+	@echo "make install-server 安装服务端依赖 (sglang/torch, 需 GPU)"
 	@echo "make apply-patches  对 third_party/sglang 应用 MemT 补丁"
-	@echo "make test           运行三个组件的单测"
+	@echo "make test           运行四个子包的单元测试"
 	@echo "make lint           ruff 检查"
 	@echo "make verify         打印端到端契约检查用法"
 
@@ -20,33 +20,32 @@ venv:
 	$(PIP) install -U pip setuptools wheel
 
 install: venv
-	$(PIP) install -e "packages/gmmr[dev]"
-	$(PIP) install -e packages/gmmr/gmmr_store
-	$(PIP) install -e memt/inference
+	$(PIP) install -e ".[dev,client]"
 
 install-client: install
-	$(PIP) install -e "memt/inference[client]"
 
-install-server: install
-	$(PIP) install -e "memt/inference[server]"
+install-server: venv
+	$(PIP) install -e ".[dev,server]"
 
 apply-patches:
 	$(PY) memt/inference/tools/apply_sglang_patch.py third_party/sglang decode-owners --apply
 
-test: test-gmmr test-gmmr-store test-memt
+test: test-gmmr test-store test-inference test-training
 
 test-gmmr:
-	$(PY) -m pytest packages/gmmr/tests -q
+	$(PY) -m pytest tests/gmmr -q
 
-test-gmmr-store:
-	$(PY) -m pytest packages/gmmr/gmmr_store/tests -q
+test-store:
+	$(PY) -m pytest tests/store -q
 
-test-memt:
-	cd memt/inference && $(PY) -m pytest tests -q
+test-inference:
+	$(PY) -m pytest tests/inference -q
+
+test-training:
+	$(PY) -m pytest tests/training -q
 
 lint:
-	ruff check packages/gmmr/gmmr packages/gmmr/gmmr_store/gmmr_store \
-		memt/inference/memt_sglang memt/inference/tools memt/training
+	ruff check src/memt_stack memt/inference/tools memt/training
 
 verify:
 	@echo "启动 MemT 服务后执行："

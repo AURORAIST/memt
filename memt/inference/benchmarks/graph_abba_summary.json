@@ -1746,25 +1746,25 @@
     "decode_replays": 99,
     "top": [
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:124:upload",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:124:upload",
         "calls": 99,
         "cumulative_thread_cpu_s": 2.390461867,
         "self_thread_cpu_s": 0.015738965
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:145:<genexpr>",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:145:<genexpr>",
         "calls": 19602,
         "cumulative_thread_cpu_s": 2.2355585330000003,
         "self_thread_cpu_s": 0.015283596000000002
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:172:_addresses",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/execution.py:172:_addresses",
         "calls": 1674,
         "cumulative_thread_cpu_s": 2.2198130110000003,
         "self_thread_cpu_s": 0.006782257000000001
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:181:_resolve_refs",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/execution.py:181:_resolve_refs",
         "calls": 1674,
         "cumulative_thread_cpu_s": 1.107743465,
         "self_thread_cpu_s": 0.022097171000000002
@@ -1788,31 +1788,31 @@
         "self_thread_cpu_s": 0.002659451
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:363:pinned_addresses",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:363:pinned_addresses",
         "calls": 1674,
         "cumulative_thread_cpu_s": 1.077397148,
         "self_thread_cpu_s": 0.0033376060000000003
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/page_table.py:63:get",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:63:get",
         "calls": 13392,
         "cumulative_thread_cpu_s": 1.0771341460000001,
         "self_thread_cpu_s": 0.40034720900000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:420:_pin",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:420:_pin",
         "calls": 1674,
         "cumulative_thread_cpu_s": 1.074059542,
         "self_thread_cpu_s": 0.07577252400000001
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:117:_record_reservation",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:117:_record_reservation",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.7531900420000001,
         "self_thread_cpu_s": 0.043675698000000006
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:108:record_reservation",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:108:record_reservation",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.594556195,
         "self_thread_cpu_s": 0.12837059
@@ -1824,7 +1824,7 @@
         "self_thread_cpu_s": 0.36055485000000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/page_table.py:27:_route",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:27:_route",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.316232087,
         "self_thread_cpu_s": 0.06811505200000001
@@ -1842,13 +1842,13 @@
         "self_thread_cpu_s": 0.12763422800000002
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:313:_bump_concurrent",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:313:_bump_concurrent",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.17005984400000002,
         "self_thread_cpu_s": 0.088856274
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:152:_record",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:152:_record",
         "calls": 26784,
         "cumulative_thread_cpu_s": 0.169108835,
         "self_thread_cpu_s": 0.060636484000000004
@@ -1860,13 +1860,13 @@
         "self_thread_cpu_s": 0.047023798000000006
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:284:_bump",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:284:_bump",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.133327258,
         "self_thread_cpu_s": 0.050195527000000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:147:nbytes_of",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:147:nbytes_of",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.105846041,
         "self_thread_cpu_s": 0.021796843
@@ -1878,37 +1878,37 @@
         "self_thread_cpu_s": 0.053969005
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slots.py:110:pin",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slots.py:110:pin",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.089552133,
         "self_thread_cpu_s": 0.020085171000000002
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/page_table.py:35:<genexpr>",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:35:<genexpr>",
         "calls": 53568,
         "cumulative_thread_cpu_s": 0.08815669100000001,
         "self_thread_cpu_s": 0.062299322000000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:220:replay_slots",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:220:replay_slots",
         "calls": 99,
         "cumulative_thread_cpu_s": 0.07080222600000001,
         "self_thread_cpu_s": 0.002307827
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slot_guards.py:31:pin",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slot_guards.py:31:pin",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.06946696200000001,
         "self_thread_cpu_s": 0.041813736000000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:32:replay_bindings",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:32:replay_bindings",
         "calls": 99,
         "cumulative_thread_cpu_s": 0.06648008500000001,
         "self_thread_cpu_s": 0.001145159
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/state/paged.py:255:validate_slot",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/paged.py:255:validate_slot",
         "calls": 279,
         "cumulative_thread_cpu_s": 0.064089009,
         "self_thread_cpu_s": 0.012072121
@@ -1932,25 +1932,25 @@
         "self_thread_cpu_s": 0.059677671
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:261:_cost",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:261:_cost",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.055687395,
         "self_thread_cpu_s": 0.032950890000000004
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:25:validate",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:25:validate",
         "calls": 99,
         "cumulative_thread_cpu_s": 0.052129225,
         "self_thread_cpu_s": 0.0005798520000000001
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:8:retain_backend",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:8:retain_backend",
         "calls": 99,
         "cumulative_thread_cpu_s": 0.051549373,
         "self_thread_cpu_s": 0.008755656
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/state/page_pool.py:68:validate",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/page_pool.py:68:validate",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.049304690000000005,
         "self_thread_cpu_s": 0.019802786000000003
@@ -1962,19 +1962,19 @@
         "self_thread_cpu_s": 0.012769649000000001
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/page_table.py:30:<genexpr>",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:30:<genexpr>",
         "calls": 53568,
         "cumulative_thread_cpu_s": 0.0396781,
         "self_thread_cpu_s": 0.0396781
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slots.py:57:validate_slot",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slots.py:57:validate_slot",
         "calls": 13671,
         "cumulative_thread_cpu_s": 0.03025579,
         "self_thread_cpu_s": 0.021812749000000003
       },
       {
-        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:305:_dimensions",
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:305:_dimensions",
         "calls": 13392,
         "cumulative_thread_cpu_s": 0.027944935,
         "self_thread_cpu_s": 0.019595877
