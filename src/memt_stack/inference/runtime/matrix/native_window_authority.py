@@ -357,6 +357,7 @@ class NativeWindowAuthority:
         actual[1 if window.pool.device.startswith("cuda") else 3] -= hot
         self.authorization.confirm(self.grant, seq, tuple(actual))
         del self._pending[window]
+        return total - hot
 
     def finish(self):
         if self._pending:

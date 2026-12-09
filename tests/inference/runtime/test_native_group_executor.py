@@ -16,7 +16,8 @@ from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec, compil
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 @pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.parametrize("warm", [False, True])
-def test_group_stages_two_real_transactions(device, fail, warm):
+@pytest.mark.parametrize("schedule", ["fifo", "vabp", "ve-vabp"])
+def test_group_stages_two_real_transactions(device, fail, warm, schedule):
     cuda = device.startswith("cuda")
     if cuda:
         import torch
@@ -95,7 +96,7 @@ def test_group_stages_two_real_transactions(device, fail, warm):
                 updates.append(NativeGroupUpdate(authority, tx, admission, kernel(i)))
             if fail:
                 with pytest.raises(RuntimeError, match="group kernel injected failure"):
-                    stage_native_group(group, updates)
+                    stage_native_group(group, updates, schedule=schedule)
                 assert c.snapshot()["frozen"]
                 assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] > 0
                 assert c.physical.snapshot()["pools"]["host"]["quarantine"] == pinned
@@ -104,9 +105,15 @@ def test_group_stages_two_real_transactions(device, fail, warm):
                 np.testing.assert_array_equal(a.read(), data)
                 np.testing.assert_array_equal(b.read(), data + 10)
             else:
-                report = stage_native_group(group, updates)
+                report = stage_native_group(group, updates, schedule=schedule)
                 assert report.pages == (2, 2) and report.max_pending == 2
                 assert report.async_dma == cuda
+                assert report.schedule == schedule
+                expected_transfer = 16 if warm else 32
+                assert report.estimated_transfer_bytes == (expected_transfer, expected_transfer)
+                assert report.actual_transfer_bytes == (expected_transfer, expected_transfer)
+                assert report.scheduler_seconds >= 0
+                assert report.ready_window == 8
                 actual = list(work)
                 if warm:
                     actual[1 if cuda else 3] -= 16

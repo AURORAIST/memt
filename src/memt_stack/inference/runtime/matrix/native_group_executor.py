@@ -5,6 +5,7 @@ One in-flight page per lane; no threads or second resource scheduler.
 """
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
+from time import perf_counter
 
 import numpy as np
 
@@ -33,9 +34,14 @@ class NativeGroupReport:
     receipts: tuple
     resident_hits: tuple = ()
     retained_outputs: tuple = ()
+    schedule: str = "fifo"
+    estimated_transfer_bytes: tuple = ()
+    actual_transfer_bytes: tuple = ()
+    scheduler_seconds: float = 0.0
+    ready_window: int = 8
 
 
-def stage_native_group(group, updates, *, async_dma=True):
+def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready_window=8):
     """Preflight both fixed-geometry subsets, stage in round-robin waves.
 
     CUDA uses one compute stream and one input/output staging pool per lane.
@@ -43,6 +49,10 @@ def stage_native_group(group, updates, *, async_dma=True):
     Insufficient staging is a pre-launch refusal, not an implicit retry.
     """
     updates = tuple(updates)
+    if schedule not in ("fifo", "vabp", "ve-vabp"):
+        raise ValueError("invalid native group schedule")
+    if type(ready_window) is not int or ready_window <= 0:
+        raise ValueError("ready_window must be a positive integer")
     if not updates or tuple(u.authority.operation for u in updates) != group.operations:
         raise ValueError("updates must match the selected group")
     rt = updates[0].transaction.runtime
@@ -52,6 +62,9 @@ def stage_native_group(group, updates, *, async_dma=True):
         raise ValueError("native group requires one runtime")
     with rt._execution_lock, ExitStack() as stack:
         lanes, planners, counts = [], [], [0] * len(updates)
+        estimated_transfer = [0] * len(updates)
+        actual_transfer = [0] * len(updates)
+        scheduler_seconds = 0.0
         try:
             for u in updates:
                 tx, admission = u.transaction, u.admission
@@ -111,20 +124,32 @@ def stage_native_group(group, updates, *, async_dma=True):
             with prepare_native_group(group, lanes):
                 group.start()
                 with ExitStack() as candidates_stack:
+                    authorized_versions = tuple(
+                        frozenset(lane.authority.windows[0].authorized_input_versions)
+                        for lane in lanes
+                    )
                     cursors = [
                         candidates_stack.enter_context(closing(iter_update_candidates(
-                            u.admission, schedule="fifo", protected=planner,
-                        ))) for u, planner in zip(updates, planners, strict=True)
+                            u.admission, schedule=schedule, ready_window=ready_window,
+                            protected=planner, available_versions=authorized_versions[i],
+                        ))) for i, (u, planner) in enumerate(zip(updates, planners, strict=True))
                     ]
                     active = set(range(len(updates)))
                     while active:
                         pending = []
                         for i in sorted(active):
+                            started = perf_counter()
                             candidate = next(cursors[i], None)
+                            scheduler_seconds += perf_counter() - started
                             if candidate is None:
                                 active.remove(i)
                                 continue
                             u, lane = updates[i], lanes[i]
+                            seen_versions = set()
+                            for page in candidate.physical.input_pages:
+                                if page.page_version_id not in authorized_versions[i] and page.page_version_id not in seen_versions:
+                                    estimated_transfer[i] += page.byte_length
+                                    seen_versions.add(page.page_version_id)
                             window = u.authority.windows[0]
                             u.authority.before_tile(candidate.physical, window)
                             window.launch(u.transaction, candidate.plan, candidate.physical,
@@ -137,7 +162,7 @@ def stage_native_group(group, updates, *, async_dma=True):
                             u, lane = updates[i], lanes[i]
                             window = u.authority.windows[0]
                             window.finish(u.transaction, transfer=lane.transfer)
-                            u.authority.after_tile(window)
+                            actual_transfer[i] += u.authority.after_tile(window)
                 for u, lane, count, planner in zip(updates, lanes, counts, planners, strict=True):
                     if (planner.used or count != len(lane.coordinates)
                             or not all(u.transaction._staged_pages.contains(q) for q in lane.coordinates)):
@@ -149,6 +174,8 @@ def stage_native_group(group, updates, *, async_dma=True):
                 tuple(counts), peak, use_dma, tuple(u.authority.receipt for u in updates),
                 tuple(sum(w.hits for w in u.authority.windows) for u in updates),
                 tuple(sum(w.adoptable for w in u.authority.windows) for u in updates),
+                schedule, tuple(estimated_transfer), tuple(actual_transfer),
+                scheduler_seconds, ready_window,
             )
         except BaseException:
             for u in updates:

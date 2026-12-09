@@ -105,3 +105,31 @@ def test_discovery_index_charge_released_on_close():
                 assert next(candidates).coordinate == (5,)
                 assert rt._planning_metadata_entries > baseline
             assert rt._planning_metadata_entries == baseline
+
+
+
+@pytest.mark.parametrize("schedule,window", [("vabp", 6), ("ve-vabp", 2)])
+@pytest.mark.parametrize("authorized,expected", [(False, (0,)), (True, (5,))])
+def test_protected_scheduler_scores_only_lane_authorized_residents(schedule, window, authorized):
+    from contextlib import closing
+    from memt_stack.matrix_memory.planning.completion import _ProtectedPlanning
+    from memt_stack.matrix_memory.planning.update_scheduler import iter_update_candidates
+
+    d = MatrixDescriptor("float32", (12,), (2,), LayoutDescriptor("c", (0,), 0))
+    original = np.arange(12, dtype=np.float32)
+    with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
+        h = rt.create_matrix(d, original)
+        with h.snapshot() as old:
+            with h.lease_device_page((5,), snapshot=old):
+                pass
+            version = h._resolve_page_version((5,), old).page_version_id
+            bound = compile_snapshot_update(UpdateSpec(d, (Region.full(d.shape),)), h, old)
+            admission = UpdateAdmission(bound, Policy())
+            allowed = frozenset({version}) if authorized else frozenset()
+            protected = _ProtectedPlanning(tile_entries=32, credits=256)
+            with closing(iter_update_candidates(
+                admission, schedule=schedule, ready_window=window,
+                protected=protected, available_versions=allowed,
+            )) as candidates:
+                assert next(candidates).coordinate == expected
+            assert protected.used == 0

@@ -64,7 +64,7 @@ def _ownership(admission, enabled):
 
 
 def iter_vabp_candidates(admission, *, ready_window=8, drain=None, scratch_layout=None,
-                         lease_plans=False, protected=None):
+                         lease_plans=False, protected=None, available_versions=None):
     """Choose one candidate per completed serial dispatch, with bounded scans.
 
     No residency discovery outside the canonical window except when the
@@ -89,9 +89,13 @@ def iter_vabp_candidates(admission, *, ready_window=8, drain=None, scratch_layou
         if not eligible:
             raise ResourceBudgetExceeded("All ready update Pages are blocked")
 
+        available = (observation.available_versions if protected is None else
+                     observation.valid_versions if available_versions is None else
+                     frozenset(available_versions))
+
         def missing(item):
             return sum(page.byte_length for page in item[1].physical.input_pages
-                       if page.page_version_id not in (observation.available_versions if protected is None else observation.valid_versions))
+                       if page.page_version_id not in available)
 
         chosen, _ = choose_ready(eligible, cost=missing, tie_break=lambda item: item[0])
         return chosen[1].coordinate
@@ -127,18 +131,20 @@ def _reserved_ledger(runtime, protected=None):
 
 def iter_evolution_candidates(admission, *, ready_window=8, discovery_limit=16,
                               ledger_limit=256, anchor_period=8, drain=None, scratch_layout=None,
-                              lease_plans=False, protected=None):
+                              lease_plans=False, protected=None, available_versions=None):
     with _reserved_ledger(admission.runtime, protected) as early:
         yield from _iter_evolution_candidates(
             admission, early, ready_window=ready_window,
             discovery_limit=discovery_limit, ledger_limit=ledger_limit,
             anchor_period=anchor_period, drain=drain, scratch_layout=scratch_layout,
             lease_plans=lease_plans, protected=protected,
+            available_versions=available_versions,
         )
 
 
 def _iter_evolution_candidates(admission, early, *, ready_window, discovery_limit,
-                               ledger_limit, anchor_period, drain, scratch_layout, lease_plans, protected=None):
+                               ledger_limit, anchor_period, drain, scratch_layout, lease_plans, protected=None,
+                               available_versions=None):
     """Discover resident consumers beyond the declaration-order window.
 
     Only independent changed Pages are eligible. The bounded early-dispatch
@@ -153,7 +159,8 @@ def _iter_evolution_candidates(admission, early, *, ready_window, discovery_limi
             raise ValueError(f"{name} must be a positive integer")
     if ready_window == 1:
         yield from iter_vabp_candidates(admission, ready_window=1, drain=drain,
-                                        scratch_layout=scratch_layout, lease_plans=lease_plans, protected=protected)
+                                        scratch_layout=scratch_layout, lease_plans=lease_plans,
+                                        protected=protected, available_versions=available_versions)
         return
 
     plan = _UpdateCandidatePlan(admission, protected)
@@ -218,8 +225,11 @@ def _iter_evolution_candidates(admission, early, *, ready_window, discovery_limi
     def score(candidate, observation):
         if protected is None and observation.obstruction(candidate.physical, admission.output.dtype, scratch_layout) is not None:
             return None
+        available = (observation.available_versions if protected is None else
+                     observation.valid_versions if available_versions is None else
+                     frozenset(available_versions))
         return sum(p.byte_length for p in candidate.physical.input_pages
-                   if p.page_version_id not in (observation.available_versions if protected is None else observation.valid_versions))
+                   if p.page_version_id not in available)
 
     def select(candidates):
         manager.reap(wait=False)
@@ -265,7 +275,9 @@ def _iter_evolution_candidates(admission, early, *, ready_window, discovery_limi
                 # Reuse the deterministic ordering while membership is unchanged.
                 # This cache is only a discovery aid: each selection is still
                 # validated against the current resource observation.
-                versions = refresh_discovery(observation.valid_versions)
+                available = (observation.valid_versions if available_versions is None
+                              else frozenset(available_versions))
+                versions = refresh_discovery(available)
                 count = min(discovery_limit, len(versions))
                 remaining_probes = discovery_limit
                 for i in range(count):
@@ -344,7 +356,8 @@ def _iter_evolution_candidates(admission, early, *, ready_window, discovery_limi
 
 
 def iter_update_candidates(admission, *, schedule="fifo", ready_window=8,
-                           drain=None, scratch_layout=None, lease_plans=False, protected=None):
+                           drain=None, scratch_layout=None, lease_plans=False, protected=None,
+                           available_versions=None):
     """Common logical dispatch stream for both device execution depths.
 
     FIFO preserves canonical order. VABP and VE-VABP share the same
@@ -371,11 +384,13 @@ def iter_update_candidates(admission, *, schedule="fifo", ready_window=8,
         yield from iter_vabp_candidates(
             admission, ready_window=ready_window, drain=drain,
             scratch_layout=scratch_layout, lease_plans=lease_plans, protected=protected,
+            available_versions=available_versions,
         )
     elif schedule == "ve-vabp":
         yield from iter_evolution_candidates(
             admission, ready_window=ready_window, drain=drain,
             scratch_layout=scratch_layout, lease_plans=lease_plans, protected=protected,
+            available_versions=available_versions,
         )
     else:
         raise ValueError("invalid update schedule")
