@@ -30,5 +30,5 @@ journalctl --user -u memt-gpu-runner -f
 ```
 
 Security: the GPU job only runs for trusted pushes to `main` /
-`refactor/unified-package-api` and manual `workflow_dispatch`. Do not enable it
+`integration/v3.4-unified` and manual `workflow_dispatch`. Do not enable it
 for fork pull requests.

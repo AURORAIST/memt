@@ -34,7 +34,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
        (github.ref == 'refs/heads/main' ||
-        github.ref == 'refs/heads/refactor/unified-package-api'))
+        github.ref == 'refs/heads/integration/v3.4-unified'))
     runs-on: [self-hosted, Linux, X64, gpu, memt]
     timeout-minutes: 45
     env:
