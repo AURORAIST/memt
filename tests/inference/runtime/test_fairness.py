@@ -255,3 +255,20 @@ def test_fair_admission_can_buffer_multiple_ready_sessions():
         assert queue.snapshot()["active"] == 0
 
     asyncio.run(scenario())
+
+
+
+def test_tenant_ready_scheduler_skips_blocked_head_without_charging_service():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    a = SimpleNamespace(rid="memt|a|query|n1")
+    b = SimpleNamespace(rid="memt|b|query|n2")
+    owner = {a.rid: "a", b.rid: "b"}
+    selected = ready.select([a, b], lambda req: owner[req.rid])
+    assert selected == ("a", a)
+    ready.mark_deferred("a")
+    assert ready.select([a, b], lambda req: owner[req.rid]) == ("b", b)
+    assert ready.snapshot()["scheduled"] == {}

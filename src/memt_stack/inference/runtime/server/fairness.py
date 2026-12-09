@@ -169,6 +169,12 @@ class TenantReadyScheduler:
         self.last_tenant = tenant
         self.scheduled[tenant] += 1
 
+    def mark_deferred(self, tenant):
+        """Yield this selection turn without charging a service quantum."""
+        if not isinstance(tenant, str) or not tenant:
+            raise ValueError("deferred tenant identity is required")
+        self.last_tenant = tenant
+
     def snapshot(self):
         return {
             "last_tenant": self.last_tenant,
@@ -262,6 +268,11 @@ def install_tenant_ready_scheduler(scheduler_class):
         if batch is not None and any(req is selected_req for req in getattr(batch, "reqs", ())):
             ready.mark_scheduled(tenant)
             runtime.metrics.increment("memt_ready_selected_total", tenant=tenant)
+        else:
+            # Do not let an unallocatable head request block every other tenant.
+            # It remains FIFO in its own queue and is retried after peers.
+            ready.mark_deferred(tenant)
+            runtime.metrics.increment("memt_ready_deferred_total", tenant=tenant)
         return result
 
     get_new_batch_prefill._memt_tenant_ready = True

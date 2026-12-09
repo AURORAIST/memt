@@ -6,7 +6,7 @@
 
 ## 调度路径
 
-\`\`\`text
+```text
 HTTP MemoryRequest
   -> FairAdmission(capacity=max_sessions_per_rank)
   -> SGLang waiting_queue
@@ -17,23 +17,24 @@ HTTP MemoryRequest
   -> GMMR transaction / atomic publication
   -> worker retirement fence
   -> release FairAdmission permit
-\`\`\`
+```
 
 ## 关键约束
 
 1. HTTP 层可同时持有多个已准入请求，但每个 session 仍然独占 busy lease。
-2. Worker scheduler 只在 \`get_new_batch_prefill\` 边界选择下一条 MemT 请求；每租户 FIFO，租户之间轮转。
+2. Worker scheduler 只在 `get_new_batch_prefill` 边界选择下一条 MemT 请求；每租户 FIFO，租户之间轮转。
 3. 若 running batch 已含未完成的 MemT 请求，其他 MemT 请求继续留在 waiting queue。
-4. 只有请求确实进入 \`batch_to_run\` 才推进轮转指针；资源不足、被阻塞或未被调度不会消耗租户轮次。
+4. 只有请求确实进入 `batch_to_run` 才计入已调度次数；若 SGLang 暂时无法调度该请求，则只推进选择游标，让其他租户先尝试，该请求仍留在本租户 FIFO 队首等待重试。
 5. 无法验证的 prepared request / tenant identity 不会绕过 selector。
-6. \`max_running_requests=1\` 保持不变，确保现有单 writer、单 sample 的 native transaction 合约不被破坏。
+6. `max_running_requests=1` 保持不变，确保现有单 writer、单 sample 的 native transaction 合约不被破坏。
 7. StateCoordinator 仍对实际 HBM window 和每个 Head Page 的工作事件授权、计量；ReadyScheduler 负责请求级公平次序，两者职责不同。
 
 ## 指标
 
-- \`memt_fair_queued\` / \`memt_fair_active\`：HTTP 准入队列。
-- \`memt_ready_selected_total{tenant=...}\`：SGLang ready queue 实际选中次数。
-- \`tenant_ready_scheduler.last_tenant\` 与 \`scheduled\`：worker 当前轮转状态。
+- `memt_fair_queued` / `memt_fair_active`：HTTP 准入队列。
+- `memt_ready_selected_total{tenant=...}`：SGLang ready queue 实际选中次数。
+- `memt_ready_deferred_total{tenant=...}`：当前轮次无法调度、让出选择机会的次数。
+- `tenant_ready_scheduler.last_tenant` 与 `scheduled`：worker 当前轮转状态。
 
 ## 明确不在本阶段范围
 
