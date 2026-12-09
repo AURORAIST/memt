@@ -64,6 +64,39 @@ def forward(runtime, blocks, session, label, hidden, *, transaction=None):
     return outputs
 
 
+def forward_batch(runtime, blocks, items):
+    """Actual independent requests share model-forward row buffers."""
+    sessions = runtime.worker_sessions
+    rids, lengths, tensors = [], [], []
+    for name, label, hidden, transaction in items:
+        length = len(hidden)
+        rid = (f"memt|{name}|commit:{length}|{label}" if transaction is not None
+               else f"memt|{name}|query|{label}")
+        sessions.prepare(rid, transaction)
+        rids.append(rid)
+        lengths.append(length)
+        tensors.append(hidden)
+    joined = torch.cat(tensors, dim=0)
+    runtime.begin(batch(rids, lengths))
+    outputs = {item[0]: {} for item in items}
+    try:
+        for layer, block in blocks.items():
+            output = joined.new_empty((len(joined), block.value_dim))
+            runtime.run_layer(layer, joined, output, block)
+            torch.cuda.synchronize()
+            for item, result in zip(items, output.split(lengths), strict=True):
+                outputs[item[0]][layer] = result.detach().cpu().contiguous()
+            check_accounting(runtime, runtime.backing_coordinator)
+        runtime.finish(True)
+    finally:
+        if runtime.plan is not None:
+            runtime.finish(False)
+    for item, rid in zip(items, rids, strict=True):
+        sessions.fence(item[0], rid)
+    check_accounting(runtime, runtime.backing_coordinator)
+    return outputs
+
+
 def capture(runtime, blocks, session):
     return {layer: _read_layer(runtime, runtime.worker_sessions, session, layer)
             for layer in blocks}
@@ -129,7 +162,7 @@ def failure_probe(runtime, blocks, hidden):
             "unknown_work_quarantined": True, "new_forward_blocked": True}
 
 
-def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
+def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False):
     geometry = {layer: config.state_shapes[layer] for layer in blocks}
     state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
                       for shape in geometry.values())
@@ -150,13 +183,14 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
             quantum=page_bytes, max_cost=16 * state_bytes,
         )
     pool = PagedStatePool(
-        geometry, max_sessions_per_rank=2, max_inflight_commits_per_rank=1,
+        geometry, max_sessions_per_rank=2, max_inflight_commits_per_rank=2 if batched else 1,
         device="cuda:0", external_storage=coordinated,
     )
     runtime = MemoryRuntime(
         pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes,
         gmmr_native=coordinated, backing_coordinator=c,
         tenant_resolver=(lambda name: name) if coordinated else None,
+        coordinated_batch=batched,
     )
     sessions = runtime.worker_sessions
     tensors = {}
@@ -165,6 +199,29 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
         for name in ("a", "b"):
             sessions.create(name)
         for turn in range(2):
+            if batched:
+                txn = f"turn-{turn}"
+                names = ("a", "b") if turn == 0 else ("b", "a")
+                query_items = [(name, f"q{turn}", inputs[name, turn][0], None) for name in names]
+                before = forward_batch(runtime, blocks, query_items)
+                for name in names:
+                    sessions.begin(name, txn)
+                committed = forward_batch(runtime, blocks, [
+                    (name, f"c{turn}", inputs[name, turn][1], txn) for name in names
+                ])
+                for name in names:
+                    sessions.publish(name, txn)
+                    for layer, value in capture(runtime, blocks, name).items():
+                        tensors[f"{name}/{turn}/state/{layer}"] = value
+                after = forward_batch(runtime, blocks, [
+                    (name, f"post{turn}", inputs[name, turn][0], None) for name in names
+                ])
+                for label, outputs in (("query", before), ("commit", committed), ("post", after)):
+                    for name, values in outputs.items():
+                        for layer, value in values.items():
+                            tensors[f"{name}/{turn}/{label}/{layer}"] = value
+                check_accounting(runtime, c)
+                continue
             # Distinct inputs per tenant and turn; switch owner at every commit.
             for name in ("a", "b"):
                 query, commit = inputs[name, turn]
@@ -217,6 +274,12 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
                 snapshot.close()
             check_accounting(runtime, c)
             metrics["service"] = c.snapshot()["service"]
+            if batched:
+                counters = runtime.metrics.counters()
+                metrics["multi_sample_layers"] = counters["memt_coordinated_batch_layers_total"]
+                metrics["multi_sample_executions"] = counters["memt_coordinated_batch_samples_total"]
+                assert metrics["multi_sample_layers"] == 6 * len(blocks)
+                assert metrics["multi_sample_executions"] == 12 * len(blocks)
             metrics["failure_probe"] = failure_probe(runtime, blocks, inputs["a", 0][1])
         return tensors, metrics
     finally:
@@ -254,12 +317,17 @@ def main():
     reference, _ = run_arm(config, blocks, inputs, coordinated=False, pool_bytes=pool_bytes)
     actual, metrics = run_arm(config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes)
     comparison = _compare(reference, actual, label="resident_vs_coordinated", atol=args.atol)
+    batched, batch_metrics = run_arm(
+        config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes, batched=True,
+    )
+    batch_comparison = _compare(reference, batched, label="resident_vs_joint_forward", atol=args.atol)
     result = {"checkpoint": str(args.checkpoint), "layers": list(blocks),
               "device": torch.cuda.get_device_name(0), "tenants": ["a", "b"],
               "turns_per_tenant": 2, "pool_bytes": pool_bytes,
               "comparison": comparison, "metrics": metrics,
+              "joint_forward": {"comparison": batch_comparison, "metrics": batch_metrics},
               "tensors": {key: _digest(value) for key, value in actual.items()},
-              "scope": "real Qwen memory blocks, serial worker; not HTTP serving or fairness"}
+              "scope": "real Qwen memory blocks, serial windows with single and joint forwards; not HTTP serving or fairness"}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "tensors"}, indent=2))
