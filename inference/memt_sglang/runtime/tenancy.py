@@ -8,10 +8,12 @@ scoped to one tenant at a time so a large tenant's cold data can never flush a
 small tenant's hot data.
 """
 
+import math
 import threading
 import time
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 
 from memt_sglang.protocol import CapacityError
 
@@ -63,7 +65,8 @@ class TenantQuota:
         if type(self.borrow_limit_bytes) is not int or self.borrow_limit_bytes < 0:
             raise ValueError("Borrow limits must be a nonnegative integer")
         timeout = self.borrow_timeout_seconds
-        if timeout is not None and (type(timeout) not in (int, float) or timeout <= 0):
+        if timeout is not None and (type(timeout) not in (int, float)
+                                    or not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("Borrow timeouts must be positive seconds or None")
 
     def reserved_for(self, resource):
@@ -89,8 +92,9 @@ class ResourceTicket:
         self.tenant_id = tenant_id
         self.request_id = request_id
         self.session_id = session_id
-        self.amounts = dict(amounts)
-        self.shared = dict(shared)
+        self.amounts = MappingProxyType(dict(amounts))
+        # Historical marginal charge, not the current ownership of shared bytes.
+        self.shared = MappingProxyType(dict(shared))
         self.acquired_at = pool.clock()
         self.released = False
 
@@ -139,6 +143,7 @@ class TenantPool:
         self._reserved_total = {}
         self._usage = {}
         self._shared_used = {}
+        self._borrowed_since = {}
         self._sessions = {}
         self._requests = {}
         self._objects = {}
@@ -159,14 +164,18 @@ class TenantPool:
         with self._lock:
             if quota.tenant_id in self._quotas:
                 raise ValueError(f"Tenant {quota.tenant_id!r} is already registered")
+            if self._tickets or self._sessions or self._requests or self._objects:
+                raise RuntimeError("Tenant registration requires an idle, unbound pool")
+            proposed = dict(self._reserved_total)
             for name, nbytes in quota.reserved:
-                total = self._reserved_total.get(name, 0) + nbytes
+                total = proposed.get(name, 0) + nbytes
                 budget = self._budgets.get(name)
                 if budget is not None and total > budget:
                     raise ValueError(
                         f"Reservations for {name} exceed the shared budget"
                     )
-                self._reserved_total[name] = total
+                proposed[name] = total
+            self._reserved_total = proposed
             self._quotas[quota.tenant_id] = quota
             self._open = False
         return quota
@@ -282,10 +291,13 @@ class TenantPool:
     def _book(self, tenant_id, request_id, session_id, values, shared):
         usage = self._usage[tenant_id]
         ticket = ResourceTicket(self, tenant_id, request_id, session_id, values, shared)
+        before = self._borrowed(tenant_id)
         for name, nbytes in values.items():
             usage[name] = usage.get(name, 0) + nbytes
             if name in shared:
                 self._shared_used[name] = self._shared_used.get(name, 0) + shared[name]
+        if before == 0 and self._borrowed(tenant_id) > 0:
+            self._borrowed_since[tenant_id] = ticket.acquired_at
         self._tickets.add(ticket)
         return ticket
 
@@ -315,14 +327,8 @@ class TenantPool:
         )
 
     def _overdue(self, tenant_id, timeout):
-        now = self._clock()
-        return any(
-            ticket.tenant_id == tenant_id
-            and not ticket.released
-            and ticket.borrowed
-            and now - ticket.acquired_at > timeout
-            for ticket in self._tickets
-        )
+        since = self._borrowed_since.get(tenant_id)
+        return since is not None and self._clock() - since > timeout
 
     def release(self, ticket):
         with self._lock:
@@ -330,15 +336,34 @@ class TenantPool:
                 raise RuntimeError("Resource ticket belongs to another pool")
             if ticket.released:
                 raise RuntimeError("Resource ticket was already released")
-            ticket.released = True
-            self._tickets.discard(ticket)
-            usage = self._usage.get(ticket.tenant_id, {})
+            if ticket not in self._tickets:
+                raise RuntimeError("Resource ticket is not active")
+            usage = self._usage[ticket.tenant_id]
+            quota = self._quotas.get(ticket.tenant_id)
+            changes = {}
+            # Borrowing belongs to aggregate tenant usage, not the ticket that
+            # originally crossed its floor. Validate the entire release first.
             for name, nbytes in ticket.amounts.items():
-                usage[name] = max(0, usage.get(name, 0) - nbytes)
-            for name, nbytes in ticket.shared.items():
-                self._shared_used[name] = max(
-                    0, self._shared_used.get(name, 0) - nbytes
-                )
+                before = usage.get(name, 0)
+                after = before - nbytes
+                if after < 0:
+                    raise RuntimeError("Resource usage underflow")
+                returned = 0
+                if quota is not None:
+                    floor = quota.reserved_for(name)
+                    returned = max(0, before - floor) - max(0, after - floor)
+                remaining = self._shared_used.get(name, 0) - returned
+                if remaining < 0:
+                    raise RuntimeError("Shared resource usage underflow")
+                changes[name] = (after, remaining)
+            for name, (after, remaining) in changes.items():
+                usage[name] = after
+                if quota is not None:
+                    self._shared_used[name] = remaining
+            if self._borrowed(ticket.tenant_id) == 0:
+                self._borrowed_since.pop(ticket.tenant_id, None)
+            ticket.released = True
+            self._tickets.remove(ticket)
 
     # -- aging ------------------------------------------------------------
     def age(self, *, idle_timeout, now=None):
@@ -402,6 +427,8 @@ class TenantPool:
                     tenant_id: self._borrowed(tenant_id) for tenant_id in by_tenant
                 },
                 "budgets": dict(self._budgets),
+                "shared_used": dict(self._shared_used),
+                "borrowed_since": dict(self._borrowed_since),
                 "sessions": {
                     session_id: session.tenant_id
                     for session_id, session in self._sessions.items()
