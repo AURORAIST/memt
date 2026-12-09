@@ -3,6 +3,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,3 +27,30 @@ jobs:
         run: python -m pytest tests/matrix_memory tests/snapshot_store tests/test_architecture.py -q
       - name: Lint
         run: ruff check src/memt_stack memt/inference/tools memt/training
+
+  inference-gpu:
+    # Self-hosted GPU jobs are limited to trusted pushes and manual runs.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/refactor/unified-package-api'))
+    runs-on: [self-hosted, Linux, X64, gpu, memt]
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src:${{ github.workspace }}/memt/inference:${{ github.workspace }}/components/matrix_memory
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preflight
+        run: |
+          nvidia-smi
+          test -x "${MEMT_CI_PYTHON:?runner .env must set MEMT_CI_PYTHON}"
+          "${MEMT_CI_PYTHON}" -V
+          "${MEMT_CI_PYTHON}" -c "import torch, sglang; print(torch.__version__, sglang.__version__)"
+      - name: Inference regression
+        env:
+          MEMT_STATE_BACKEND: memt_stack.matrix_memory
+        run: |
+          "${MEMT_CI_PYTHON}" -m pytest tests/inference tests/snapshot_store -q
+      - name: Live server smoke
+        run: bash scripts/ci/run_inference_smoke.sh
