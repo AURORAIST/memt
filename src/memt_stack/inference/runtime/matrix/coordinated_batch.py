@@ -6,7 +6,7 @@ all children commit; a failing forward poisons unacknowledged candidates and
 leaves their published sources intact.
 """
 
-from .plans import covers
+from .coverage import covers
 
 
 class CoordinatedBatch:
