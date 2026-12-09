@@ -73,13 +73,16 @@ def validate_residency_server(args, config):
             "tp_size", "ep_size", "dp_size", "pp_size", "nnodes",
         )):
             raise ValueError("Coordinated native mode requires a single GPU rank")
-        if (not args.disable_overlap_schedule or args.max_running_requests != 1
+        if (type(args.max_running_requests) is not int
+                or not 1 <= args.max_running_requests <= config.coordinated_max_running_requests):
+            raise ValueError("Coordinated native mode requires one running request by default; larger batches require an explicit limit")
+        if (not args.disable_overlap_schedule
                 or getattr(args, "enable_pdmux", False)
                 or not args.disable_radix_cache
                 or any(enabled(name) for name in (
                     "MEMORY_DECODE_GRAPH", "NATIVE_RADIX_CACHE", "QUERY_CHUNKS",
                 ))):
-            raise ValueError("Coordinated native mode requires one running request, eager execution and no radix reuse")
+            raise ValueError("Coordinated native mode requires eager execution and no radix reuse")
         for name in ("prefill", "decode"):
             graph = args.cuda_graph_config
             phase = graph[name] if isinstance(graph, dict) else getattr(graph, name)

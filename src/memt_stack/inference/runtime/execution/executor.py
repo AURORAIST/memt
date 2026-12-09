@@ -613,7 +613,8 @@ class MemoryRuntime:
             for tenant, credits in service["service"].items():
                 gauges[f'memt_coordinated_service_credits{{tenant="{tenant}"}}'] = credits
             snapshot["coordinated_state"] = {
-                "mode": "serial_native" if self.coordinated_native else "backing_only",
+                "mode": ("joint_native" if self.coordinated_batch else
+                         "serial_native" if self.coordinated_native else "backing_only"),
                 "state": service["state"], "frozen": service["frozen"],
                 "service": service["service"], "raw_work": service["raw"],
                 "pools": physical["pools"],
@@ -763,6 +764,11 @@ class MemoryRuntime:
             output[sample.start:sample.stop].copy_(result)
             self.metrics.increment("memt_coordinated_batch_samples_total")
         self.metrics.increment("memt_coordinated_batch_layers_total")
+        self.metrics.increment(
+            "memt_coordinated_batch_kind_total",
+            commits=sum(s.request.operation == "commit" for s in samples),
+            samples=len(samples),
+        )
 
     def matrix_adapter(self, layer, compute):
         from memt_stack.inference.models.common.matrix_adapter import (

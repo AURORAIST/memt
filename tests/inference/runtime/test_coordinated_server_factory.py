@@ -45,6 +45,12 @@ def test_coordinated_server_requires_serial_eager(monkeypatch):
     args.max_running_requests = 2
     with pytest.raises(ValueError, match="one running request"):
         validate_residency_server(args, configuration())
+    validate_residency_server(args, configuration(coordinated_max_running_requests=2))
+    args.max_running_requests = 3
+    with pytest.raises(ValueError, match="explicit limit"):
+        validate_residency_server(args, configuration(coordinated_max_running_requests=2))
+    with pytest.raises(ValueError, match="logical session capacity"):
+        configuration(coordinated_max_running_requests=3)
 
 
 def test_factory_owns_real_cuda_state_and_shared_backing():

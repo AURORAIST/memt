@@ -49,7 +49,7 @@ def assert_drained(snapshot, *, closed=False):
             assert used == 0, (tier, snapshot)
 
 
-def run(url, checkpoint):
+def run(url, checkpoint, *, joint=False):
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
     ids = tokenizer.encode("Please give a brief answer about the stored number.", add_special_tokens=False)
     names = ("a1", "a2", "b1")
@@ -106,7 +106,36 @@ def run(url, checkpoint):
                     assert row["output_ids"] == expected[row["session"]], row
                     rows.append(row)
                 assert_drained(metrics(url))
+        if joint:
+            # Two independent private writes may now coexist. Each published
+            # result is compared to that session's own serial replay.
+            update_ids = {name: tokenizer.encode(f"Remember joint update {name}.", add_special_tokens=False)
+                          for name in ("a1", "b1")}
+            barrier = threading.Barrier(2)
+
+            def joint_write(name):
+                barrier.wait(timeout=30)
+                write(name, update_ids[name])
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(joint_write, name) for name in update_ids]
+                for future in futures:
+                    future.result(timeout=360)
+            joint_outputs = {name: query(name) for name in update_ids}
+            for name in update_ids:
+                client = clients[name]
+                with client.lease(name) as lease:
+                    client.control(name, "reset", lease=lease)
+                index = names.index(name)
+                write(name, tokenizer.encode(f"Store number {17 + index}.", add_special_tokens=False))
+                write(name, update_ids[name])
+                assert query(name) == joint_outputs[name], name
+            assert query("a2") == expected["a2"]
+            assert_drained(metrics(url))
         active = metrics(url)
+        if joint:
+            assert active.get("memt_coordinated_batch_layers_total", 0) > 0, active
+            assert active.get("memt_coordinated_batch_samples_total", 0) >= 2, active
         assert active["memt_fair_peak_active"] >= 2, active
         for tenant in ("a", "b"):
             key = f'memt_ready_selected_total{{tenant="{tenant}"}}'
@@ -121,7 +150,8 @@ def run(url, checkpoint):
             clients[name].close(name)
     final = metrics(url)
     assert_drained(final, closed=True)
-    return {"scope": "real HTTP, serial worker, 3 sessions, 2 tenants",
+    return {"scope": "real HTTP, joint worker" if joint else "real HTTP, serial worker",
+            "sessions": 3, "tenants": 2, "joint_forward_required": joint,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,
             "abort_preserved_query_output": True}
@@ -132,8 +162,9 @@ def main():
     p.add_argument("--url", required=True)
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--joint", action="store_true")
     args = p.parse_args()
-    report = run(args.url.rstrip("/"), args.checkpoint)
+    report = run(args.url.rstrip("/"), args.checkpoint, joint=args.joint)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

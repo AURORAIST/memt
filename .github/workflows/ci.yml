@@ -76,3 +76,12 @@ jobs:
           name: u35-coordinated-http
           path: ${{ runner.temp }}/u35-coordinated-http.json
           if-no-files-found: warn
+      - name: U3.6 joint HTTP regression
+        run: MEMT_CI_MODE=joint bash scripts/ci/run_inference_smoke.sh
+      - name: Upload U3.6 HTTP evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u36-coordinated-http
+          path: ${{ runner.temp }}/u36-coordinated-http.json
+          if-no-files-found: warn

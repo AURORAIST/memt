@@ -104,6 +104,7 @@ class RuntimeConfig:
     coordinated_hbm_bytes: int = 0
     coordinated_host_bytes: int = 0
     coordinated_ssd_bytes: int = 0
+    coordinated_max_running_requests: int = 1
 
     @property
     def coordinated_native(self):
@@ -127,6 +128,11 @@ class RuntimeConfig:
                        self.coordinated_ssd_bytes)
         if any(type(n) is not int or n < 0 for n in coordinated):
             raise ValueError("Coordinated budgets must be nonnegative integers")
+        limit = self.coordinated_max_running_requests
+        if type(limit) is not int or not 1 <= limit <= self.max_sessions_per_rank:
+            raise ValueError("Coordinated running request limit must fit the logical session capacity")
+        if limit > 1 and not all(coordinated):
+            raise ValueError("Coordinated batching requires all three state budgets")
         if any(coordinated):
             if not all(coordinated) or not self.tenants:
                 raise ValueError("Coordinated native mode requires all three budgets and explicit tenants")

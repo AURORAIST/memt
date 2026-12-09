@@ -174,6 +174,26 @@ class TenantReadyScheduler:
             tenant = next(tenant for tenant in self.rotation if tenant in grouped)
         return tenant, grouped[tenant][0]
 
+    def select_batch(self, requests, tenant_for, limit):
+        """Offer at most one FIFO head per tenant; no service charged yet."""
+        if type(limit) is not int or limit < 0:
+            raise ValueError("Invalid ready batch limit")
+        cursor = self.last_tenant
+        remaining = list(requests)
+        selected = []
+        try:
+            while len(selected) < limit:
+                choice = self.select(remaining, tenant_for)
+                if choice is None:
+                    break
+                tenant, req = choice
+                selected.append((tenant, req))
+                self.last_tenant = tenant
+                remaining = [item for item in remaining if tenant_for(item) != tenant]
+            return selected
+        finally:
+            self.last_tenant = cursor
+
     def mark_scheduled(self, tenant):
         if not isinstance(tenant, str) or not tenant:
             raise ValueError("scheduled tenant identity is required")
@@ -198,10 +218,9 @@ class TenantReadyScheduler:
 def install_tenant_ready_scheduler(scheduler_class):
     """Wrap SGLang's pinned prefill admission boundary for coordinated mode.
 
-    The coordinated native path intentionally executes one MemT sample per
-    forward. Multiple requests may wait in SGLang, but only one MemT request is
-    admitted to the running batch. This preserves the current native writer
-    transaction contract while making ready-request choice tenant-fair.
+    Serial mode offers one request. Opt-in batch mode offers independent
+    tenant heads within the running request limit. SGLang remains responsible
+    for actual token admission and may choose a strict subset.
     """
     original = scheduler_class.get_new_batch_prefill
     if getattr(original, "_memt_tenant_ready", False):
@@ -239,14 +258,13 @@ def install_tenant_ready_scheduler(scheduler_class):
             restored.extend(remaining.values())
             self.waiting_queue = restored
 
-        def has_running_memory_request():
-            for req in getattr(running_batch, "reqs", ()):
-                if not is_memt_rid(getattr(req, "rid", None)):
-                    continue
-                finished = getattr(req, "finished", False)
-                if not (finished() if callable(finished) else bool(finished)):
-                    return True
-            return False
+        def live(req):
+            finished = getattr(req, "finished", False)
+            return not (finished() if callable(finished) else bool(finished))
+
+        def running_memory_count():
+            return sum(is_memt_rid(getattr(req, "rid", None)) and live(req)
+                       for req in getattr(running_batch, "reqs", ()))
 
         def tenant_for(req):
             prepared = runtime.worker_sessions.requests.get(req.rid)
@@ -259,41 +277,37 @@ def install_tenant_ready_scheduler(scheduler_class):
             return record.tenant_id
 
         ready.observe(memt, tenant_for)
-        # A running MemT request owns the single native state execution window.
-        # Keep later MemT requests queued even if SGLang's other policies change.
-        if has_running_memory_request():
-            self.waiting_queue = non_memt
-            try:
-                return original(self, running_batch)
-            finally:
-                restore(memt)
+        batched = getattr(runtime, "coordinated_batch", False)
+        if batched:
+            limit = runtime.coordinated_max_running_requests
+            occupied = {id(req) for req in getattr(running_batch, "reqs", ()) if live(req)}
+            chunked = getattr(self, "chunked_req", None)
+            if chunked is not None and live(chunked):
+                occupied.add(id(chunked))
+            choices = ready.select_batch(memt, tenant_for, max(0, limit - len(occupied)))
+        elif running_memory_count():
+            choices = []
+        else:
+            selected = ready.select(memt, tenant_for)
+            choices = [] if selected is None else [selected]
 
-        selected = ready.select(memt, tenant_for)
-        if selected is None:
-            # Unknown/stale MemT identities must not bypass the tenant selector.
-            self.waiting_queue = non_memt
-            try:
-                return original(self, running_batch)
-            finally:
-                restore(memt)
-
-        tenant, selected_req = selected
-        deferred = [req for req in memt if req is not selected_req]
-        self.waiting_queue = non_memt + [selected_req]
+        selected_ids = {id(req) for _, req in choices}
+        deferred = [req for req in memt if id(req) not in selected_ids]
+        self.waiting_queue = non_memt + [req for _, req in choices]
         try:
             result = original(self, running_batch)
         finally:
             restore(deferred)
 
         batch = getattr(result, "batch_to_run", None)
-        if batch is not None and any(req is selected_req for req in getattr(batch, "reqs", ())):
-            ready.mark_scheduled(tenant)
-            runtime.metrics.increment("memt_ready_selected_total", tenant=tenant)
-        else:
-            # Do not let an unallocatable head request block every other tenant.
-            # It remains FIFO in its own queue and is retried after peers.
-            ready.mark_deferred(tenant)
-            runtime.metrics.increment("memt_ready_deferred_total", tenant=tenant)
+        admitted = {id(req) for req in getattr(batch, "reqs", ())}
+        for tenant, req in choices:
+            if id(req) in admitted:
+                ready.mark_scheduled(tenant)
+                runtime.metrics.increment("memt_ready_selected_total", tenant=tenant)
+            else:
+                ready.mark_deferred(tenant)
+                runtime.metrics.increment("memt_ready_deferred_total", tenant=tenant)
         return result
 
     get_new_batch_prefill._memt_tenant_ready = True

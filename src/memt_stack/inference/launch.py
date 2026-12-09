@@ -152,6 +152,7 @@ def prepare(argv):
         "coordinated-hbm-bytes",
         "coordinated-host-bytes",
         "coordinated-ssd-bytes",
+        "coordinated-max-running-requests",
     ):
         parser.add_argument("--" + name, type=int)
     # SSD-backed host tier: inactive states spill to this directory's file.
@@ -220,6 +221,7 @@ def prepare(argv):
             "coordinated_hbm_bytes",
             "coordinated_host_bytes",
             "coordinated_ssd_bytes",
+            "coordinated_max_running_requests",
             "decision_log_directory",
         )
     }
@@ -255,7 +257,7 @@ def prepare(argv):
     if runtime["coordinated_hbm_bytes"] and not any(
         value.split("=", 1)[0] == "--max-running-requests" for value in rest
     ):
-        rest.extend(["--max-running-requests", "1"])
+        rest.extend(["--max-running-requests", str(runtime["coordinated_max_running_requests"])])
     graph = {
         phase: {
             "backend": "breakable" if enabled(phase.upper() + "_GRAPH") else "disabled"
@@ -399,7 +401,9 @@ def prepare(argv):
         )
     if runtime["coordinated_hbm_bytes"]:
         identity["state_capacity"].update(
-            mode="coordinated_native_serial",
+            mode=("coordinated_native_batch" if runtime["coordinated_max_running_requests"] > 1
+                  else "coordinated_native_serial"),
+            max_running_requests=runtime["coordinated_max_running_requests"],
             gpu_bytes=runtime["coordinated_hbm_bytes"],
             host_bytes=runtime["coordinated_host_bytes"],
             ssd_bytes=runtime["coordinated_ssd_bytes"],

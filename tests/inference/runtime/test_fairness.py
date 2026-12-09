@@ -311,3 +311,18 @@ def test_deferred_head_keeps_original_fifo_position():
     assert state["scheduled"] == {"b": 1}
     assert state["peak_waiting_tenants"] == 2
     assert state["peak_waiting_requests"] == 3
+
+
+def test_ready_batch_offers_distinct_tenant_heads_without_charging():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    a1, a2, b = [SimpleNamespace(rid=f"memt|{name}|query|ready") for name in ("a1", "a2", "b")]
+    owners = {a1.rid: "a", a2.rid: "a", b.rid: "b"}
+    assert ready.select_batch([a1, a2, b], lambda req: owners[req.rid], 2) == [("a", a1), ("b", b)]
+    assert ready.snapshot()["scheduled"] == {}
+    assert ready.last_tenant is None
+    ready.mark_scheduled("a")
+    assert ready.select_batch([a2, b], lambda req: owners[req.rid], 1) == [("b", b)]
