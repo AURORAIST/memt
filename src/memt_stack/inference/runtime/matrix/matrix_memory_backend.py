@@ -300,20 +300,54 @@ class _Writer:
         if not covers(self.plan.writes, region) or not covers(self.step.access.writes, region):
             raise ValueError("Adapter write exceeds declared access")
         try:
+            if self.transaction._completion is not None:
+                raise ValueError("reference writes cannot bypass protected native execution")
             self.step.pool._write(self.transaction, region, value)
         except BaseException:
             self.step._failed = True
             raise
         self.written.append(region)
 
-    def write_native_head(self, matrix_id, prepared, *, stream=None, read_callback=None):
+    def reserve_native_update(self):
+        """Opt into one fixed-head completion envelope for this whole writer.
+
+        Cross-slot partial updates and mixed reference writes are excluded:
+        their pre-copy/overwrite semantics are incompatible with once-written
+        output pages. Call before any native layer launches.
+        """
+        from .matrix_memory_head_plan import HeadPagePolicy
+
+        self.step._ensure_active()
+        if self.step._writer is not self or self.written:
+            raise ValueError("native reservation requires a pristine active writer")
+        backend = self.step.pool
+        HeadPagePolicy(backend, lambda mid, shape: 0)
+        if backend.runtime.retain_backed_outputs:
+            raise ValueError("protected native reservation does not support COT")
+        ids = tuple(mid for mid, d in backend.contract.descriptors.items()
+                    if covers(self.plan.writes, d.region))
+        if not ids or any(not covers(self.step.access.reads,
+                                     backend.contract.descriptors[mid].region) for mid in ids):
+            raise ValueError("native reservation requires full readable heads")
+        regions = tuple(backend.contract.descriptors[mid].region for mid in ids)
+        if any(not covers(regions, region) for region in self.plan.writes):
+            raise ValueError("native reservation requires full-head writes")
+        if self.step._source != self.target and len(ids) != len(backend._heads):
+            raise ValueError("protected native cross-slot update requires full overwrite")
+        coordinates = tuple((backend._heads[mid].start // backend.descriptor.page_shape[0],)
+                            for mid in ids)
+        self.transaction.reserve_update_pages(coordinates)
+        return self
+
+    def write_native_head(self, matrix_id, prepared, *, stream=None, read_callback=None,
+                          launch_fn=None):
         """Experimental native state scan; does not run the rest of the layer."""
         from memt_stack.inference.runtime.matrix.matrix_memory_native_step import (
             stage_prepared_head,
         )
 
         return stage_prepared_head(self, matrix_id, prepared, stream=stream,
-                                   read_callback=read_callback)
+                                   read_callback=read_callback, launch_fn=launch_fn)
 
 
     def write_native_heads(

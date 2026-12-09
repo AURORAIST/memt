@@ -23,6 +23,13 @@ def stage_prepared_head(writer, matrix_id, prepared, *, stream=None, read_callba
 
     step = writer.step
     step._ensure_active()
+    if writer.transaction._completion is not None:
+        return stage_prepared_heads(
+            writer, (matrix_id,),
+            lambda index: prepared() if callable(prepared) else prepared,
+            lambda index, state: read_callback(state) if read_callback is not None else None,
+            stream=stream, launch_fn=launch_fn,
+        )
     try:
         if step._writer is not writer:
             raise ValueError("Writer is not the active candidate")
@@ -157,7 +164,10 @@ def stage_prepared_heads(
             # reshape to the head's logical 2-D shape for the kernel.
             launch_fn(operands, src, out.reshape(shape))
 
-        if live_schedule:
+        protected = writer.transaction._completion is not None
+        if protected and (scratch is not None or backend.runtime.retain_backed_outputs):
+            raise ValueError("protected native execution requires single-slot managed state only")
+        if live_schedule or protected:
             # Preserve the existing MemoryStep transaction and layer barrier.
             # Source zero is the target transaction base; source one is the
             # pinned MemT recurrent source (possibly a different slot).
@@ -198,8 +208,10 @@ def stage_prepared_heads(
                 sources=(BoundSource(plan.sources[0].handle, snapshot),),
                 coordinates=coordinates,
                 options=UpdateExecutionOptions(
-                    schedule="ve-vabp", pipeline_depth=2,
+                    schedule=("fifo" if protected else "ve-vabp"),
+                    pipeline_depth=(1 if protected else 2),
                     ready_window=ready_window, scratch=scratch,
+                    protected_window=protected,
                 ),
                 stream=stream,
             )

@@ -154,6 +154,49 @@ class GMMRVABPTests(unittest.TestCase):
                 for region in self.regions
             ]).unsqueeze(0)
 
+    def test_protected_native_layers_share_one_completion_envelope(self):
+        self.runtime.retain_backed_outputs = False
+        expected = torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2) + 1
+        with self.backend.step(AccessPlan(self.regions, self.regions)) as step:
+            step.add_writer("source", "candidate", UpdatePlan(self.regions))
+            writer = step.bindings(("source",), ("candidate",)).writers[0]
+            writer.reserve_native_update()
+            envelope = writer.transaction._completion
+            for layer in (0, 1):
+                report = writer.write_native_heads(
+                    self.backend.groups[layer], lambda index: index,
+                    lambda index, state: None,
+                    launch_fn=lambda operands, source, output: np.add(source, 1, out=output),
+                )
+                self.assertEqual(report.depth, 1)
+                self.assertIs(writer.transaction._completion, envelope)
+                self.assertEqual(self.runtime.device_pool.stats().allocated_bytes, 0)
+            step.commit()
+            self.backend.set_version("candidate", 2)
+        torch.testing.assert_close(self._read_all("candidate"), expected, rtol=0, atol=0)
+        self.assertEqual(self.runtime.disk_store.reserved_payload_bytes, 0)
+
+    def test_protected_native_second_layer_failure_rolls_back(self):
+        self.runtime.retain_backed_outputs = False
+        with self.assertRaisesRegex(RuntimeError, "protected failure"):
+            with self.backend.step(AccessPlan(self.regions, self.regions)) as step:
+                step.add_writer("source", "candidate", UpdatePlan(self.regions))
+                writer = step.bindings(("source",), ("candidate",)).writers[0]
+                writer.reserve_native_update()
+                def launch(operands, source, output):
+                    if operands == 2:
+                        raise RuntimeError("protected failure")
+                    np.add(source, 1, out=output)
+                for layer in (0, 1):
+                    writer.write_native_heads(
+                        self.backend.groups[layer], lambda index: layer * 2 + index,
+                        lambda index, state: None, launch_fn=launch,
+                    )
+                step.commit()
+        torch.testing.assert_close(self._read_all("candidate"), torch.zeros((1, 4, 2, 2)))
+        self.assertEqual(self.runtime.disk_store.reserved_payload_bytes, 0)
+        self.assertEqual(self.runtime.device_pool.stats().allocated_bytes, 0)
+
     def test_live_vabp_selects_warm_head_and_never_dispatches_other_layer(self):
         order, report = self._run()
         self.assertEqual(order, [1, 0])
