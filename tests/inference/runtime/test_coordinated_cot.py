@@ -13,8 +13,8 @@ from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-@pytest.mark.parametrize("commit", [True, False])
-def test_candidate_claim_moves_without_copy_or_refund(device, commit):
+@pytest.mark.parametrize("commit,retain", [(True, True), (False, True), (True, False)])
+def test_candidate_claim_moves_without_copy_or_refund(device, commit, retain):
     cuda = device.startswith("cuda")
     if cuda:
         import torch
@@ -28,7 +28,12 @@ def test_candidate_claim_moves_without_copy_or_refund(device, commit):
     with Runtime.open(device=device, budget=budget) as rt:
         host = rt.page_store.cache.capacity_bytes
         caps = {"hbm": 4096, "host": host, "ssd": 4096}
-        c = StateCoordinator(caps, [TenantQuota("a", tuple(caps.items()))],
+        # The cold input/output window needs 272 bytes at 256-byte alignment.
+        # In the pressure case its entitlement fits but the optional 16 B does not.
+        quota = dict(caps)
+        if not retain:
+            quota["hbm"] = 272
+        c = StateCoordinator(caps, [TenantQuota("a", tuple(quota.items()))],
                              CostProfile("cot", (1,) * 8), quantum=128, max_cost=1024)
         rt.configure_backing_tenants({"a": {"host": host, "ssd": 4096}}, authority=c.physical)
         residency = ResidencyAuthority(rt, c)
@@ -49,7 +54,7 @@ def test_candidate_claim_moves_without_copy_or_refund(device, commit):
                 return 0
 
         def kernel(inputs, output, workspace, tile, stream, transition):
-            assert c.physical.snapshot()["roles"][("hbm", "candidate")] == 16
+            assert c.physical.snapshot()["roles"].get(("hbm", "candidate"), 0) == (16 if retain else 0)
             if cuda:
                 torch.add(inputs.pages[0], 1, out=output)
             else:
@@ -68,8 +73,16 @@ def test_candidate_claim_moves_without_copy_or_refund(device, commit):
             spec = UpdateSpec(desc, (desc.page_valid_region((0,)),))
             report = tx.stage_update(spec, Policy(), kernel, options=UpdateExecutionOptions(
                 protected_window=True, window_authority=authority))
-            assert report.retained_outputs == 1
+            assert report.retained_outputs == int(retain)
             residency.assert_tracked()
+            if not retain:
+                assert not residency._candidates and not residency._outputs
+                assert rt.device_pool.stats().allocated_bytes == 0
+                assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+                assert tx.commit().committed
+                np.testing.assert_array_equal(handle.read(), data + 1)
+                np.testing.assert_array_equal(handle.read(snapshot=old), data)
+                return
             assert len(residency._candidates) == 1
             record = next(iter(residency._candidates.values()))
             key, claim = record.key, record.claim

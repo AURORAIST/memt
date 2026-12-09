@@ -175,9 +175,12 @@ class NativeWindowAuthority:
             coordinate = tuple(coordinates[0])
             size = tx.descriptor.page_valid_region(coordinate).size * np.dtype(tx.descriptor.dtype).itemsize
             self._output = self.residency.prepare_output(op, tx, coordinate, size, alignment)
-            if self._output is not None:
-                for window in self.windows:
-                    window.authorized_outputs = {coordinate: self._output.buffer}
+            # Even a declined optional allocation must install an explicit
+            # empty authorization set. Never fall back to unaccounted O.
+            for window in self.windows:
+                window.authorized_outputs = (
+                    {} if self._output is None else {coordinate: self._output.buffer}
+                )
         resident_inputs = ()
         if self.residency is not None:
             resident_inputs = tuple(
