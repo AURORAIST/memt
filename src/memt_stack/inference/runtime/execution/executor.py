@@ -1048,8 +1048,10 @@ class MemoryRuntime:
                     self._clear_step(completion)
 
     def _finish_external(self, success):
-        """Publish only a private candidate, then acknowledge its receipt."""
+        """Publish only private candidates, then acknowledge their receipts."""
         try:
+            if not success and self.coordinated_batch:
+                self.worker_sessions.invalidate_forward_receipts(self._write_operations)
             if success:
                 if self.plan.samples and self._layers != self.pool.storage.keys():
                     raise SessionError("Not all memory layers executed")
@@ -1071,6 +1073,13 @@ class MemoryRuntime:
                         )
         except BaseException as error:
             self._external_cleanup_pending = True
+            # No receipt from a failed joint forward may remain publishable,
+            # even if a preceding candidate already acknowledged its write.
+            if self.coordinated_batch:
+                try:
+                    self.worker_sessions.invalidate_forward_receipts(self._write_operations)
+                except BaseException as invalidation:
+                    error.add_note(f"Failed forward receipt invalidation: {invalidation}")
             try:
                 self._cleanup_external(cancel=False)
             except BaseException as cleanup:

@@ -213,6 +213,34 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
                 result = multi(["memt|alice|query|afterfail", "memt|bob|query|afterfail"],
                                [None, None], [0, 0])
                 torch.testing.assert_close(result, torch.tensor([[4], [5]], device="cuda:0", dtype=torch.bfloat16))
+
+                # Fail after the first private candidate's acknowledgement:
+                # neither receipt can be replayed or published afterwards.
+                sessions.begin("alice", "ack-fail")
+                sessions.begin("bob", "ack-fail")
+                rids = ["memt|alice|commit:1|ack-fail", "memt|bob|commit:1|ack-fail"]
+                original_advance = sessions.advance
+                acknowledged = []
+
+                def fail_second(rid, count, *, operation=None):
+                    if acknowledged:
+                        raise RuntimeError("injected second acknowledgement failure")
+                    original_advance(rid, count, operation=operation)
+                    acknowledged.append(rid)
+
+                with patch.object(sessions, "advance", side_effect=fail_second):
+                    with pytest.raises(RuntimeError, match="second acknowledgement"):
+                        multi(rids, ["ack-fail", "ack-fail"], [10, 10])
+                assert len(acknowledged) == 1
+                assert runtime.plan is None
+                for name, rid in zip(("alice", "bob"), rids, strict=True):
+                    sessions.fence(name, rid)
+                    with pytest.raises(SessionError, match="incomplete/aborted"):
+                        sessions.publish(name, "ack-fail")
+                    sessions.abort(name, "ack-fail")
+                result = multi(["memt|alice|query|afterackfail", "memt|bob|query|afterackfail"],
+                               [None, None], [0, 0])
+                torch.testing.assert_close(result, torch.tensor([[4], [5]], device="cuda:0", dtype=torch.bfloat16))
         finally:
             runtime.close()
         assert not any(c.physical.snapshot()["backing_commitments"].values())

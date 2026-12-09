@@ -328,6 +328,31 @@ class WorkerSessions:
         transaction_state.receipts[record.receipt] = ReceiptStatus.APPLIED
 
     @state_locked
+    def invalidate_forward_receipts(self, writes):
+        """Make a failed coordinated forward permanently unpublishable.
+
+        A prior acknowledgement may have updated private candidate metadata.
+        Revoking its receipt does not claim that physical writes were undone.
+        The ordinary abort/fence path still owns candidate retirement.
+        """
+        bindings = []
+        for rid, operation in writes.items():
+            record = self.requests.get(rid)
+            if record is None or record.request.operation != "commit":
+                raise SessionError("Failed forward lost its prepared write")
+            txn = self.transactions.get(record.request.session)
+            if (txn is None or txn.candidate != operation.handle
+                    or record.state_handle != operation.handle
+                    or record.incarnation != self.incarnations.get(record.request.session)
+                    or record.receipt not in txn.receipts):
+                raise SessionError("Failed forward lost its transaction binding")
+            bindings.append((record, txn))
+        for record, txn in bindings:
+            txn.receipts[record.receipt] = ReceiptStatus.ABORTED
+            # No late scheduler step may replay this failed request.
+            record.complete = True
+
+    @state_locked
     def fence(self, session, rid=None):
         """Retire exact IDs; late native steps become no-ops.
 

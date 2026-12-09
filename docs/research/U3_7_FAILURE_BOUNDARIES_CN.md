@@ -1,0 +1,15 @@
+# U3.7：联合前向失败边界
+
+## 1. 私有提交与写回执
+
+同批次各矩阵的 core commit 只发布到各自私有候选对象，不是会话级 publish。所有候选完成提交后逐个确认 WorkerSessions 写回执。若任一回执确认失败，已经确认的同批写回执也必须失效；否则外部可能发布一个来自失败模型前向的候选。
+
+失败的联合前向（包括 finish(False)）将本批所有 commit receipt 标记 ABORTED，prepared request 标记 complete 防止迟到执行；不声称私有数据已撤销。候选依然由原事务持有，实际 HBM/Host/SSD 的回收走已有 fence、close、abort 和 GC。事务无法通过 prepare_publish 的回执检查。预执行 admission 失败仍走原有 cancel cleanup，不在此处伪造 GPU 工作失败。
+
+## 2. 新增真实 CUDA 回归
+
+注入第二个 write acknowledgement 异常，保证第一个确实已执行；验证两笔事务均无法 publish，随后 abort，两个已发布矩阵数值保持不变，资源可以重新使用。
+
+## 3. 尚未完成
+
+已知资源不足的独立请求延期/重试需要服务级准入与实际资源预留绑定；不能简单捕获任意 GPU 异常后继续执行。未知 GPU 状态仍全局冻结。在线取消、超时与持续竞争尚需单独回归。此提交不是 U3.7 全部验收。
