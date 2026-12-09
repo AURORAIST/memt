@@ -83,22 +83,33 @@ class PreparedSample:
         return nbytes * (1 if runtime.page_store.cache.contains_valid(vid) else 2)
 
     def run(self, index):
-        if index in self.done:
-            raise RuntimeError("Head executed twice")
-        mid = self.ids[index]
+        return self.run_many((index,))
 
-        def consume(state):
+    def run_many(self, indices):
+        indices = tuple(indices)
+        if (not indices or len(set(indices)) != len(indices)
+                or any(index in self.done for index in indices)):
+            raise RuntimeError("Invalid or repeated Head execution")
+
+        def consume(index, state):
             self.reads[:, :, index:index + 1, :].copy_(self.read(index, state))
 
         if self.writer is None:
-            _query_head(self.reader, mid, consume, self.stream)
+            if len(indices) != 1:
+                raise ValueError("Query Head is single-slot")
+            index = indices[0]
+            _query_head(self.reader, self.ids[index], lambda state: consume(index, state), self.stream)
+            depth = 1
         else:
-            self.writer.write_native_heads(
-                (mid,), lambda _: self.prepare(index),
-                lambda _, state: consume(state), stream=self.stream,
+            report = self.writer.write_native_heads(
+                tuple(self.ids[index] for index in indices),
+                lambda i: self.prepare(indices[i]),
+                lambda i, state: consume(indices[i], state), stream=self.stream,
                 launch_fn=launch_prepared_head,
             )
-        self.done.add(index)
+            depth = report.depth
+        self.done.update(indices)
+        return depth
 
     def finish(self):
         if self.done != set(range(len(self.ids))):
@@ -106,7 +117,7 @@ class PreparedSample:
         return self.normalize(self.reads)
 
 
-def execute_ready_heads(samples, *, ready_window, metrics):
+def execute_ready_heads(samples, *, ready_window, metrics, pipeline_depth=1):
     """Round-robin sample tie break, bounded lookahead within each sample.
 
     Costs are advisory payload bytes across two links, not time or bus bytes.
@@ -130,7 +141,26 @@ def execute_ready_heads(samples, *, ready_window, metrics):
         metrics.increment("memt_u4_head_estimated_transfer_bytes_total", value=cost)
         if len({s for s, _ in candidates}) > 1:
             metrics.increment("memt_u4_head_joint_choices_total")
-        samples[sample].run(head)
-        pending[sample].remove(head)
+        indices = [head]
+        if pipeline_depth == 2 and samples[sample].writer is not None:
+            rest = [q for q in candidates if q != chosen]
+            own = [q for q in rest if q[0] == sample]
+            if own:
+                second, second_cost = choose_ready(
+                    own, cost=lambda q: samples[q[0]].cost(q[1]),
+                    tie_break=rank.__getitem__,
+                )
+                peer_costs = [samples[s].cost(h) for s, h in rest if s != sample]
+                if not peer_costs or second_cost <= min(peer_costs):
+                    indices.append(second[1])
+                    metrics.increment("memt_u4_head_estimated_transfer_bytes_total", value=second_cost)
+        if len(indices) == 2:
+            depth = samples[sample].run_many(indices)
+            if depth == 2:
+                metrics.increment("memt_u4_joint_pipeline_groups_total")
+        else:
+            samples[sample].run(head)
+        for index in indices:
+            pending[sample].remove(index)
         cursor = (sample + 1) % len(samples)
-        metrics.increment("memt_u4_head_executions_total")
+        metrics.increment("memt_u4_head_executions_total", value=len(indices))

@@ -195,6 +195,45 @@ class ResidencyAuthority:
         if self._failed or self._outputs or accounted != active or accounted != self.pool.stats().allocated_bytes:
             raise RuntimeError("untracked or uncertain resident HBM allocation")
 
+    def reclaim_one(self, tenant, *, protect=(), own_only=True):
+        """Retire one unleased extent before launch; prefer unrelated inputs."""
+        self.assert_tracked()
+        if self.coordinator.snapshot()["state"] not in ("idle", "selected"):
+            raise RuntimeError("reclaim requires a pre-launch boundary")
+        manager = self.runtime.device_residency
+        protected = frozenset(protect)
+        with manager._lock:
+            candidates = []
+            for vid, _ in manager._lru_snapshot():
+                record = manager._records[vid]
+                owner = self._resident[vid]
+                claim = self.ledger._claims[owner.claim]
+                if (record.active_leases or claim.state != "active"
+                        or claim.grant is not None or claim.holders):
+                    continue
+                peer = owner.owner.tenant != tenant
+                if peer and own_only:
+                    continue
+                candidates.append(((vid in protected, peer, 0), vid, None))
+            for key, owner in self._candidates.items():
+                claim = self.ledger._claims[owner.claim]
+                if (claim.state != "active" or claim.grant is not None or claim.holders
+                        or owner.owner.tenant != tenant):
+                    continue
+                with self.pool._lock:
+                    if not manager._candidate_reclaimable_locked(manager._backed_candidates[key]):
+                        continue
+                candidates.append(((False, False, 1), None, key))
+            if not candidates:
+                return False
+            _, vid, key = min(candidates, key=lambda row: row[0])
+            if key is None:
+                manager.evict(vid)
+            else:
+                manager._discard_backed_candidate(key, wait=True)
+        self.assert_tracked()
+        return True
+
     def flush(self):
         """Conservative transition back to the existing cold-update provider."""
         self.assert_tracked()

@@ -143,13 +143,16 @@ class NativeWindowAuthority:
             raise ValueError("coordinated native window requires bound scope and tracked pool")
         if self.residency is not None:
             self.residency.assert_tracked()
-        try:
-            _, first = self._allocate_window(tx, nbytes, alignment)
-        except (TenantQuotaError, DeviceOutOfMemory):
-            if self.residency is None:
-                raise
-            self.residency.flush()
-            _, first = self._allocate_window(tx, nbytes, alignment)
+        while True:
+            try:
+                _, first = self._allocate_window(tx, nbytes, alignment)
+                break
+            except (TenantQuotaError, DeviceOutOfMemory) as exc:
+                if self.residency is None or not self.residency.reclaim_one(
+                    op.owner.tenant, protect=self.input_versions,
+                    own_only=isinstance(exc, TenantQuotaError),
+                ):
+                    raise
         execution.windows.append(first)
         actual_depth = 1
         fallback = None

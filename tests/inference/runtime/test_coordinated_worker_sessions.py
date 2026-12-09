@@ -312,7 +312,8 @@ def test_u4_host_ready_observes_exact_pinned_versions_without_touching_lru():
     with Runtime.open(device="cpu", budget=budget) as matrix:
         c = StateCoordinator(
             {"hbm": 4096, "host": matrix.page_store.cache.capacity_bytes, "ssd": 4096},
-            [TenantQuota("a", (("ssd", 2048),)), TenantQuota("b", (("ssd", 2048),))],
+            [TenantQuota(name, (("ssd", 2048), ("host", matrix.page_store.cache.capacity_bytes // 2)))
+             for name in ("a", "b")],
             CostProfile("worker", (1,) * 8), quantum=16, max_cost=256,
         )
         pool = PagedStatePool(

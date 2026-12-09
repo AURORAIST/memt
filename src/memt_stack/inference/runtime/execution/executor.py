@@ -147,8 +147,6 @@ class MemoryRuntime:
         if (type(coordinated_pipeline_depth) is not int or coordinated_pipeline_depth not in (1, 2)
                 or (coordinated_pipeline_depth == 2 and not self.coordinated_native)):
             raise ValueError("Coordinated pipeline requires native execution and depth 1 or 2")
-        if coordinated_pipeline_depth == 2 and coordinated_head_vabp:
-            raise ValueError("Joint Head and per-sample pipeline composition not yet supported")
         self.coordinated_pipeline_depth = coordinated_pipeline_depth
         if type(coordinated_cot) is not bool or (coordinated_cot and not coordinated_resident_query):
             raise ValueError("Coordinated COT requires accounted resident execution")
@@ -941,7 +939,7 @@ class MemoryRuntime:
                     adapter, bindings, NativeRequest(rows, (len(rows),), commit),
                 ))
             execute_ready_heads(prepared, ready_window=self.gmmr_ready_window,
-                                metrics=self.metrics)
+                                metrics=self.metrics, pipeline_depth=self.coordinated_pipeline_depth)
             for sample, item in zip(samples, prepared, strict=True):
                 result = item.finish()
                 destination = output[sample.start:sample.stop]
