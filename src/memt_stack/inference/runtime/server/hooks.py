@@ -61,6 +61,8 @@ def calculate_budget(
     ) * session_bytes
     if config.matrix_hbm_bytes:
         pool_bytes = config.matrix_hbm_bytes
+    if config.coordinated_native:
+        pool_bytes = config.coordinated_hbm_bytes
     # Leave at least one byte for KV; equality is insufficient. This is an upper
     # bound before native GDN reservation, allocator rounding and min_kv_tokens.
     max_sessions = max(

@@ -61,7 +61,73 @@ def _tenant_pool(config):
     return pool
 
 
+def _create_coordinated_runtime(shapes, config, device):
+    from memt_stack.inference.runtime.state.geometry import state_bytes_per_session
+    from memt_stack.inference.runtime.state_coordination import CostProfile, StateCoordinator
+    from memt_stack.inference.runtime.tenancy import TenantQuota
+    from memt_stack.matrix_memory import ResourceBudget, Runtime
+
+    if torch.device(device).type != "cuda":
+        raise ValueError("Coordinated native serving requires CUDA")
+    geometries = {tuple(shape[-2:]) for shape in shapes.values()}
+    if len(geometries) != 1:
+        raise ValueError("Coordinated native serving requires uniform Head geometry")
+    rows, cols = next(iter(geometries))
+    page_bytes = rows * cols * 4
+    state_bytes = state_bytes_per_session(shapes)
+    if config.coordinated_hbm_bytes < 2 * page_bytes + 255:
+        raise ValueError("Coordinated HBM cannot hold the input and output Head Pages")
+    if config.coordinated_host_bytes < 8 * page_bytes:
+        raise ValueError("Coordinated Host budget cannot hold the protected pageable window")
+    if config.coordinated_ssd_bytes < 3 * state_bytes:
+        raise ValueError("Coordinated SSD must hold source, destination and staged state")
+    budget = ResourceBudget(
+        device_bytes=config.coordinated_hbm_bytes,
+        host_payload_bytes=config.coordinated_host_bytes,
+        pinned_bytes=0, storage_bytes=config.coordinated_ssd_bytes,
+    )
+    # One physical runtime and one entitlement pool, not legacy TenantPool plus
+    # external backing. Legacy scalar reserved floor applies to each tier.
+    coordinator = StateCoordinator(
+        {"hbm": budget.device_bytes, "host": budget.host_payload_bytes // 2,
+         "ssd": budget.storage_bytes},
+        [TenantQuota(tenant, tuple((tier, floor) for tier in ("hbm", "host", "ssd")),
+                     borrow_limit_bytes=borrow, borrow_timeout_seconds=timeout)
+         for tenant, floor, borrow, timeout in config.tenants],
+        CostProfile("coordinated-logical-state-v1", (1,) * 8),
+        quantum=max(page_bytes, 1), max_cost=max(16 * state_bytes, 1),
+    )
+    mapping = dict(config.tenant_sessions)
+    default = config.tenant_default_id
+
+    def resolve(session):
+        return mapping.get(session, default)
+
+    store = Runtime.open(device=str(torch.device(device)), budget=budget)
+    try:
+        pool = PagedStatePool(
+            shapes, max_sessions_per_rank=config.max_sessions_per_rank,
+            max_inflight_commits_per_rank=config.max_inflight_commits_per_rank,
+            gpu_slots=gpu_slot_capacity(config), device=device, external_storage=True,
+        )
+        runtime = MemoryRuntime(
+            pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes, gmmr_native=True,
+            backing_coordinator=coordinator, tenant_resolver=resolve,
+        )
+    except BaseException:
+        store.close()
+        raise
+    runtime._owned_matrix_runtime = store
+    atexit.register(runtime.close)
+    logger.info("MemT coordinated native state: HBM=%d Host=%d SSD=%d slots=%d",
+                budget.device_bytes, budget.host_payload_bytes, budget.storage_bytes,
+                pool.capacity)
+    return runtime
+
+
 def create_state_runtime(shapes, config, device):
+    if config.coordinated_native:
+        return _create_coordinated_runtime(shapes, config, device)
     host = None
     backing = config.host_state_backing or None
     if backing and torch.distributed.is_initialized():

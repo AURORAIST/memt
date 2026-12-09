@@ -119,6 +119,8 @@ class MemoryRuntime:
             if pool.matrix_delegate is not None or pool._slots._allocated:
                 raise ValueError("Backing coordination must precede slot allocation")
         self.backing_coordinator = backing_coordinator
+        self._owned_matrix_runtime = None
+        self._owned_matrix_closed = False
         self.coordinated_native = backing_coordinator is not None and gmmr_native
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
@@ -549,6 +551,22 @@ class MemoryRuntime:
             gauges["memt_ledger_scratch_peak_bytes"] = totals["scratch_peak_bytes"]
             gauges["memt_ledger_manifest_nodes"] = totals["manifest_nodes"]
         snapshot = self.metrics.snapshot(gauges)
+        if self.backing_coordinator is not None:
+            c = self.backing_coordinator
+            runtime = self._matrix_bridge.runtime
+            # Report JSON-safe aggregate evidence rather than exposing internal
+            # tuple-keyed holder identities or resource ticket objects.
+            physical = c.physical.snapshot()
+            service = c.snapshot()
+            snapshot["coordinated_state"] = {
+                "mode": "serial_native" if self.coordinated_native else "backing_only",
+                "state": service["state"], "frozen": service["frozen"],
+                "service": service["service"], "raw_work": service["raw"],
+                "pools": physical["pools"],
+                "backing_commitments": physical["backing_commitments"],
+                "actual": runtime.backing_accounting(),
+                "hbm_allocated_bytes": runtime.device_pool.stats().allocated_bytes,
+            }
         if matrix_ledger_snapshot is not None:
             snapshot["matrix_ledger"] = matrix_ledger_snapshot
         return snapshot
@@ -1014,6 +1032,8 @@ class MemoryRuntime:
     @state_locked
     def close(self):
         """Normal worker shutdown; a failed drain retains all remaining owners."""
+        if self._owned_matrix_closed:
+            return
         if self.plan is not None:
             raise SessionError("Cannot close a runtime during a model forward")
         self.residency.drain()
@@ -1029,3 +1049,6 @@ class MemoryRuntime:
         device = next(iter(self.pool.storage.values())).device
         if device.type == "cuda":
             torch.cuda.current_stream(device).synchronize()
+        if self._owned_matrix_runtime is not None:
+            self._owned_matrix_runtime.close()
+            self._owned_matrix_closed = True

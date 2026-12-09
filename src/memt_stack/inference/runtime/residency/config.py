@@ -68,6 +68,24 @@ def max_resident_requests(config):
 def validate_residency_server(args, config):
     from memt_stack.inference.runtime.features import enabled
 
+    if config.coordinated_native:
+        if any(getattr(args, name, 1) != 1 for name in (
+            "tp_size", "ep_size", "dp_size", "pp_size", "nnodes",
+        )):
+            raise ValueError("Coordinated native mode requires a single GPU rank")
+        if (not args.disable_overlap_schedule or args.max_running_requests != 1
+                or getattr(args, "enable_pdmux", False)
+                or not args.disable_radix_cache
+                or any(enabled(name) for name in (
+                    "MEMORY_DECODE_GRAPH", "NATIVE_RADIX_CACHE", "QUERY_CHUNKS",
+                ))):
+            raise ValueError("Coordinated native mode requires one running request, eager execution and no radix reuse")
+        for name in ("prefill", "decode"):
+            graph = args.cuda_graph_config
+            phase = graph[name] if isinstance(graph, dict) else getattr(graph, name)
+            backend = phase["backend"] if isinstance(phase, dict) else phase.backend
+            if backend != "disabled":
+                raise ValueError("Coordinated native mode disables CUDA graph capture")
     if config.matrix_hbm_bytes:
         if any(getattr(args, name, 1) != 1 for name in ("tp_size", "ep_size", "dp_size", "pp_size", "nnodes")):
             raise ValueError("Page streaming currently requires one GPU rank")

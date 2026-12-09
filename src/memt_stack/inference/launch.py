@@ -149,6 +149,9 @@ def prepare(argv):
         "matrix-window-bytes",
         "matrix-buffers",
         "matrix-max-tokens",
+        "coordinated-hbm-bytes",
+        "coordinated-host-bytes",
+        "coordinated-ssd-bytes",
     ):
         parser.add_argument("--" + name, type=int)
     # SSD-backed host tier: inactive states spill to this directory's file.
@@ -214,6 +217,9 @@ def prepare(argv):
             "matrix_window_bytes",
             "matrix_buffers",
             "matrix_max_tokens",
+            "coordinated_hbm_bytes",
+            "coordinated_host_bytes",
+            "coordinated_ssd_bytes",
             "decision_log_directory",
         )
     }
@@ -246,6 +252,10 @@ def prepare(argv):
                 str(max_resident_requests(RuntimeConfig(**runtime))),
             ]
         )
+    if runtime["coordinated_hbm_bytes"] and not any(
+        value.split("=", 1)[0] == "--max-running-requests" for value in rest
+    ):
+        rest.extend(["--max-running-requests", "1"])
     graph = {
         phase: {
             "backend": "breakable" if enabled(phase.upper() + "_GRAPH") else "disabled"
@@ -386,6 +396,14 @@ def prepare(argv):
         identity["state_capacity"]["mode"] = "page_streaming"
         identity["state_capacity"]["pinned_staging_bytes"] = (
             2 * runtime["matrix_buffers"] * runtime["matrix_window_bytes"]
+        )
+    if runtime["coordinated_hbm_bytes"]:
+        identity["state_capacity"].update(
+            mode="coordinated_native_serial",
+            gpu_bytes=runtime["coordinated_hbm_bytes"],
+            host_bytes=runtime["coordinated_host_bytes"],
+            ssd_bytes=runtime["coordinated_ssd_bytes"],
+            pinned_staging_bytes=0,
         )
     return options, engine, identity
 

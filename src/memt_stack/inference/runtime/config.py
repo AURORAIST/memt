@@ -99,6 +99,15 @@ class RuntimeConfig:
     tenants: tuple[tuple[str, int, int, float | None], ...] = ()
     tenant_sessions: tuple[tuple[str, str], ...] = ()
     tenant_default_id: str = ""
+    # D0 coordinated external state provider, mutually exclusive with legacy
+    # resident/streaming pools. Zero budgets preserve the original mode.
+    coordinated_hbm_bytes: int = 0
+    coordinated_host_bytes: int = 0
+    coordinated_ssd_bytes: int = 0
+
+    @property
+    def coordinated_native(self):
+        return self.coordinated_hbm_bytes > 0
 
     def __post_init__(self):
         if self.state_layout not in ("contiguous", "paged"):
@@ -114,6 +123,25 @@ class RuntimeConfig:
             if type(value) is not int or value < 1:
                 raise ValueError(f"memt_runtime.{name} must be a positive integer")
         self._validate_tenants()
+        coordinated = (self.coordinated_hbm_bytes, self.coordinated_host_bytes,
+                       self.coordinated_ssd_bytes)
+        if any(type(n) is not int or n < 0 for n in coordinated):
+            raise ValueError("Coordinated budgets must be nonnegative integers")
+        if any(coordinated):
+            if not all(coordinated) or not self.tenants:
+                raise ValueError("Coordinated native mode requires all three budgets and explicit tenants")
+            if (self.host_state_capacity or self.matrix_hbm_bytes or self.matrix_host_bytes
+                    or self.matrix_window_bytes or self.state_layout != "paged"):
+                raise ValueError("Coordinated native mode owns all state storage")
+            if self.gpu_state_slots is not None and self.gpu_state_slots < (
+                self.max_sessions_per_rank + self.max_inflight_commits_per_rank
+            ):
+                raise ValueError("Coordinated native mode requires logical slots for all sessions and candidates")
+            if sum(entry[1] for entry in self.tenants) > min(
+                self.coordinated_hbm_bytes, self.coordinated_host_bytes // 2,
+                self.coordinated_ssd_bytes,
+            ):
+                raise ValueError("Tenant reserved floors exceed a coordinated pool")
         for name in ("matrix_hbm_bytes", "matrix_host_bytes", "matrix_window_bytes"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 0:
                 raise ValueError(f"{name} must be a nonnegative byte budget")
