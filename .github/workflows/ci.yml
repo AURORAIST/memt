@@ -57,7 +57,7 @@ jobs:
       - name: U3 real checkpoint multi-tenant regression
         run: |
           MODEL="${MEMT_MODEL_PATH:-$HOME/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial}"
-          env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MODEL}" --output "${RUNNER_TEMP}/u3-coordinated-checkpoint.json"
+          PYTHONPATH="${GITHUB_WORKSPACE}:${PYTHONPATH}" env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MODEL}" --output "${RUNNER_TEMP}/u3-coordinated-checkpoint.json"
       - name: Upload U3 checkpoint evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -141,7 +141,13 @@ class PhysicalLedger:
         """
         integer(nbytes, 1)
         with self._lock:
-            if self.frozen or tenant not in self.tenants or pool not in ("host", "ssd") or pool not in self.budgets:
+            if tenant not in self.tenants or pool not in ("host", "ssd") or pool not in self.budgets:
+                raise RuntimeError("backing admission blocked")
+            if self.frozen:
+                # A read-only diagnostic can bypass an optional Host cache
+                # fill after a failed grant. Never allocate a new ticket.
+                if pool == "host":
+                    return None
                 raise RuntimeError("backing admission blocked")
             try:
                 ticket = self._pool.admit(tenant, {pool: nbytes})

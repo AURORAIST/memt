@@ -189,7 +189,7 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes):
             matrix = runtime._matrix_bridge._slot(record.external_slot.slot_id).handle
             snapshot = matrix.snapshot()
             try:
-                coordinates = tuple((i,) for i in range(matrix.descriptor.page_count))
+                coordinates = tuple((i,) for i in range(matrix.descriptor(snapshot).page_count))
                 # A whole-state write consumes another state-sized pack.
                 # Hold successive old versions to exhaust A's four-state quota.
                 # Do not mutate published states during the admission probe:

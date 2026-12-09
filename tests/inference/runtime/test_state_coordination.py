@@ -382,3 +382,12 @@ def test_u2_backing_tickets_follow_actual_pack_lifetime():
         rt.delete_matrix(b)
         assert c.physical.snapshot()["backing_commitments"]["ssd"] == 0
     assert not any(c.physical.snapshot()["backing_commitments"].values())
+
+
+def test_frozen_backing_refuses_new_cache_ticket_without_blocking_read_fallback():
+    p = coordinator().physical
+    p.freeze_backing()
+    assert p.admit_backing("a", "host", 8) is None
+    with pytest.raises(RuntimeError, match="backing admission blocked"):
+        p.admit_backing("a", "ssd", 8)
+    assert not any(p.snapshot()["backing_commitments"].values())
