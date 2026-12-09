@@ -272,6 +272,23 @@ class PageResidencyManager:
         self._eviction_count = 0
         self._retirement_count = 0
         self._closed = False
+        self._residency_authority = None
+
+    def configure_residency_authority(self, authority):
+        """Attach optional synchronous replica accounting before any allocations.
+
+        The authority owns quota and allocation evidence, the manager retains
+        its existing PageVersion index, lease and eviction machinery.
+        """
+        with self.runtime._metadata_lock, self._lock:
+            self._ensure_open()
+            if (self._residency_authority is not None or self._records
+                    or self._backed_candidates or self.pool.stats().allocated_bytes
+                    or self.runtime.retain_backed_outputs):
+                raise ValueError("residency authority requires a pristine non-COT pool")
+            if authority.runtime is not self.runtime:
+                raise ValueError("residency authority belongs to another runtime")
+            self._residency_authority = authority
 
     def _ensure_open(self):
         if self._closed:
@@ -295,7 +312,11 @@ class PageResidencyManager:
         )
 
     def _remove_record_locked(self, page_version_id: str) -> None:
-        record = self._records.pop(page_version_id, None)
+        record = self._records.get(page_version_id)
+        if record is not None and self._residency_authority is not None:
+            # Do not discard the index if retirement evidence is incomplete.
+            self._residency_authority.retire(page_version_id, record.buffer)
+        self._records.pop(page_version_id, None)
         self._lru.pop(page_version_id, None)
         if record is not None:
             self._resident_bytes -= record.info.byte_length
@@ -655,12 +676,18 @@ class PageResidencyManager:
         # page_version.content_checksum, so skip a second full-page hash here.
         payload = np.ascontiguousarray(payload)
 
-        buffer = self._allocate_buffer_locked(page_version, payload)
-        try:
-            buffer.write(payload)
-        except Exception:
-            buffer.close()
-            raise
+        if self._residency_authority is not None:
+            buffer = self._residency_authority.allocate(
+                page_version, payload,
+                lambda: self._allocate_buffer_locked(page_version, payload),
+            )
+        else:
+            buffer = self._allocate_buffer_locked(page_version, payload)
+            try:
+                buffer.write(payload)
+            except Exception:
+                buffer.close()
+                raise
 
         info = DeviceReplicaInfo(
             replica_id=f"device-replica-{uuid4().hex}",
@@ -799,6 +826,8 @@ class PageResidencyManager:
         self, page_version: PageVersion, *, staging_pool, copy_stream, owner: str = "device-prefetch"
     ) -> PageDeviceLease:
         """Acquire a PageDeviceLease while scheduling a pinned H2D upload asynchronously."""
+        if self._residency_authority is not None:
+            raise ValueError("accounted residency currently requires synchronous uploads")
         with self.runtime._metadata_lock:
             page_lease = self.runtime._lease_page_version(page_version, owner=owner)
             device_lease = None
