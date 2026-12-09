@@ -451,3 +451,123 @@ def test_update_grant_detaches_resident_input_but_retires_window():
     p.request_retirement(resident)
     p.retire(RetirementReceipt(resident, backing, resident_key, True))
     assert p.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def group_op(tenant, tx, sequence):
+    o = Owner(tenant, "session-" + tx, "inc", tx, "worker",
+              "native-update", "state-" + tx, "request-" + tx)
+    return Operation(o, tx, "snapshot-" + tx, "tile", work(12), sequence)
+
+
+def prepare_group(c):
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    assert group.operations == (a, b)
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    grants = group.authorize({a: ((x,), (), (), True), b: ((y,), (), (), True)})
+    return group, grants, ((x, xkey), (y, ykey))
+
+
+def test_two_grants_independent_events_and_shared_ledger():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    assert a.grant_id != b.grant_id
+    assert c.snapshot()["effective"] == {"a": 8, "b": 8}
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 40
+    with pytest.raises(RuntimeError):
+        c.choose([op()])
+    with pytest.raises(RuntimeError):
+        c.start(a)
+    group.start()
+    group.submit(a, 0, work(12))
+    group.submit(b, 0, work(12))
+    group.confirm(b, 0, work(7))
+    group.finish(b, fenced=True)
+    c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    assert group.settle(b).credits == 7
+    assert c.snapshot()["group"]["tx-a"]["state"] == "started"
+    assert c.snapshot()["group"]["tx-a"]["pending_events"][0][1] is None
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 20
+    group.confirm(a, 0, work(3))
+    group.finish(a, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.operation.owner, xkey, True))
+    assert group.settle(a).credits == 3
+    assert c.snapshot()["state"] == "idle"
+    assert c.snapshot()["service"] == {"a": 3, "b": 7}
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+    with pytest.raises(RuntimeError):
+        group.settle(a)
+
+
+def test_group_authorization_is_atomic_and_compensates():
+    c = coordinator()
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    with pytest.raises(RuntimeError):
+        group.authorize({a: ((x,), (), (), True), b: ((x,), (), (), True)})
+    with pytest.raises(RuntimeError):
+        group.authorize({a: ((x,), (), (), True), b: ((y,), (), (), False)})
+    assert c.physical._claims[x].grant is None
+    assert c.physical._claims[y].grant is None
+    with pytest.raises(RuntimeError):
+        group.start()
+    with pytest.raises(RuntimeError):
+        group.abandon()
+    for o, key, allocation in ((a.owner, x, xkey), (b.owner, y, ykey)):
+        c.physical.request_retirement(key)
+        c.physical.retire(RetirementReceipt(key, o, allocation, True))
+    group.abandon()
+    assert c.snapshot()["state"] == "idle"
+
+
+def test_group_unknown_work_quarantines_both_lanes():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    group.start()
+    group.submit(a, 0, work(12))
+    group.submit(b, 0, work(12))
+    with pytest.raises(RuntimeError, match="completion not confirmed"):
+        group.finish(a, fenced=False)
+    assert c.snapshot()["unknown"] and c.snapshot()["frozen"]
+    assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] == 40
+    assert c.physical._claims[x].grant == a.grant_id
+    assert c.physical._claims[y].grant == b.grant_id
+    with pytest.raises(RuntimeError):
+        group.submit(b, 1, work(1))
+    with pytest.raises(RuntimeError):
+        c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    with pytest.raises(RuntimeError):
+        c.choose([op()])
+
+
+def test_group_cancel_one_started_lane_and_settle_other():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    group.start()
+    group.submit(a, 0, work(12))
+    assert not group.cancel(a)
+    with pytest.raises(RuntimeError):
+        group.submit(a, 1, work(1))
+    group.submit(b, 0, work(12))
+    group.confirm(a, 0, work(2))
+    group.finish(a, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.operation.owner, xkey, True))
+    assert group.settle(a).cancelled
+    group.confirm(b, 0, work(12))
+    group.finish(b, fenced=True)
+    c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    assert not group.settle(b).cancelled
+    assert c.snapshot()["service"] == {"a": 2, "b": 12}
+
+
+def test_group_selection_respects_same_tenant_predebit_and_transaction_identity():
+    c = coordinator()
+    a, b, d = (group_op("a", "tx-a", 0), group_op("a", "tx-b", 1),
+               group_op("b", "tx-a", 2))
+    group = c.choose_group((a, b, d))
+    assert group.operations == (a, b)
+    assert c.snapshot()["effective"]["a"] == -4
+    group.abandon()
