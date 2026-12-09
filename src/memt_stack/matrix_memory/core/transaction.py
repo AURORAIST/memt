@@ -69,6 +69,8 @@ class Transaction:
         self.runtime = runtime
         self.handle = handle
         self.object_id = handle.object_id
+        self.backing_tenant = runtime._backing_tenants.get(self.object_id)
+        runtime._validate_backing_tenant(self.backing_tenant)
         self.transaction_id = f"transaction-{uuid4().hex}"
         self._retained_candidate_keys = {}
         self._candidate_cleanup_errors = []
@@ -82,7 +84,7 @@ class Transaction:
             )
             self.base_descriptor = self.base_segment.require_descriptor()
             self._staged_pages = (
-                PackedStagingStore(runtime.disk_store)
+                PackedStagingStore(runtime.disk_store, tenant_id=self.backing_tenant)
                 if runtime.budget is not None
                 else StagingStore()
             )

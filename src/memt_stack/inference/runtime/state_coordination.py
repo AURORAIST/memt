@@ -570,6 +570,7 @@ class StateCoordinator:
             "observed": actual,
             "entitlements": accounting,
             "tenant_backing_enforced": False,
+            "allocator_hard_limits_enforced": actual["tenants"] is not None,
         }
 
     def snapshot(self):

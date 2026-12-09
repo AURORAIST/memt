@@ -28,6 +28,7 @@ class _Slot:
     generation: int
     manifest_id: str
     version: int | None = None
+    tenant_id: str | None = None
 
 
 class GMMRMemoryStatePool:
@@ -109,14 +110,14 @@ class GMMRMemoryStatePool:
             raise RuntimeError("Unconfirmed or externally modified GMMR slot")
         return snap
 
-    def create(self, object_id):
+    def create(self, object_id, *, tenant_id=None):
         if object_id in self._slots:
             raise ValueError("External slot already exists")
-        handle = self.runtime.create_matrix(self.descriptor)
+        handle = self.runtime.create_matrix(self.descriptor, tenant_id=tenant_id)
         try:
             with handle.snapshot() as snap:
                 self._slots[object_id] = _Slot(
-                    handle, snap.generation, snap.manifest_id
+                    handle, snap.generation, snap.manifest_id, tenant_id=tenant_id
                 )
         except BaseException as error:
             try:
@@ -420,8 +421,8 @@ class GMMRMemoryStep:
     def add_reader(self, object_id, *, consumer=None, tenant_id=None):
         self._ensure_active()
         self._check_consumer(consumer)
-        if tenant_id is not None:
-            raise ValueError("R1c does not implement tenant admission")
+        if self.pool._slot(object_id).tenant_id != tenant_id:
+            raise ValueError("reader backing tenant mismatch")
         if object_id not in self._readers:
             snap = self.pool._snapshot(object_id)
             self._readers[object_id] = _Reader(self, object_id, snap)
@@ -441,6 +442,8 @@ class GMMRMemoryStep:
             d = self.pool.contract.descriptors[region.matrix_id]
             if not d.region.contains(region) or not covers(self.access.writes, region):
                 raise ValueError("Update plan exceeds declared access")
+        if self.pool._slot(target).tenant_id != tenant_id:
+            raise ValueError("writer backing tenant mismatch")
         self.add_reader(source, consumer=consumer, tenant_id=tenant_id)
         snap = self._readers[source].snapshot
         slot = self.pool._check_mutable(target)

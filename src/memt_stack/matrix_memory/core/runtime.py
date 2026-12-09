@@ -156,6 +156,8 @@ class Runtime:
         self._execution_lock = RLock()
         self._compute_scope = None
         self._unpublished_roots = {}
+        self._backing_tenants = {}
+        self._backing_limits = None
         self.object_store = ObjectStore()
         self.manifest_store = ManifestStore()
         self.page_version_store = PageVersionStore()
@@ -449,6 +451,8 @@ class Runtime:
         """Create one visibility root over a fixed set of existing objects."""
         from .group import GroupHandle
 
+        if self._backing_limits is not None:
+            raise ValueError("tenant backing does not support group binding")
         handles = tuple(handles)
         if not handles:
             raise ValueError("a group requires at least one object")
@@ -536,12 +540,50 @@ class Runtime:
             read_callback=self.page_store.read_page,
         )
 
-    def create_matrix(self, descriptor: MatrixDescriptor, initial_data=None, *, chunks=None):
+    def configure_backing_tenants(self, limits):
+        """Opt-in D0 hard quotas for SSD packs and resident Host cache bytes.
+
+        The worker owns all runtime calls. This is not an authentication API,
+        borrowing policy, or a bound on process RSS/transient staging.
+        """
+        with self._execution_lock, self._metadata_lock:
+            self._ensure_open()
+            if (self.budget is None or self._storage_config is not None
+                    or self._backing_limits is not None or self.object_store.count()
+                    or self._unpublished_roots or self.host_store.used_bytes
+                    or self.disk_store.used_bytes or self.disk_store.reserved_payload_bytes):
+                raise ValueError("backing tenants require an empty managed temporary Runtime")
+            normalized = {}
+            for tenant, pair in dict(limits).items():
+                values = dict(pair)
+                if (not isinstance(tenant, str) or not tenant or set(values) != {"host", "ssd"}
+                        or any(type(n) is not int or n < 0 for n in values.values())):
+                    raise ValueError("invalid backing tenant limits")
+                normalized[tenant] = values
+            if (not normalized
+                    or sum(v["host"] for v in normalized.values()) > self.page_store.cache.capacity_bytes
+                    or sum(v["ssd"] for v in normalized.values()) > self.budget.storage_bytes):
+                raise ValueError("backing quotas exceed managed capacity")
+            self.disk_store.configure_tenants({k: v["ssd"] for k, v in normalized.items()})
+            self.page_store.cache.configure_tenants(
+                {k: v["host"] for k, v in normalized.items()}, self.disk_store.tenant_for_page,
+            )
+            self._backing_limits = normalized
+
+    def _validate_backing_tenant(self, tenant_id):
+        if self._backing_limits is None:
+            if tenant_id is not None:
+                raise ValueError("configure backing tenants first")
+        elif tenant_id not in self._backing_limits:
+            raise ValueError("registered backing tenant required")
+
+    def create_matrix(self, descriptor: MatrixDescriptor, initial_data=None, *, chunks=None, tenant_id=None):
+        self._validate_backing_tenant(tenant_id)
         if self.budget is not None:
             from .managed import create_matrix
 
             with self._execution_lock:
-                return create_matrix(self, descriptor, initial_data, chunks)
+                return create_matrix(self, descriptor, initial_data, chunks, tenant_id=tenant_id)
         if chunks is not None:
             raise ValueError("chunked import requires Runtime.open()")
         with self._metadata_lock:
@@ -555,6 +597,8 @@ class Runtime:
         snapshot pays one data fsync and one metadata fsync instead of one per
         matrix plus one for the group. Returns ``(handles, group_id)``.
         """
+        if self._backing_limits is not None:
+            raise ValueError("tenant backing does not support grouped creation")
         items = list(items)
         if not items:
             raise ValueError("create_grouped_matrices requires at least one matrix")
@@ -795,7 +839,7 @@ class Runtime:
             self.lifecycle.release_pending(page_version_id)
         return MemoryHandle(self, object_id)
 
-    def create_empty_matrix(self, descriptor: MatrixDescriptor):
+    def create_empty_matrix(self, descriptor: MatrixDescriptor, *, tenant_id=None):
         """Create an unpublished-data matrix shell for a streaming transaction.
 
         The initial Manifest contains an empty PageMap. The caller must populate
@@ -806,6 +850,7 @@ class Runtime:
             raise TypeError("descriptor must be a MatrixDescriptor")
         with self._metadata_lock:
             self._ensure_open()
+            self._validate_backing_tenant(tenant_id)
             object_id = f"object-{uuid4().hex}"
             segment_id = f"segment-{uuid4().hex}"
             segment = SegmentVersion(
@@ -839,6 +884,8 @@ class Runtime:
                 self.manifest_store.delete_manifest(manifest.manifest_id)
                 self.manifest_store.delete_segment(segment.segment_version_id)
                 raise
+            if tenant_id is not None:
+                self._backing_tenants[object_id] = tenant_id
             return MemoryHandle(self, object_id)
 
     def delete_matrix(self, matrix):
@@ -873,6 +920,7 @@ class Runtime:
                 # the caller and another after a restart.
                 self._record_durable_delete(object_id)
                 self.object_store.delete(object_id)
+            self._backing_tenants.pop(object_id, None)
             if handle is not None:
                 handle.close()
             return self.collect_garbage()
@@ -1016,6 +1064,10 @@ class Runtime:
                     "pinned_budget_bytes": self.budget.pinned_bytes if self.budget is not None else None,
                 },
                 "ssd": self.disk_store.payload_accounting(),
+                "tenants": None if self._backing_limits is None else {
+                    "host": cache.tenant_usage(),
+                    "ssd": self.disk_store.tenant_usage(),
+                },
             }
 
     def metrics(self) -> dict:

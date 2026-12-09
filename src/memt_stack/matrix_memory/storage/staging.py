@@ -152,8 +152,9 @@ class StagingStore:
 class PackedStagingStore:
     """Candidates written to the same sealed extents that a commit publishes."""
 
-    def __init__(self, disk_store):
+    def __init__(self, disk_store, *, tenant_id=None):
         self._disk = disk_store
+        self._tenant_id = tenant_id
         self._pack = None
         self._reservation = None
         self._items = {}
@@ -166,7 +167,7 @@ class PackedStagingStore:
     def reserve_payload(self, transaction_id, upper_bytes):
         if self.closed or self._pack is not None:
             raise ValueError("payload reservation requires pristine staging")
-        self._pack = self._disk.new_pack()
+        self._pack = self._disk.new_pack(tenant_id=self._tenant_id)
         try:
             self._reservation = self._disk.reserve_payload(self._pack, transaction_id, upper_bytes)
         except BaseException:
@@ -180,7 +181,7 @@ class PackedStagingStore:
         key = tuple(coordinate)
         array = np.ascontiguousarray(payload)
         if self._pack is None:
-            self._pack = self._disk.new_pack()
+            self._pack = self._disk.new_pack(tenant_id=self._tenant_id)
         extent = self._disk.append_to_pack(self._pack, array, reservation=self._reservation)
         self._items[key] = extent
         self.payload_bytes_written += extent.length

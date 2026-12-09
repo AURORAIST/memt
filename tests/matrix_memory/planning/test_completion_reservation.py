@@ -516,3 +516,48 @@ def test_backing_accounting_rolls_back_candidate_and_unused_reservation():
         actual = rt.backing_accounting()["ssd"]
         assert actual["candidate_bytes"] == actual["reserved_bytes"] == 0
         assert actual["used_bytes"] == baseline
+
+
+def test_tenant_backing_hard_limits_keep_old_pack_charged():
+    with runtime(storage_bytes=4 * DATA.nbytes) as rt:
+        rt.configure_backing_tenants({
+            "a": {"host": 16, "ssd": 2 * DATA.nbytes},
+            "b": {"host": 16, "ssd": 2 * DATA.nbytes},
+        })
+        a = rt.create_matrix(DESC, DATA, tenant_id="a")
+        b = rt.create_matrix(DESC, DATA, tenant_id="b")
+        with a.snapshot() as old:
+            with a.begin_transaction() as tx:
+                tx.reserve_update_pages(COORDS)
+                usage = rt.backing_accounting()["tenants"]["ssd"]
+                assert usage["a"]["reserved_bytes"] == DATA.nbytes
+                assert usage["b"]["used_bytes"] == DATA.nbytes
+                stage(tx)
+                assert tx.commit().committed
+            with a.begin_transaction() as tx:
+                with pytest.raises(ResourceBudgetExceeded, match="tenant SSD"):
+                    tx.reserve_update_pages(COORDS)
+            rt.collect_garbage()
+            assert rt.backing_accounting()["tenants"]["ssd"]["a"]["used_bytes"] == 2 * DATA.nbytes
+            np.testing.assert_array_equal(a.read(snapshot=old), DATA)
+            np.testing.assert_array_equal(b.read(), DATA)
+            observed = rt.backing_accounting()["tenants"]
+            assert all(row["used_bytes"] <= row["limit_bytes"] for row in observed["host"].values())
+        rt.collect_garbage()
+        assert rt.backing_accounting()["tenants"]["ssd"]["a"]["used_bytes"] == DATA.nbytes
+        with a.begin_transaction() as tx:
+            tx.reserve_update_pages(COORDS)
+        assert rt.backing_accounting()["tenants"]["ssd"]["a"]["reserved_bytes"] == 0
+
+
+def test_tenant_backing_rejects_unattributed_creation():
+    with runtime() as rt:
+        rt.configure_backing_tenants({"a": {"host": 0, "ssd": DATA.nbytes}})
+        with pytest.raises(ValueError, match="registered backing tenant"):
+            rt.create_matrix(DESC, DATA)
+        h = rt.create_matrix(DESC, DATA, tenant_id="a")
+        with pytest.raises(ResourceBudgetExceeded, match="tenant SSD"):
+            rt.create_matrix(DESC, DATA, tenant_id="a")
+        assert rt.backing_accounting()["tenants"]["ssd"]["a"]["used_bytes"] == DATA.nbytes
+        rt.delete_matrix(h)
+        assert rt.backing_accounting()["tenants"]["ssd"]["a"]["used_bytes"] == 0

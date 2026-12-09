@@ -38,7 +38,7 @@ def _default_page_shape(shape, itemsize, budget, window):
     return tuple(pages)
 
 
-def create_matrix(runtime, descriptor, initial_data, chunks):
+def create_matrix(runtime, descriptor, initial_data, chunks, *, tenant_id=None):
     if isinstance(descriptor, MatrixDescriptor):
         array = None if initial_data is None else np.asarray(initial_data)
     else:
@@ -61,7 +61,7 @@ def create_matrix(runtime, descriptor, initial_data, chunks):
     check_metadata_room(runtime, 2 * descriptor.page_count + 5)
     check_storage_room(runtime, descriptor.logical_nbytes)
 
-    handle = runtime.create_empty_matrix(descriptor)
+    handle = runtime.create_empty_matrix(descriptor, tenant_id=tenant_id)
     try:
         with handle.begin_transaction() as tx:
             if chunks is None:

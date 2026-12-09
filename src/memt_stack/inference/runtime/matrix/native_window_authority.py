@@ -28,6 +28,7 @@ class NativeWindowAuthority:
     def validate_source(self, tx, snapshot, coordinates):
         op = self.operation
         if (self._bound or self._done or op.owner.transaction != tx.transaction_id
+                or (tx.backing_tenant is not None and tx.backing_tenant != op.owner.tenant)
                 or op.snapshot != snapshot.manifest_id
                 or op.scope != native_scope(coordinates)):
             raise ValueError("native grant binding mismatch")

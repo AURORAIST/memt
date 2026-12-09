@@ -376,6 +376,7 @@ class _PagePack:
     reader: Optional[_PackReader] = None
     reader_opens: int = field(default=0, compare=False)
     _reader_lock: object = field(default_factory=RLock, repr=False, compare=False)
+    tenant_id: str | None = None
 
     def open_reader(self) -> _PackReader:
         if not self.readable:
@@ -468,6 +469,7 @@ class DiskStore:
         self._reserved_payload_bytes = 0
         self._capacity_uncertain = False
         self._capacity_bytes = capacity_bytes
+        self._tenant_limits = None
         self._pack_lock = RLock()
         self._reader_order: "OrderedDict[Path, None]" = OrderedDict()
         self._reader_limit = 256
@@ -487,12 +489,47 @@ class DiskStore:
     def _filename(page_version_id: str) -> str:
         return sha256(page_version_id.encode("utf-8")).hexdigest() + ".page"
 
-    def new_pack(self):
+    def configure_tenants(self, limits):
+        """Install hard managed-payload limits on an empty temporary store."""
+        with self._pack_lock:
+            if (self.durable or self._closed or self._capacity_uncertain
+                    or self._tenant_limits is not None or self._packs or self._paths):
+                raise ValueError("tenant backing requires a pristine temporary store")
+            self._tenant_limits = dict(limits)
+
+    def tenant_usage(self):
+        with self._pack_lock:
+            if self._tenant_limits is None:
+                return None
+            usage = {tenant: dict(used_bytes=0, reserved_bytes=0, limit_bytes=limit)
+                     for tenant, limit in self._tenant_limits.items()}
+            for path, pack in self._packs.items():
+                row = usage[pack.tenant_id]
+                row["used_bytes"] += pack.size
+                row["reserved_bytes"] += self._payload_reservations.get(path, (None, 0))[1]
+            return usage
+
+    def tenant_for_page(self, page_version_id):
+        with self._pack_lock:
+            extent = self._extents.get(page_version_id)
+            return None if extent is None else extent.pack.tenant_id
+
+    def _check_tenant_growth_locked(self, tenant_id, length):
+        if self._tenant_limits is None:
+            return
+        if tenant_id not in self._tenant_limits:
+            raise ValueError("registered backing tenant required")
+        row = self.tenant_usage()[tenant_id]
+        if row["used_bytes"] + row["reserved_bytes"] + length > row["limit_bytes"]:
+            raise ResourceBudgetExceeded("tenant SSD payload quota exceeded")
+
+    def new_pack(self, *, tenant_id=None):
         with self._pack_lock:
             if self._closed or self._capacity_uncertain:
                 raise RuntimeError("DiskStore capacity is unavailable")
+            self._check_tenant_growth_locked(tenant_id, 0)
             path = self.packs_directory / f"{uuid4().hex}.pack"
-            pack = _PagePack(path, path.open("x+b", buffering=0))
+            pack = _PagePack(path, path.open("x+b", buffering=0), tenant_id=tenant_id)
             self._packs[path] = pack
             return pack
 
@@ -519,6 +556,7 @@ class DiskStore:
                     or pack.writer.closed or pack.path in self._payload_reservations):
                 raise ValueError("pack is not eligible for a payload reservation")
             self._check_payload_growth_locked(upper_bytes)
+            self._check_tenant_growth_locked(pack.tenant_id, upper_bytes)
             token = PayloadReservation(transaction_id, self._reservation_store_id, pack.path)
             self._payload_reservations[pack.path] = (token, upper_bytes)
             self._reserved_payload_bytes += upper_bytes
@@ -554,6 +592,7 @@ class DiskStore:
                 if reservation is not None:
                     raise ValueError("inactive payload reservation")
                 self._check_payload_growth_locked(length)
+                self._check_tenant_growth_locked(pack.tenant_id, length)
             else:
                 if reservation is not entry[0]:
                     raise ValueError("pack requires its own payload reservation")
@@ -732,6 +771,8 @@ class DiskStore:
         # Keep the capacity check and file publication under the same lock.
         # A concurrent reservation must not slip in between them.
         with self._pack_lock:
+            if self._tenant_limits is not None:
+                raise ValueError("tenant backing requires attributed pack storage")
             self._check_payload_growth_locked(int(array.nbytes))
             final_path = self.pages_directory / self._filename(page_version.page_version_id)
             temporary_path = final_path.with_suffix(".tmp")
@@ -1047,6 +1088,8 @@ class DiskStore:
                 if writer is not None and not getattr(writer, "closed", True):
                     # Still open: candidate staging data, never compacted.
                     continue
+                if self._tenant_limits is not None and pack.owned:
+                    continue
                 live = [
                     (page_version_id, extent)
                     for page_version_id, extent in self._extents.items()
@@ -1066,9 +1109,15 @@ class DiskStore:
                     self.compaction_skipped_count += 1
                     skipped += 1
                     continue
+                try:
+                    self._check_tenant_growth_locked(pack.tenant_id, live_bytes)
+                except ResourceBudgetExceeded:
+                    self.compaction_skipped_count += 1
+                    skipped += 1
+                    continue
                 destination = self.packs_directory / f"{uuid4().hex}.pack"
                 replacement = _PagePack(
-                    destination, destination.open("x+b", buffering=0)
+                    destination, destination.open("x+b", buffering=0), tenant_id=pack.tenant_id
                 )
                 new_extents = {}
                 journaled = False
@@ -1222,6 +1271,8 @@ class PageCache:
         self.capacity_bytes = capacity_bytes
         self._resident: OrderedDict[str, str] = OrderedDict()
         self._resident_bytes = 0
+        self._tenant_limits = None
+        self._tenant_for_page = None
         self.peak_bytes = 0
         self.hit_count = 0
         self.miss_count = 0
@@ -1232,6 +1283,26 @@ class PageCache:
             lambda page_version_id: not self._pin_checker(page_version_id)
         )
         self._end_eviction = end_eviction or (lambda _page_version_id: None)
+
+    def configure_tenants(self, limits, tenant_for_page):
+        with self._lock:
+            if self._tenant_limits is not None or self._resident:
+                raise ValueError("tenant cache requires a pristine cache")
+            self._tenant_limits = dict(limits)
+            self._tenant_for_page = tenant_for_page
+
+    def tenant_usage(self):
+        with self._lock:
+            if self._tenant_limits is None:
+                return None
+            usage = {tenant: dict(used_bytes=0, limit_bytes=limit)
+                     for tenant, limit in self._tenant_limits.items()}
+            for page_id, replica_id in self._resident.items():
+                tenant = self._tenant_for_page(page_id)
+                if tenant not in usage:
+                    raise RuntimeError("resident Host page has no backing tenant")
+                usage[tenant]["used_bytes"] += self.host_store.catalog.get(replica_id).byte_length
+            return usage
 
     def set_pin_checker(
         self, pin_checker, begin_eviction=None, end_eviction=None
@@ -1287,6 +1358,16 @@ class PageCache:
                 self._resident.pop(page_version.page_version_id, None)
                 self._resident_bytes -= replica.byte_length
                 self.host_store.discard_replica(existing)
+
+            if self._tenant_limits is not None:
+                tenant = self._tenant_for_page(page_version.page_version_id)
+                if tenant not in self._tenant_limits:
+                    raise ValueError("registered Host backing tenant required")
+                row = self.tenant_usage()[tenant]
+                if row["used_bytes"] + size > row["limit_bytes"]:
+                    # Cache fills are optional. The authoritative SSD copy
+                    # remains readable; do not evict another tenant to admit.
+                    return None
 
             if self.capacity_bytes is not None:
                 while self._resident and self._resident_bytes + size > self.capacity_bytes:
