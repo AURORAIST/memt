@@ -175,7 +175,8 @@ class NativeWindowAuthority:
             # speculative allocation. Required cold windows already exist.
             import numpy as np
 
-            coordinate = tuple(coordinates[0])
+            # CompletionReservation returns an unordered frozenset.
+            coordinate = min(tuple(q) for q in coordinates)
             size = tx.descriptor.page_valid_region(coordinate).size * np.dtype(tx.descriptor.dtype).itemsize
             self._output = self.residency.prepare_output(op, tx, coordinate, size, alignment)
             # Even a declined optional allocation must install an explicit
