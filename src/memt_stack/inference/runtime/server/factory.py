@@ -75,8 +75,13 @@ def _create_coordinated_runtime(shapes, config, device):
     rows, cols = next(iter(geometries))
     page_bytes = rows * cols * 4
     state_bytes = state_bytes_per_session(shapes)
-    if config.coordinated_hbm_bytes < 2 * page_bytes + 255:
+    # Protected native updates have one input and one output page, aligned
+    # to the DevicePool default of 256 bytes, with no managed scratch.
+    window_bound = ((page_bytes + 255) // 256) * 256 + page_bytes
+    if config.coordinated_hbm_bytes < window_bound:
         raise ValueError("Coordinated HBM cannot hold the input and output Head Pages")
+    if any(floor < window_bound for _, floor, _, _ in config.tenants):
+        raise ValueError("Each coordinated tenant requires a guaranteed HBM Head window")
     if config.coordinated_host_bytes < 8 * page_bytes:
         raise ValueError("Coordinated Host budget cannot hold the protected pageable window")
     if config.coordinated_ssd_bytes < 3 * state_bytes:

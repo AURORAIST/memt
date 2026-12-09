@@ -71,6 +71,10 @@ class ControlChannel:
                 error_type = {
                     "ValueError": ValueError,
                     "CapacityError": CapacityError,
+                    # Cleanup may have failed after allocating real state.
+                    # Preserve uncertain retirement rather than mapping it to
+                    # a correlated refusal and releasing the admission permit.
+                    "OSError": OSError,
                     "GroupRecovering": GroupRecovering,
                     "StaleSessionError": StaleSessionError,
                     "UnknownSessionError": UnknownSessionError,

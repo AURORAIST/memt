@@ -22,3 +22,10 @@
 ## 5. 退休确认丢失
 
 HTTP prepare 或 fence 的传输超时使会话 uncertain，保留其 FairAdmission permit；仅恢复 fence/abort 确认或确认会话不存在后返还许可。其他仍有许可的租户可执行。新增 timeout/cancellation 与恢复测试。真实在线取消、长期压力、HBM 配额的预授权仍须进一步验证。
+
+
+## 6. HBM 与在线竞争验收
+
+D0 服务模式要求每个租户拥有一个完整 Head 更新窗口的 HBM 保底（256 字节对齐的 input/output，无 managed scratch）。此保证避免在执行中依赖不稳定的 HBM 借用额度；同一物理窗口仍串行使用。未满足此配置直接拒绝启动，而不是超额承诺资源。直接嵌入 runtime 的调用者仍须提供正确的 HBM 权益配置。在线回归加入活跃 query 的 cancel、另一个租户继续运行、取消后原状态不变、8 轮联合模式竞争及排空后的 prepared writers/uncertain permits 检查。
+
+以上代码待真实 GPU/HTTP CI 验收。长期 soak、自动排队重试及已启动的未知 GPU 故障恢复不应由本基线虚构支持。

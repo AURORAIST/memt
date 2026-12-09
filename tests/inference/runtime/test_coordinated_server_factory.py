@@ -79,3 +79,9 @@ def test_factory_owns_real_cuda_state_and_shared_backing():
     assert runtime._owned_matrix_closed
     assert not any(runtime.backing_coordinator.physical.snapshot()["backing_commitments"].values())
     runtime.close()
+
+
+def test_coordinated_factory_requires_per_tenant_window_floor():
+    config = configuration(tenants=(("a", 16, 1024, None), ("b", 1024, 0, None)))
+    with pytest.raises(ValueError, match="guaranteed HBM Head window"):
+        create_state_runtime({0: (1, 1, 2, 2)}, config, "cuda:0")

@@ -17,6 +17,7 @@ from pathlib import Path
 from transformers import AutoTokenizer
 
 from memt_stack.inference.client import NativeClient
+from memt_stack.inference.client.native import MemTClientError
 
 
 def metrics(url):
@@ -42,6 +43,8 @@ def assert_drained(snapshot, *, closed=False):
     assert snapshot["memt_coordinated_idle"] == 1
     assert snapshot["memt_coordinated_frozen"] == 0
     assert snapshot["memt_coordinated_hbm_allocated_bytes"] == 0
+    assert snapshot["memt_coordinated_prepared_writers"] == 0
+    assert snapshot["memt_fair_uncertain_active"] == 0
     for tier in ("host", "ssd"):
         used = snapshot[f"memt_coordinated_{tier}_actual_bytes"]
         assert used == snapshot[f"memt_coordinated_{tier}_committed_bytes"], (tier, snapshot)
@@ -98,7 +101,7 @@ def run(url, checkpoint, *, joint=False):
                         wall_ms=(time.monotonic() - t0) * 1000, output_ids=value)
 
         with ThreadPoolExecutor(max_workers=3) as executor:
-            for round_index in range(3):
+            for round_index in range(8 if joint else 3):
                 barrier = threading.Barrier(3)
                 pending = [executor.submit(job, name, round_index, barrier) for name in names]
                 for future in pending:
@@ -106,6 +109,34 @@ def run(url, checkpoint, *, joint=False):
                     assert row["output_ids"] == expected[row["session"]], row
                     rows.append(row)
                 assert_drained(metrics(url))
+        # Exercise the public cancellation protocol on an in-flight request.
+        # min_new_tokens prevents an early EOS from making this an idle-only test.
+        cancel_client = clients["a1"]
+        cancelled_rid = "memt|a1|query|u37-cancel"
+        with cancel_client.lease("a1") as lease:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                pending = executor.submit(
+                    cancel_client.request, "a1", "query", ids,
+                    lease=lease, nonce="u37-cancel", max_new_tokens=128,
+                    sampling={"temperature": 0, "min_new_tokens": 128},
+                )
+                deadline = time.monotonic() + 15
+                while not cancel_client.control("a1", "inspect")["busy"]:
+                    if pending.done() or time.monotonic() >= deadline:
+                        raise AssertionError("Cancellation probe never observed an active request")
+                    time.sleep(0.01)
+                peer = executor.submit(query, "b1")
+                result = cancel_client.control("a1", "cancel", lease=lease, request_id=cancelled_rid)
+                assert result["status"] == "cancelled"
+                try:
+                    pending.result(timeout=180)
+                except MemTClientError:
+                    pass
+                else:
+                    raise AssertionError("Cancelled request unexpectedly succeeded")
+                assert peer.result(timeout=360) == expected["b1"]
+        assert query("a1") == expected["a1"]
+        assert_drained(metrics(url))
         if joint:
             # Two independent private writes may now coexist. Each published
             # result is compared to that session's own serial replay.
@@ -154,7 +185,8 @@ def run(url, checkpoint, *, joint=False):
             "sessions": 3, "tenants": 2, "joint_forward_required": joint,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,
-            "abort_preserved_query_output": True}
+            "abort_preserved_query_output": True,
+            "online_cancel_preserved_both_tenants": True}
 
 
 def main():
