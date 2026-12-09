@@ -106,6 +106,11 @@ class RuntimeConfig:
     coordinated_ssd_bytes: int = 0
     coordinated_max_running_requests: int = 1
     coordinated_host_vabp: bool = False
+    coordinated_resident_query: bool = False
+    coordinated_head_vabp: bool = False
+    coordinated_pipeline_depth: int = 1
+    coordinated_pinned_bytes: int = 0
+    coordinated_cot: bool = False
 
     @property
     def coordinated_native(self):
@@ -136,6 +141,29 @@ class RuntimeConfig:
             raise ValueError("coordinated_host_vabp must be boolean")
         if self.coordinated_host_vabp and (limit < 2 or not all(coordinated)):
             raise ValueError("Host VABP requires coordinated batch execution")
+        for name in ("coordinated_resident_query", "coordinated_head_vabp", "coordinated_cot"):
+            if type(getattr(self, name)) is not bool:
+                raise ValueError(f"{name} must be boolean")
+        depth = self.coordinated_pipeline_depth
+        pinned = self.coordinated_pinned_bytes
+        if type(depth) is not int or depth not in (1, 2):
+            raise ValueError("Coordinated pipeline depth must be one or two")
+        if type(pinned) is not int or pinned < 0:
+            raise ValueError("Coordinated pinned budget must be nonnegative")
+        if (self.coordinated_resident_query or self.coordinated_head_vabp
+                or self.coordinated_cot or depth == 2 or pinned) and not all(coordinated):
+            raise ValueError("U4 options require all three coordinated state budgets")
+        if self.coordinated_head_vabp and (limit < 2 or not self.coordinated_resident_query):
+            raise ValueError("Head VABP requires coordinated batch and resident execution")
+        if self.coordinated_cot and not self.coordinated_resident_query:
+            raise ValueError("Coordinated COT requires accounted resident execution")
+        if depth == 2 and not pinned:
+            raise ValueError("Coordinated double-slot pipeline requires a pinned budget")
+        # The existing unified Host entitlement is deliberately conservative:
+        # cache and staging compete within half of the remaining pageable
+        # budget; the other half remains available to transient CPU reads.
+        if pinned > (self.coordinated_host_bytes - pinned) // 2:
+            raise ValueError("Coordinated pinned budget exceeds the Host entitlement")
         if limit > 1 and not all(coordinated):
             raise ValueError("Coordinated batching requires all three state budgets")
         if any(coordinated):
@@ -149,7 +177,7 @@ class RuntimeConfig:
             ):
                 raise ValueError("Coordinated native mode requires logical slots for all sessions and candidates")
             if sum(entry[1] for entry in self.tenants) > min(
-                self.coordinated_hbm_bytes, self.coordinated_host_bytes // 2,
+                self.coordinated_hbm_bytes, (self.coordinated_host_bytes - pinned) // 2,
                 self.coordinated_ssd_bytes,
             ):
                 raise ValueError("Tenant reserved floors exceed a coordinated pool")

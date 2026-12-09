@@ -729,10 +729,28 @@ class MemoryRuntime:
                 )
             for tenant, credits in service["service"].items():
                 gauges[f'memt_coordinated_service_credits{{tenant="{tenant}"}}'] = credits
+            if self.coordinated_native:
+                device_stats = runtime.device_residency.stats()
+                gauges.update({
+                    "memt_coordinated_pinned_active_bytes": physical["pinned"],
+                    "memt_coordinated_hbm_peak_bytes": runtime.device_pool.stats().peak_allocated_bytes,
+                    "memt_u4_resident_bytes": device_stats.resident_bytes,
+                    "memt_u4_resident_upload_bytes": device_stats.upload_bytes,
+                    "memt_u4_adopted_candidate_bytes": device_stats.adopted_candidate_bytes,
+                    "memt_u4_reclaimed_candidate_bytes": device_stats.reclaimed_candidate_bytes,
+                })
             snapshot["coordinated_state"] = {
                 "mode": ("joint_native" if self.coordinated_batch else
                          "serial_native" if self.coordinated_native else "backing_only"),
                 "state": service["state"], "frozen": service["frozen"],
+                "optimizations": {
+                    "host_vabp": self.coordinated_host_vabp,
+                    "resident_query": self.coordinated_resident_query,
+                    "head_vabp": self.coordinated_head_vabp,
+                    "pipeline_depth": self.coordinated_pipeline_depth,
+                    "cot": self.coordinated_cot,
+                    "pinned_budget_bytes": runtime.budget.pinned_bytes,
+                },
                 "service": service["service"], "raw_work": service["raw"],
                 "pools": physical["pools"],
                 "backing_commitments": physical["backing_commitments"],

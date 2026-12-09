@@ -325,8 +325,9 @@ class _Writer:
             raise ValueError("native reservation requires a pristine active writer")
         backend = self.step.pool
         HeadPagePolicy(backend, lambda mid, shape: 0)
-        if backend.runtime.retain_backed_outputs:
-            raise ValueError("protected native reservation does not support COT")
+        if (backend.runtime.retain_backed_outputs
+                and backend.runtime.device_residency._residency_authority is None):
+            raise ValueError("protected native reservation does not support unaccounted COT")
         ids = tuple(mid for mid, d in backend.contract.descriptors.items()
                     if covers(self.plan.writes, d.region))
         if not ids or any(not covers(self.step.access.reads,

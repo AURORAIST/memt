@@ -82,25 +82,29 @@ def _create_coordinated_runtime(shapes, config, device):
         raise ValueError("Coordinated HBM cannot hold the input and output Head Pages")
     if any(floor < window_bound for _, floor, _, _ in config.tenants):
         raise ValueError("Each coordinated tenant requires a guaranteed HBM Head window")
-    if config.coordinated_host_bytes < 8 * page_bytes:
+    pinned = config.coordinated_pinned_bytes
+    if config.coordinated_host_bytes - pinned < 8 * page_bytes:
         raise ValueError("Coordinated Host budget cannot hold the protected pageable window")
+    if config.coordinated_pipeline_depth == 2 and pinned < 4 * page_bytes:
+        raise ValueError("Coordinated double-slot staging requires four Head Pages of pinned memory")
     if config.coordinated_ssd_bytes < 3 * state_bytes:
         raise ValueError("Coordinated SSD must hold source, destination and staged state")
     budget = ResourceBudget(
         device_bytes=config.coordinated_hbm_bytes,
         host_payload_bytes=config.coordinated_host_bytes,
-        pinned_bytes=0, storage_bytes=config.coordinated_ssd_bytes,
+        pinned_bytes=pinned, storage_bytes=config.coordinated_ssd_bytes,
     )
     # One physical runtime and one entitlement pool, not legacy TenantPool plus
     # external backing. Legacy scalar reserved floor applies to each tier.
     coordinator = StateCoordinator(
-        {"hbm": budget.device_bytes, "host": budget.host_payload_bytes // 2,
+        {"hbm": budget.device_bytes, "host": (budget.host_payload_bytes - pinned) // 2,
          "ssd": budget.storage_bytes},
         [TenantQuota(tenant, tuple((tier, floor) for tier in ("hbm", "host", "ssd")),
                      borrow_limit_bytes=borrow, borrow_timeout_seconds=timeout)
          for tenant, floor, borrow, timeout in config.tenants],
         CostProfile("coordinated-logical-state-v1", (1,) * 8),
         quantum=max(page_bytes, 1), max_cost=max(16 * state_bytes, 1),
+        pinned_bytes=pinned,
     )
     mapping = dict(config.tenant_sessions)
     default = config.tenant_default_id
@@ -120,6 +124,10 @@ def _create_coordinated_runtime(shapes, config, device):
             backing_coordinator=coordinator, tenant_resolver=resolve,
             coordinated_batch=config.coordinated_max_running_requests > 1,
             coordinated_host_vabp=config.coordinated_host_vabp,
+            coordinated_resident_query=config.coordinated_resident_query,
+            coordinated_head_vabp=config.coordinated_head_vabp,
+            coordinated_pipeline_depth=config.coordinated_pipeline_depth,
+            coordinated_cot=config.coordinated_cot,
         )
         runtime.coordinated_max_running_requests = config.coordinated_max_running_requests
     except BaseException:
@@ -127,9 +135,13 @@ def _create_coordinated_runtime(shapes, config, device):
         raise
     runtime._owned_matrix_runtime = store
     atexit.register(runtime.close)
-    logger.info("MemT coordinated native state: HBM=%d Host=%d SSD=%d slots=%d",
-                budget.device_bytes, budget.host_payload_bytes, budget.storage_bytes,
-                pool.capacity)
+    logger.info(
+        "MemT coordinated native state: HBM=%d Host=%d SSD=%d slots=%d "
+        "pinned=%d resident=%s head_vabp=%s pipeline_depth=%d cot=%s",
+        budget.device_bytes, budget.host_payload_bytes, budget.storage_bytes, pool.capacity,
+        pinned, config.coordinated_resident_query, config.coordinated_head_vabp,
+        config.coordinated_pipeline_depth, config.coordinated_cot,
+    )
     return runtime
 
 

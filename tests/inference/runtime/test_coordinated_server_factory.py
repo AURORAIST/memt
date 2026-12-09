@@ -93,3 +93,75 @@ def test_host_vabp_is_explicit_and_requires_batch():
         configuration(coordinated_host_vabp=True)
     assert configuration(coordinated_max_running_requests=2,
                          coordinated_host_vabp=True).coordinated_host_vabp
+
+
+@pytest.mark.parametrize("overrides,match", [
+    ({"coordinated_head_vabp": True}, "Head VABP requires"),
+    ({"coordinated_cot": True}, "COT requires"),
+    ({"coordinated_pipeline_depth": 2}, "requires a pinned budget"),
+    ({"coordinated_pipeline_depth": True}, "depth must be"),
+    ({"coordinated_pinned_bytes": 8192}, "exceeds the Host entitlement"),
+    ({"coordinated_resident_query": 1}, "must be boolean"),
+])
+def test_u4_config_rejects_invalid_combinations(overrides, match):
+    with pytest.raises(ValueError, match=match):
+        configuration(**overrides)
+
+
+def test_u4_config_defaults_and_json_roundtrip():
+    import json
+    from dataclasses import asdict
+
+    default = configuration()
+    assert not default.coordinated_resident_query
+    assert not default.coordinated_head_vabp
+    assert not default.coordinated_cot
+    assert default.coordinated_pipeline_depth == 1
+    assert default.coordinated_pinned_bytes == 0
+    config = configuration(coordinated_max_running_requests=2,
+                           coordinated_resident_query=True, coordinated_head_vabp=True,
+                           coordinated_pipeline_depth=2, coordinated_pinned_bytes=64,
+                           coordinated_cot=True)
+    decoded = json.loads(json.dumps({"memt_runtime": asdict(config)}))
+    assert RuntimeConfig.from_hf_config(decoded) == config
+    with pytest.raises(ValueError, match="all three coordinated"):
+        RuntimeConfig(coordinated_resident_query=True)
+
+
+def test_u4_factory_wires_combined_profile_and_prepares_real_writer():
+    import torch
+
+    if not torch.cuda.is_available():
+        pytest.skip("requires real CUDA")
+    config = configuration(coordinated_max_running_requests=2,
+                           coordinated_resident_query=True, coordinated_head_vabp=True,
+                           coordinated_pipeline_depth=2, coordinated_pinned_bytes=64,
+                           coordinated_cot=True)
+    runtime = create_state_runtime({0: (1, 1, 2, 2)}, config, "cuda:0")
+    sessions = runtime.worker_sessions
+    store = runtime._owned_matrix_runtime
+    try:
+        assert runtime.coordinated_head_vabp and runtime.coordinated_cot
+        assert runtime.coordinated_pipeline_depth == 2
+        assert store.retain_backed_outputs
+        assert store.device_residency._residency_authority is not None
+        assert store.budget.pinned_bytes == 64
+        assert runtime.backing_coordinator.physical.budgets["host"] == store.page_store.cache.capacity_bytes
+        assert runtime.backing_coordinator.physical._pinned_cap == 64
+        sessions.create("alice")
+        sessions.begin("alice", "t")
+        rid = "memt|alice|commit:1|u4"
+        sessions.prepare(rid, "t")
+        runtime.prepare_coordinated_request(rid)
+        assert rid in runtime._prepared_matrix_steps
+        observed = runtime.metrics_snapshot()
+        assert observed["coordinated_state"]["optimizations"] == {
+            "host_vabp": False, "resident_query": True, "head_vabp": True,
+            "pipeline_depth": 2, "cot": True, "pinned_budget_bytes": 64,
+        }
+        sessions.fence("alice", rid)
+        sessions.abort("alice", "t")
+    finally:
+        runtime.close()
+    assert runtime._owned_matrix_closed
+    assert not any(runtime.backing_coordinator.physical.snapshot()["backing_commitments"].values())

@@ -153,12 +153,16 @@ def prepare(argv):
         "coordinated-host-bytes",
         "coordinated-ssd-bytes",
         "coordinated-max-running-requests",
+        "coordinated-pipeline-depth",
+        "coordinated-pinned-bytes",
     ):
         parser.add_argument("--" + name, type=int)
     parser.add_argument(
         "--coordinated-host-vabp", action="store_true", default=None,
         help="Select ready coordinated samples by exact Host PageVersion residency",
     )
+    for name in ("resident-query", "head-vabp", "cot"):
+        parser.add_argument("--coordinated-" + name, action=argparse.BooleanOptionalAction, default=None)
     # SSD-backed host tier: inactive states spill to this directory's file.
     parser.add_argument("--host-state-backing", type=str)
     parser.add_argument(
@@ -227,6 +231,11 @@ def prepare(argv):
             "coordinated_ssd_bytes",
             "coordinated_max_running_requests",
             "coordinated_host_vabp",
+            "coordinated_resident_query",
+            "coordinated_head_vabp",
+            "coordinated_pipeline_depth",
+            "coordinated_pinned_bytes",
+            "coordinated_cot",
             "decision_log_directory",
         )
     }
@@ -413,7 +422,11 @@ def prepare(argv):
             gpu_bytes=runtime["coordinated_hbm_bytes"],
             host_bytes=runtime["coordinated_host_bytes"],
             ssd_bytes=runtime["coordinated_ssd_bytes"],
-            pinned_staging_bytes=0,
+            pinned_staging_bytes=runtime["coordinated_pinned_bytes"],
+            resident_query=runtime["coordinated_resident_query"],
+            head_vabp=runtime["coordinated_head_vabp"],
+            pipeline_depth=runtime["coordinated_pipeline_depth"],
+            cot=runtime["coordinated_cot"],
         )
     return options, engine, identity
 
