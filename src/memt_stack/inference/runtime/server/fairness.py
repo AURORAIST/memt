@@ -36,6 +36,7 @@ class FairAdmission:
         self.max_per_tenant, self.max_pending = max_per_tenant, max_pending
         self.queues, self.rotation = {}, deque()
         self.active = set()
+        self.peak_active = 0
         self.last_tenant = None
         self.served, self.timeouts = Counter(), Counter()
         self.waits = deque(maxlen=4096)
@@ -92,6 +93,7 @@ class FairAdmission:
             self.last_tenant = tenant
             permit = object()
             self.active.add(permit)
+            self.peak_active = max(self.peak_active, len(self.active))
             self.served[tenant] += 1
             self.waits.append((tenant, self.clock() - started))
             future.set_result(permit)
@@ -105,6 +107,7 @@ class FairAdmission:
     def snapshot(self):
         return dict(
             active=len(self.active),
+            peak_active=self.peak_active,
             queued=sum(map(len, self.queues.values())),
             served=dict(self.served),
             timeouts=dict(self.timeouts),
@@ -115,8 +118,8 @@ class FairAdmission:
 class TenantReadyScheduler:
     """FIFO within each tenant, round-robin across tenants at SGLang admission.
 
-    A tenant turn advances only after SGLang actually schedules the selected
-    request. A blocked or preempted candidate therefore keeps its place.
+    Only admitted requests count as service. A blocked head yields the next
+    selection attempt without losing FIFO position within its own tenant.
     """
 
     def __init__(self, *, max_candidates=4096):
@@ -127,6 +130,14 @@ class TenantReadyScheduler:
         self.rotation = deque()
         self._known_tenants = set()
         self.scheduled = Counter()
+        self.peak_waiting_requests = 0
+        self.peak_waiting_tenants = 0
+
+    def observe(self, requests, tenant_for):
+        owners = [tenant_for(req) for req in requests]
+        valid = [tenant for tenant in owners if isinstance(tenant, str) and tenant]
+        self.peak_waiting_requests = max(self.peak_waiting_requests, len(valid))
+        self.peak_waiting_tenants = max(self.peak_waiting_tenants, len(set(valid)))
 
     def select(self, requests, tenant_for):
         if not callable(tenant_for):
@@ -179,6 +190,8 @@ class TenantReadyScheduler:
         return {
             "last_tenant": self.last_tenant,
             "scheduled": dict(self.scheduled),
+            "peak_waiting_requests": self.peak_waiting_requests,
+            "peak_waiting_tenants": self.peak_waiting_tenants,
         }
 
 
@@ -216,8 +229,15 @@ def install_tenant_ready_scheduler(scheduler_class):
         non_memt = [req for req in waiting if not is_memt_rid(getattr(req, "rid", None))]
 
         def restore(deferred):
-            current = list(self.waiting_queue)
-            self.waiting_queue = current + [req for req in deferred if req not in current]
+            # Keep the original order of all surviving requests (including a
+            # selected but unadmitted head), without resurrecting admitted ones.
+            remaining = {id(req): req for req in (*self.waiting_queue, *deferred)}
+            restored = []
+            for req in waiting:
+                if id(req) in remaining:
+                    restored.append(remaining.pop(id(req)))
+            restored.extend(remaining.values())
+            self.waiting_queue = restored
 
         def has_running_memory_request():
             for req in getattr(running_batch, "reqs", ()):
@@ -228,15 +248,6 @@ def install_tenant_ready_scheduler(scheduler_class):
                     return True
             return False
 
-        # A running MemT request owns the single native state execution window.
-        # Keep later MemT requests queued even if SGLang's other policies change.
-        if has_running_memory_request():
-            self.waiting_queue = non_memt
-            try:
-                return original(self, running_batch)
-            finally:
-                restore(memt)
-
         def tenant_for(req):
             prepared = runtime.worker_sessions.requests.get(req.rid)
             if prepared is None or prepared.complete:
@@ -246,6 +257,16 @@ def install_tenant_ready_scheduler(scheduler_class):
             except (KeyError, SessionError, ValueError):
                 return None
             return record.tenant_id
+
+        ready.observe(memt, tenant_for)
+        # A running MemT request owns the single native state execution window.
+        # Keep later MemT requests queued even if SGLang's other policies change.
+        if has_running_memory_request():
+            self.waiting_queue = non_memt
+            try:
+                return original(self, running_batch)
+            finally:
+                restore(memt)
 
         selected = ready.select(memt, tenant_for)
         if selected is None:

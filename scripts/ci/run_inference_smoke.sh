@@ -36,20 +36,37 @@ if curl -sf -m 1 "${BASE}/memt/capabilities" >/dev/null 2>&1; then
   exit 1
 fi
 
+MODE="${MEMT_CI_MODE:-resident}"
+EXTRA=()
+SESSIONS=2
+RUNNING=2
+if [ "${MODE}" = coordinated ]; then
+  SESSIONS=3
+  RUNNING=1
+  EXTRA=(--coordinated-hbm-bytes 67108864 --coordinated-host-bytes 536870912
+    --coordinated-ssd-bytes 4294967296
+    --json-model-override-args '{"memt_runtime":{"tenant_budget_bytes":4294967296,"tenants":[["a",16777216,2147483648,null],["b",16777216,2147483648,null]],"tenant_sessions":[["a1","a"],["a2","a"],["b1","b"]],"tenant_default_id":"a"}}')
+elif [ "${MODE}" != resident ]; then
+  echo "unsupported CI mode: ${MODE}"
+  exit 1
+fi
+
 env -u LD_LIBRARY_PATH \
+  MEMT_EXPERIMENT_MEMORY_DECODE_GRAPH=0 MEMT_EXPERIMENT_NATIVE_RADIX_CACHE=0 \
+  MEMT_EXPERIMENT_QUERY_CHUNKS=0 \
   MEMT_STATE_BACKEND=memt_stack.matrix_memory \
   CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" \
   "${PY}" -m memt_stack.inference.launch \
   --model-path "${MODEL}" \
   --host 127.0.0.1 --port "${PORT}" --state-directory "${STATE_DIR}" \
-  --tp-size 1 --ep 1 --dp-size 1 --max-sessions-per-rank 2 \
+  --tp-size 1 --ep 1 --dp-size 1 --max-sessions-per-rank "${SESSIONS}" \
   --max-inflight-commits-per-rank 1 --min-kv-tokens 256 \
   --context-length 8192 --max-prefill-tokens 4096 --max-total-tokens 8192 \
-  --max-running-requests 2 --mem-fraction-static 0.3 --dtype bfloat16 \
+  --max-running-requests "${RUNNING}" --mem-fraction-static 0.3 --dtype bfloat16 \
   --attention-backend triton --linear-attn-backend triton \
   --moe-runner-backend triton --sampling-backend pytorch \
   --mamba-ssm-dtype float32 --disable-custom-all-reduce \
-  >"${SERVER_LOG}" 2>&1 &
+  "${EXTRA[@]}" >"${SERVER_LOG}" 2>&1 &
 PID=$!
 
 ready=0
@@ -69,6 +86,15 @@ if [ "${ready}" != "1" ]; then
   echo "server did not become ready"
   tail -80 "${SERVER_LOG}"
   exit 1
+fi
+
+if [ "${MODE}" = coordinated ]; then
+  env -u LD_LIBRARY_PATH "${PY}" tests/inference/integration/coordinated_http.py \
+    --checkpoint "${MODEL}" --url "${BASE}" --output "${TMP}/u35-coordinated-http.json" \
+    >"${CLIENT_LOG}" 2>&1 || { tail -80 "${CLIENT_LOG}"; tail -80 "${SERVER_LOG}"; exit 1; }
+  cat "${CLIENT_LOG}"
+  echo "U3.5 coordinated HTTP smoke PASSED"
+  exit 0
 fi
 
 env -u LD_LIBRARY_PATH "${PY}" memt/inference/examples/generate.py "${MODEL}" --url "${BASE}" >"${CLIENT_LOG}" 2>&1 \

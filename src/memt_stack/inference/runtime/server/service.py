@@ -126,7 +126,8 @@ class SessionService:
             state = self.fairness.snapshot()
             snapshots[0]["fair_admission"] = state
             snapshots[0]["gauges"].update(
-                memt_fair_queued=state["queued"], memt_fair_active=state["active"]
+                memt_fair_queued=state["queued"], memt_fair_active=state["active"],
+                memt_fair_peak_active=state["peak_active"],
             )
             snapshots[0]["counters"]["memt_fair_served_total"] = sum(
                 state["served"].values()

@@ -272,3 +272,42 @@ def test_tenant_ready_scheduler_skips_blocked_head_without_charging_service():
     ready.mark_deferred("a")
     assert ready.select([a, b], lambda req: owner[req.rid]) == ("b", b)
     assert ready.snapshot()["scheduled"] == {}
+
+
+def test_deferred_head_keeps_original_fifo_position():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import install_tenant_ready_scheduler
+
+    class Scheduler:
+        def get_new_batch_prefill(self, running_batch):
+            if not self.waiting_queue or self.waiting_queue[0].rid.endswith("|blocked"):
+                return SimpleNamespace(batch_to_run=None, running_batch=running_batch)
+            req = self.waiting_queue.pop(0)
+            return SimpleNamespace(batch_to_run=SimpleNamespace(reqs=[req]), running_batch=running_batch)
+
+    a1 = SimpleNamespace(rid="memt|a1|query|blocked")
+    a2 = SimpleNamespace(rid="memt|a2|query|next")
+    b = SimpleNamespace(rid="memt|b|query|ok")
+    requests = {req.rid: SimpleNamespace(complete=False, state_handle=tenant)
+                for req, tenant in ((a1, "a"), (a2, "a"), (b, "b"))}
+    runtime = SimpleNamespace(
+        coordinated_native=True,
+        worker_sessions=SimpleNamespace(
+            requests=requests, states=SimpleNamespace(inspect=lambda tenant: SimpleNamespace(tenant_id=tenant)),
+        ),
+        metrics=SimpleNamespace(increment=lambda *args, **kwargs: None),
+    )
+    scheduler = Scheduler()
+    scheduler.tp_worker = SimpleNamespace(model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime)))
+    scheduler.waiting_queue = [a1, a2, b]
+    install_tenant_ready_scheduler(Scheduler)
+    empty = SimpleNamespace(reqs=[])
+    assert scheduler.get_new_batch_prefill(empty).batch_to_run is None
+    assert scheduler.waiting_queue == [a1, a2, b]
+    assert scheduler.get_new_batch_prefill(empty).batch_to_run.reqs == [b]
+    assert scheduler.waiting_queue == [a1, a2]
+    state = runtime._tenant_ready_scheduler.snapshot()
+    assert state["scheduled"] == {"b": 1}
+    assert state["peak_waiting_tenants"] == 2
+    assert state["peak_waiting_requests"] == 3

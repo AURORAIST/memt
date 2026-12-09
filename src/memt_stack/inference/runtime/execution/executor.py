@@ -558,20 +558,39 @@ class MemoryRuntime:
             # tuple-keyed holder identities or resource ticket objects.
             physical = c.physical.snapshot()
             service = c.snapshot()
+            gauges = snapshot["gauges"]
+            gauges.update({
+                "memt_coordinated_hbm_allocated_bytes": runtime.device_pool.stats().allocated_bytes,
+                "memt_coordinated_frozen": int(service["frozen"] or c.physical.frozen),
+                "memt_coordinated_idle": int(service["state"] == "idle"),
+            })
+            for tier, value in physical["backing_commitments"].items():
+                gauges[f"memt_coordinated_{tier}_committed_bytes"] = value
+            observed = runtime.backing_accounting()
+            for tier in ("host", "ssd"):
+                gauges[f"memt_coordinated_{tier}_actual_bytes"] = sum(
+                    row["used_bytes"] + row.get("reserved_bytes", 0)
+                    for row in observed["tenants"][tier].values()
+                )
+            for tenant, credits in service["service"].items():
+                gauges[f'memt_coordinated_service_credits{{tenant="{tenant}"}}'] = credits
             snapshot["coordinated_state"] = {
                 "mode": "serial_native" if self.coordinated_native else "backing_only",
                 "state": service["state"], "frozen": service["frozen"],
                 "service": service["service"], "raw_work": service["raw"],
                 "pools": physical["pools"],
                 "backing_commitments": physical["backing_commitments"],
-                "actual": runtime.backing_accounting(),
+                "actual": observed,
                 "hbm_allocated_bytes": runtime.device_pool.stats().allocated_bytes,
             }
         if matrix_ledger_snapshot is not None:
             snapshot["matrix_ledger"] = matrix_ledger_snapshot
         ready_scheduler = getattr(self, "_tenant_ready_scheduler", None)
         if ready_scheduler is not None:
-            snapshot["tenant_ready_scheduler"] = ready_scheduler.snapshot()
+            ready_state = ready_scheduler.snapshot()
+            snapshot["tenant_ready_scheduler"] = ready_state
+            snapshot["gauges"]["memt_ready_peak_waiting_tenants"] = ready_state["peak_waiting_tenants"]
+            snapshot["gauges"]["memt_ready_peak_waiting_requests"] = ready_state["peak_waiting_requests"]
         return snapshot
 
     def _admission_requests(self, sample):
