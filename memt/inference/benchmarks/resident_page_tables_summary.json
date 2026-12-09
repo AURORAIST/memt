@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "experiment": "A34 resident page-table baseline correction",
+  "branch": "integration/gmmr-r6.4-update",
+  "base_commit": "ad1973c7d55ea2c24745fb5b0c0c3df8b755f3fb",
+  "completed": true,
+  "query_tokens_and_state_exact": true,
+  "metadata_uploads_and_sync_eliminated": true,
+  "model_weights_unchanged": true,
+  "state_pool_bytes": 251665920,
+  "source_matches_measured_candidate": true,
+  "allowed_source_differences": [
+    "src/memt_stack/inference/runtime/matrix/execution.py",
+    "src/memt_stack/inference/runtime/matrix/pages.py",
+    "inference/tests/matrix/test_matrix_memory_vabp.py",
+    "inference/tests/matrix/test_resident_address_tables.py"
+  ],
+  "tests": {
+    "full_suite_passed": 437,
+    "subtests_passed": 125,
+    "resident_address_tests_passed": 13,
+    "skips": 0
+  },
+  "gmmr_test_dependency_commit": "fa4101d8c294612961d3e0fab36cdd8f18b3cfa7",
+  "cells": [
+    {
+      "label": "query_on_short",
+      "input_tokens": 40,
+      "baseline_http_median_ms": 574.5384879410267,
+      "candidate_http_median_ms": 514.2410690896213,
+      "descriptive_http_reduction_fraction": 0.10494931169449273,
+      "baseline_metadata": {
+        "execute_sync_calls": 252,
+        "execute_h2d_operations": 252,
+        "execute_h2d_bytes": 16128
+      },
+      "candidate_metadata": {
+        "execute_sync_calls": 0,
+        "execute_h2d_operations": 0,
+        "execute_h2d_bytes": 0
+      },
+      "published_state_hashes_equal": true,
+      "query_state_unchanged": true,
+      "baseline_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "candidate_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "output_ids_equal": true
+    },
+    {
+      "label": "query_off_short",
+      "input_tokens": 40,
+      "baseline_http_median_ms": 466.0215850453824,
+      "candidate_http_median_ms": 452.96149398200214,
+      "descriptive_http_reduction_fraction": 0.02802464839071439,
+      "baseline_metadata": {
+        "execute_sync_calls": 0,
+        "execute_h2d_operations": 0,
+        "execute_h2d_bytes": 0
+      },
+      "candidate_metadata": {
+        "execute_sync_calls": 0,
+        "execute_h2d_operations": 0,
+        "execute_h2d_bytes": 0
+      },
+      "published_state_hashes_equal": true,
+      "query_state_unchanged": true,
+      "baseline_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "candidate_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "output_ids_equal": true
+    },
+    {
+      "label": "query_on_long",
+      "input_tokens": 338,
+      "baseline_http_median_ms": 955.7978289667517,
+      "candidate_http_median_ms": 845.4243129817769,
+      "descriptive_http_reduction_fraction": 0.11547788940292125,
+      "baseline_metadata": {
+        "execute_sync_calls": 384,
+        "execute_h2d_operations": 384,
+        "execute_h2d_bytes": 24576
+      },
+      "candidate_metadata": {
+        "execute_sync_calls": 0,
+        "execute_h2d_operations": 0,
+        "execute_h2d_bytes": 0
+      },
+      "published_state_hashes_equal": true,
+      "query_state_unchanged": true,
+      "baseline_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727077376,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "candidate_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727077376,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "output_ids_equal": true
+    },
+    {
+      "label": "commit",
+      "input_tokens": 512,
+      "baseline_http_median_ms": 79.63844807818532,
+      "candidate_http_median_ms": 79.53027496114373,
+      "descriptive_http_reduction_fraction": 0.0013583026748008598,
+      "baseline_metadata": {
+        "execute_sync_calls": 24,
+        "execute_h2d_operations": 24,
+        "execute_h2d_bytes": 1536
+      },
+      "candidate_metadata": {
+        "execute_sync_calls": 0,
+        "execute_h2d_operations": 0,
+        "execute_h2d_bytes": 0
+      },
+      "published_state_hashes_equal": true,
+      "query_state_unchanged": null,
+      "baseline_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727018496,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776497664
+      },
+      "candidate_allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727018496,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776497664
+      },
+      "output_ids_equal": true
+    }
+  ],
+  "timing_acceptance": false,
+  "shared_gpu": true,
+  "fixed_seed": 42,
+  "graph": false,
+  "active_requests": 1,
+  "limitation": "Exploratory single baseline/candidate block; medians of 5 unprofiled HTTP samples. Does not establish production Graph, multi-user, p99 or statistical speedup.",
+  "local_evidence": "../../.trae/specs/sglang-native-memt-mainline/evidence/e34-resident-page-tables",
+  "result_hashes": {
+    "baseline": "493ed776ecdf4d449aa76785784fa5dd52d2ec69cfe617570edf77d476d28a11",
+    "candidate": "a7a2d1da5454479e8b7c393534d1ce7bf0a9188124b7d522925a03d9c7c3a99a"
+  }
+}

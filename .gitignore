@@ -1,14 +1,36 @@
-.DS_Store
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
+.pytest_cache/
+.mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+site/
+*.egg-info/
+build/
+dist/
 
-# Local datasets (large benchmark CSVs, not source)
-data/
+# Shared environment and local state (repository root only).
+/.venv/
+/.venv-*/
+/.runtime/
 
-# Model checkpoints and generated artifacts
+# Local datasets, checkpoints and experiment artifacts (repository root only).
+/data/
+/models/
+/checkpoints/
+/outputs/
+/memt/data/
+/memt/outputs/
 *.safetensors
-checkpoints/
-outputs/
+/local-runs/
+/runs/
+/memt/inference/tools/experiments/results/
+/memt/inference/tools/experiments/runs/
+
+# Pinned upstream checkout, restored locally (see third_party/README.md).
+/third_party/sglang/
+
+.DS_Store
+*.log
+*.tmp

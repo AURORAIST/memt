@@ -1,0 +1,11 @@
+"""Compatibility entry point; all datasets share the native inference CLI."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from memt_stack.training.evaluation.native_inference import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

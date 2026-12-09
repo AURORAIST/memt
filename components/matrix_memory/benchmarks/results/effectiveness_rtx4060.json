@@ -1,0 +1,183 @@
+{
+  "config": {
+    "device": "cuda:0",
+    "engines": [
+      "gmmr",
+      "torch"
+    ],
+    "host_mib": 256,
+    "page_side": 256,
+    "pool_mib": 1024,
+    "sizes_mib": [
+      1024,
+      2048,
+      4096
+    ],
+    "workload": "map"
+  },
+  "environment": {
+    "cuda_available": true,
+    "device_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "gmmr": "2.0.0",
+    "numpy": "1.26.4",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.7",
+    "torch": "2.14.1+cu126"
+  },
+  "experiment": "bounded_memory",
+  "runs": [
+    {
+      "detail": {
+        "create_seconds": 2.793,
+        "device_peak_bytes": 1024.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 30.096,
+        "peak_pool_bytes": 1024.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 4096
+      },
+      "engine": "gmmr",
+      "logical_mib": 1024.0,
+      "peak_cuda_mib": 1024.0,
+      "peak_device_pool_mib": 1024.0,
+      "peak_rss_mib": 816.0,
+      "seconds": 32.889,
+      "shape": [
+        16384,
+        16384
+      ],
+      "size_mib": 1024,
+      "status": "ok",
+      "wall_seconds": 38.238
+    },
+    {
+      "detail": {
+        "device": "cuda:0",
+        "sum": 268435456.0
+      },
+      "engine": "torch",
+      "logical_mib": 1024.0,
+      "peak_cuda_mib": 1024.0,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 659.0,
+      "seconds": 0.222,
+      "shape": [
+        16384,
+        16384
+      ],
+      "size_mib": 1024,
+      "status": "ok",
+      "wall_seconds": 5.606
+    },
+    {
+      "detail": {
+        "create_seconds": 5.06,
+        "device_peak_bytes": 1024.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 74.959,
+        "peak_pool_bytes": 1024.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 8100
+      },
+      "engine": "gmmr",
+      "logical_mib": 2025.0,
+      "peak_cuda_mib": 1024.0,
+      "peak_device_pool_mib": 1024.0,
+      "peak_rss_mib": 836.0,
+      "seconds": 80.019,
+      "shape": [
+        23040,
+        23040
+      ],
+      "size_mib": 2048,
+      "status": "ok",
+      "wall_seconds": 85.275
+    },
+    {
+      "detail": {
+        "device": "cuda:0",
+        "sum": 530841600.0
+      },
+      "engine": "torch",
+      "logical_mib": 2025.0,
+      "peak_cuda_mib": 2026.0,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 659.5,
+      "seconds": 0.243,
+      "shape": [
+        23040,
+        23040
+      ],
+      "size_mib": 2048,
+      "status": "ok",
+      "wall_seconds": 5.864
+    },
+    {
+      "detail": {
+        "create_seconds": 10.28,
+        "device_peak_bytes": 1024.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 163.774,
+        "peak_pool_bytes": 1024.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 16384
+      },
+      "engine": "gmmr",
+      "logical_mib": 4096.0,
+      "peak_cuda_mib": 1024.0,
+      "peak_device_pool_mib": 1024.0,
+      "peak_rss_mib": 872.7,
+      "seconds": 174.054,
+      "shape": [
+        32768,
+        32768
+      ],
+      "size_mib": 4096,
+      "status": "ok",
+      "wall_seconds": 179.815
+    },
+    {
+      "detail": {
+        "device": "cuda:0",
+        "sum": 1073741824.0
+      },
+      "engine": "torch",
+      "logical_mib": 4096.0,
+      "peak_cuda_mib": 4096.0,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 658.9,
+      "seconds": 0.33,
+      "shape": [
+        32768,
+        32768
+      ],
+      "size_mib": 4096,
+      "status": "ok",
+      "wall_seconds": 7.05
+    }
+  ],
+  "schema": 1,
+  "summary": {
+    "gmmr_all_ok": true,
+    "gmmr_device_within_budget": true,
+    "gmmr_peak_rss_mib": {
+      "max": 872.7,
+      "min": 816.0
+    },
+    "memmap_peak_rss_mib": {},
+    "numpy_status": {},
+    "torch_peak_vram_mib": {
+      "1024": 1024.0,
+      "2048": 2026.0,
+      "4096": 4096.0
+    },
+    "torch_status": {
+      "1024": "ok",
+      "2048": "ok",
+      "4096": "ok"
+    }
+  }
+}

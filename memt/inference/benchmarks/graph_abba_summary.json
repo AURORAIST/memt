@@ -1,0 +1,2007 @@
+{
+  "schema_version": 1,
+  "experiment": "A37 read-mostly Graph ABBA diagnosis",
+  "date": "2026-12-09",
+  "branch": "integration/gmmr-r6.4-update",
+  "completed": true,
+  "protocol": {
+    "order": [
+      "graphs",
+      "memory_graph",
+      "memory_graph",
+      "graphs"
+    ],
+    "workloads": [
+      "read_mostly"
+    ],
+    "concurrency": 4,
+    "execution_strategy": "independent",
+    "repeats_per_start": 4,
+    "fixed_seed": 42,
+    "shared_gpu": true,
+    "timing_acceptance": false
+  },
+  "comparisons": {
+    "1-graphs-vs-2-memory_graph": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false,
+      "memory_capture_all_layers": true,
+      "decode_memory_eager_layers_zero": true,
+      "pinned_metadata_bounded": true
+    },
+    "4-graphs-vs-3-memory_graph": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false,
+      "memory_capture_all_layers": true,
+      "decode_memory_eager_layers_zero": true,
+      "pinned_metadata_bounded": true
+    },
+    "1-graphs-vs-3-memory_graph": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false,
+      "memory_capture_all_layers": true,
+      "decode_memory_eager_layers_zero": true,
+      "pinned_metadata_bounded": true
+    },
+    "4-graphs-vs-2-memory_graph": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false,
+      "memory_capture_all_layers": true,
+      "decode_memory_eager_layers_zero": true,
+      "pinned_metadata_bounded": true
+    }
+  },
+  "source_native_and_weights_identical_across_all_starts": true,
+  "measured_python_and_patch_sources_match_worktree": true,
+  "model": "MemT-Qwen3.5-0.8B-Initial",
+  "gpu": "RTX 5090",
+  "seed": 42,
+  "managed_operations": 632,
+  "workload_operations": 440,
+  "unprofiled_timed_operations": 320,
+  "timing_acceptance": false,
+  "shared_gpu": true,
+  "rows": [
+    {
+      "run": "1-graphs",
+      "mode": "graphs",
+      "rps": [
+        7.286038358699573,
+        6.41174257010231,
+        7.245393737666494,
+        7.187075207231962
+      ],
+      "wall_seconds": [
+        2.744975941022858,
+        3.119276823941618,
+        2.760374484001659,
+        2.782773162005469
+      ],
+      "pooled_rps": 7.0129913142223215,
+      "query_http_median_ms": 543.518559075892,
+      "query_http_p95_ms": 613.5903237562161,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 736,
+          "wall_us": 1369828.5930000017,
+          "mean_wall_us_per_call": 1861.180153532611
+        },
+        "management.finish": {
+          "calls": 736,
+          "wall_us": 188187.53699999992,
+          "mean_wall_us_per_call": 255.6895883152173
+        },
+        "native.prefill_replay": {
+          "calls": 44,
+          "wall_us": 860115.1279999997,
+          "mean_wall_us_per_call": 19548.071090909085
+        },
+        "native.decode_replay": {
+          "calls": 684,
+          "wall_us": 4526141.017999997,
+          "mean_wall_us_per_call": 6617.165230994148
+        }
+      },
+      "native_batch_steps": {
+        "1": 96,
+        "2": 144,
+        "3": 56,
+        "4": 440
+      },
+      "profiled_cpu_scope_union_us": {
+        "compute.commit": 27180.6435546875,
+        "compute.gates": 1942.015625,
+        "compute.inject": 21165.927734375,
+        "compute.normalization": 68109.193359375,
+        "compute.output_norm_gate": 183469.439453125,
+        "compute.query": 543089.404296875,
+        "compute.state_read": 38140.8076171875,
+        "compute.state_update": 18704.216796875,
+        "execute": 808105.326171875,
+        "layer": 895682.2216796875,
+        "management._verify_parameters": 15122.166015625,
+        "management.begin": 135110.904296875,
+        "management.finish": 36219.9228515625,
+        "native.decode_replay": 929440.1748046875,
+        "native.prefill_replay": 166641.080078125
+      },
+      "profiled_cpu_cuda_calls_by_scope": {
+        "backbone_or_other": {
+          "cudaStreamSynchronize": {
+            "operations": 169,
+            "cpu_us": 3516.955999999999
+          },
+          "cudaMemcpyAsync": {
+            "operations": 916,
+            "cpu_us": 278848.69000000024
+          },
+          "cudaLaunchKernel": {
+            "operations": 2063,
+            "cpu_us": 10245.313999999991
+          },
+          "cudaPointerGetAttributes": {
+            "operations": 7,
+            "cpu_us": 19.41
+          },
+          "cudaEventQuery": {
+            "operations": 233,
+            "cpu_us": 164.736
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 497,
+            "cpu_us": 238.08700000000013
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 166,
+            "cpu_us": 190.732
+          },
+          "cuLaunchKernelEx": {
+            "operations": 488,
+            "cpu_us": 2252.0869999999986
+          },
+          "cudaPeekAtLastError": {
+            "operations": 508,
+            "cpu_us": 29.631999999999866
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 127,
+            "cpu_us": 182.44400000000002
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 127,
+            "cpu_us": 84.96600000000001
+          },
+          "cudaMemsetAsync": {
+            "operations": 105,
+            "cpu_us": 728.371
+          },
+          "cudaEventSynchronize": {
+            "operations": 12,
+            "cpu_us": 20.402
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 178,
+            "cpu_us": 1005.3520000000004
+          },
+          "cudaDeviceSynchronize": {
+            "operations": 1,
+            "cpu_us": 43.999
+          }
+        },
+        "native.prefill_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 356,
+            "cpu_us": 172.5089999999999
+          },
+          "cudaGraphLaunch": {
+            "operations": 330,
+            "cpu_us": 4202.120999999999
+          },
+          "cuLaunchKernelEx": {
+            "operations": 1260,
+            "cpu_us": 5426.848000000009
+          },
+          "cudaLaunchKernel": {
+            "operations": 798,
+            "cpu_us": 3539.230000000001
+          },
+          "cudaMemcpyAsync": {
+            "operations": 422,
+            "cpu_us": 4142.307000000002
+          },
+          "cudaStreamSynchronize": {
+            "operations": 26,
+            "cpu_us": 1618.3440000000003
+          },
+          "cudaPeekAtLastError": {
+            "operations": 168,
+            "cpu_us": 10.97699999999999
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 42,
+            "cpu_us": 52.882000000000026
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 42,
+            "cpu_us": 23.769000000000005
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 36,
+            "cpu_us": 322.66599999999994
+          }
+        },
+        "layer": {
+          "cudaLaunchKernel": {
+            "operations": 649,
+            "cpu_us": 4708.192000000004
+          },
+          "cudaMemcpyAsync": {
+            "operations": 633,
+            "cpu_us": 6106.699999999993
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 2,
+            "cpu_us": 0.922
+          },
+          "cudaStreamSynchronize": {
+            "operations": 2,
+            "cpu_us": 634.929
+          }
+        },
+        "compute.query": {
+          "cuLaunchKernelEx": {
+            "operations": 1890,
+            "cpu_us": 13234.49899999997
+          },
+          "cudaLaunchKernel": {
+            "operations": 414,
+            "cpu_us": 2198.661
+          }
+        },
+        "compute.normalization": {
+          "cuLaunchKernelEx": {
+            "operations": 642,
+            "cpu_us": 4002.2369999999974
+          }
+        },
+        "compute.state_read": {
+          "cuLaunchKernelEx": {
+            "operations": 630,
+            "cpu_us": 4000.7109999999984
+          }
+        },
+        "compute.output_norm_gate": {
+          "cudaLaunchKernel": {
+            "operations": 8904,
+            "cpu_us": 34281.25600000007
+          },
+          "cuLaunchKernelEx": {
+            "operations": 636,
+            "cpu_us": 2923.365000000002
+          }
+        },
+        "compute.inject": {
+          "cudaLaunchKernel": {
+            "operations": 636,
+            "cpu_us": 4536.891999999999
+          }
+        },
+        "management.finish": {
+          "cudaStreamIsCapturing": {
+            "operations": 106,
+            "cpu_us": 40.494
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 106,
+            "cpu_us": 147.01899999999998
+          },
+          "cudaEventQuery": {
+            "operations": 20815,
+            "cpu_us": 7139.012000000441
+          },
+          "cudaEventSynchronize": {
+            "operations": 1,
+            "cpu_us": 1201.531
+          },
+          "cudaStreamSynchronize": {
+            "operations": 4,
+            "cpu_us": 4.177
+          }
+        },
+        "execute": {
+          "cudaMemcpyAsync": {
+            "operations": 1488,
+            "cpu_us": 11474.543000000001
+          },
+          "cudaLaunchKernel": {
+            "operations": 6,
+            "cpu_us": 52.25300000000001
+          }
+        },
+        "management.begin": {
+          "cudaEventQuery": {
+            "operations": 1689,
+            "cpu_us": 1001.1190000000024
+          },
+          "cudaLaunchKernel": {
+            "operations": 48,
+            "cpu_us": 145.95900000000003
+          },
+          "cudaStreamSynchronize": {
+            "operations": 1,
+            "cpu_us": 154.5
+          }
+        },
+        "compute.commit": {
+          "cuLaunchKernelEx": {
+            "operations": 24,
+            "cpu_us": 159.40800000000002
+          },
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 172.03299999999996
+          }
+        },
+        "compute.gates": {
+          "cuLaunchKernelEx": {
+            "operations": 6,
+            "cpu_us": 41.423
+          },
+          "cudaLaunchKernel": {
+            "operations": 78,
+            "cpu_us": 300.85599999999994
+          }
+        },
+        "compute.state_update": {
+          "cudaLaunchKernel": {
+            "operations": 18,
+            "cpu_us": 93.357
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 84,
+            "cpu_us": 25.305000000000003
+          },
+          "cudaMemcpyAsync": {
+            "operations": 84,
+            "cpu_us": 1533.3690000000001
+          },
+          "cudaStreamSynchronize": {
+            "operations": 84,
+            "cpu_us": 11233.971000000001
+          },
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 178.89900000000003
+          }
+        },
+        "native.decode_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 1287,
+            "cpu_us": 629.4649999999971
+          },
+          "cudaGraphLaunch": {
+            "operations": 1287,
+            "cpu_us": 37618.30900000001
+          },
+          "cudaMemcpyAsync": {
+            "operations": 594,
+            "cpu_us": 4545.526000000002
+          }
+        }
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "profiled_memory_progress": {
+        "actual_replays": 0,
+        "preparations": 0,
+        "eager_decode_layers": 594
+      },
+      "cuda_graph_launches": 1617,
+      "decode_graph_launches": 1287,
+      "gpu_work_us": 1192737.911000021,
+      "gpu_busy_union_us": 1081068.4423828125,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761049088,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811494912,
+        "actual_graph_replays": {
+          "prefill": 92,
+          "decode": 2085
+        },
+        "native_batch_steps": {
+          "1": 1507,
+          "2": 146,
+          "3": 64,
+          "4": 495
+        },
+        "eager_memory_decode_layer_calls": 12510,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2226,
+            "wall_us": 2439490.9680000036
+          },
+          "management.finish": {
+            "calls": 2226,
+            "wall_us": 456545.3850000005
+          },
+          "native.prefill_replay": {
+            "calls": 92,
+            "wall_us": 1826454.7559999996
+          },
+          "native.decode_replay": {
+            "calls": 2085,
+            "wall_us": 11856237.780000009
+          }
+        },
+        "memory_graph": {
+          "enabled": false,
+          "actual_replays": 0,
+          "prepared_layers": [],
+          "capture_buckets": [],
+          "replay_preparations": 0,
+          "metadata_uploads": 0,
+          "host_metadata_buffers": 0,
+          "host_metadata_bytes": 0,
+          "host_metadata_buffer_limit": 0,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "3845d3228e027e08455f51af06e71554cefd5c6ad156469a7efc02a2244bde6f"
+    },
+    {
+      "run": "2-memory_graph",
+      "mode": "memory_graph",
+      "rps": [
+        6.9259289930461545,
+        6.860843249234731,
+        6.901298279864509,
+        6.964054816665418
+      ],
+      "wall_seconds": [
+        2.8876992559526116,
+        2.915093564079143,
+        2.898005446069874,
+        2.8718900879612193
+      ],
+      "pooled_rps": 6.912827646647396,
+      "query_http_median_ms": 564.1112414887175,
+      "query_http_p95_ms": 641.3139659329318,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 736,
+          "wall_us": 1025440.5489999981,
+          "mean_wall_us_per_call": 1393.261615489128
+        },
+        "management.finish": {
+          "calls": 736,
+          "wall_us": 175189.79999999993,
+          "mean_wall_us_per_call": 238.0296195652173
+        },
+        "native.prefill_replay": {
+          "calls": 44,
+          "wall_us": 893429.6500000001,
+          "mean_wall_us_per_call": 20305.219318181822
+        },
+        "management.graph_metadata": {
+          "calls": 684,
+          "wall_us": 979429.3499999988,
+          "mean_wall_us_per_call": 1431.9142543859632
+        },
+        "native.decode_replay": {
+          "calls": 684,
+          "wall_us": 15177.837000000025,
+          "mean_wall_us_per_call": 22.189820175438633
+        }
+      },
+      "native_batch_steps": {
+        "1": 96,
+        "2": 144,
+        "3": 56,
+        "4": 440
+      },
+      "profiled_cpu_scope_union_us": {
+        "compute.commit": 25541.875,
+        "compute.gates": 1965.6767578125,
+        "compute.inject": 1442.984375,
+        "compute.normalization": 5189.6552734375,
+        "compute.output_norm_gate": 12570.498046875,
+        "compute.query": 32020.623046875,
+        "compute.state_read": 2265.833984375,
+        "compute.state_update": 17082.8271484375,
+        "execute": 70019.5244140625,
+        "layer": 77915.6640625,
+        "management._verify_parameters": 1267.5166015625,
+        "management.begin": 135883.2646484375,
+        "management.finish": 35012.4287109375,
+        "management.graph_metadata": 132932.462890625,
+        "management.graph_metadata_buffer": 130.6708984375,
+        "management.graph_metadata_copy": 1804.28125,
+        "management.graph_ownership": 5024.39453125,
+        "native.decode_replay": 39775.9296875,
+        "native.prefill_replay": 170112.7294921875
+      },
+      "profiled_cpu_cuda_calls_by_scope": {
+        "backbone_or_other": {
+          "cudaStreamSynchronize": {
+            "operations": 169,
+            "cpu_us": 1534.7129999999997
+          },
+          "cudaMemcpyAsync": {
+            "operations": 916,
+            "cpu_us": 1030971.6889999999
+          },
+          "cudaLaunchKernel": {
+            "operations": 2063,
+            "cpu_us": 10772.794000000005
+          },
+          "cudaPointerGetAttributes": {
+            "operations": 7,
+            "cpu_us": 21.351999999999997
+          },
+          "cudaEventQuery": {
+            "operations": 228,
+            "cpu_us": 161.30200000000002
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 497,
+            "cpu_us": 259.9209999999998
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 166,
+            "cpu_us": 207.56100000000006
+          },
+          "cuLaunchKernelEx": {
+            "operations": 488,
+            "cpu_us": 2306.6840000000007
+          },
+          "cudaPeekAtLastError": {
+            "operations": 508,
+            "cpu_us": 31.23399999999987
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 127,
+            "cpu_us": 188.01100000000002
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 127,
+            "cpu_us": 79.76699999999997
+          },
+          "cudaMemsetAsync": {
+            "operations": 105,
+            "cpu_us": 734.5579999999999
+          },
+          "cudaEventSynchronize": {
+            "operations": 12,
+            "cpu_us": 21.793
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 178,
+            "cpu_us": 1034.806
+          },
+          "cudaDeviceSynchronize": {
+            "operations": 1,
+            "cpu_us": 42.446
+          }
+        },
+        "native.prefill_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 356,
+            "cpu_us": 187.02799999999996
+          },
+          "cudaGraphLaunch": {
+            "operations": 330,
+            "cpu_us": 6078.093000000005
+          },
+          "cuLaunchKernelEx": {
+            "operations": 1260,
+            "cpu_us": 5351.1010000000015
+          },
+          "cudaLaunchKernel": {
+            "operations": 798,
+            "cpu_us": 3586.2970000000046
+          },
+          "cudaMemcpyAsync": {
+            "operations": 422,
+            "cpu_us": 3524.293999999998
+          },
+          "cudaStreamSynchronize": {
+            "operations": 26,
+            "cpu_us": 1336.616
+          },
+          "cudaPeekAtLastError": {
+            "operations": 168,
+            "cpu_us": 10.189999999999987
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 42,
+            "cpu_us": 53.683
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 42,
+            "cpu_us": 23.468999999999998
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 36,
+            "cpu_us": 325.62699999999995
+          }
+        },
+        "layer": {
+          "cudaLaunchKernel": {
+            "operations": 55,
+            "cpu_us": 394.3420000000001
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 8,
+            "cpu_us": 4.237
+          },
+          "cudaMemcpyAsync": {
+            "operations": 45,
+            "cpu_us": 432.93199999999996
+          },
+          "cudaStreamSynchronize": {
+            "operations": 8,
+            "cpu_us": 1154.711
+          }
+        },
+        "compute.query": {
+          "cuLaunchKernelEx": {
+            "operations": 108,
+            "cpu_us": 772.0470000000001
+          },
+          "cudaLaunchKernel": {
+            "operations": 36,
+            "cpu_us": 204.16899999999998
+          }
+        },
+        "compute.normalization": {
+          "cuLaunchKernelEx": {
+            "operations": 48,
+            "cpu_us": 288.84499999999997
+          }
+        },
+        "compute.state_read": {
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 236.848
+          }
+        },
+        "compute.output_norm_gate": {
+          "cudaLaunchKernel": {
+            "operations": 588,
+            "cpu_us": 2325.442
+          },
+          "cuLaunchKernelEx": {
+            "operations": 42,
+            "cpu_us": 200.07599999999996
+          }
+        },
+        "compute.inject": {
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 212.53200000000007
+          }
+        },
+        "management.finish": {
+          "cudaStreamIsCapturing": {
+            "operations": 106,
+            "cpu_us": 52.15399999999998
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 106,
+            "cpu_us": 124.35400000000001
+          },
+          "cudaEventQuery": {
+            "operations": 20815,
+            "cpu_us": 6872.294000000632
+          },
+          "cudaEventSynchronize": {
+            "operations": 1,
+            "cpu_us": 1234.434
+          },
+          "cudaStreamSynchronize": {
+            "operations": 4,
+            "cpu_us": 4.668
+          }
+        },
+        "execute": {
+          "cudaMemcpyAsync": {
+            "operations": 30,
+            "cpu_us": 274.683
+          },
+          "cudaLaunchKernel": {
+            "operations": 6,
+            "cpu_us": 55.275
+          }
+        },
+        "management.begin": {
+          "cudaEventQuery": {
+            "operations": 1689,
+            "cpu_us": 1037.4990000000005
+          },
+          "cudaLaunchKernel": {
+            "operations": 48,
+            "cpu_us": 145.62800000000001
+          },
+          "cudaStreamSynchronize": {
+            "operations": 1,
+            "cpu_us": 2.313
+          }
+        },
+        "compute.commit": {
+          "cuLaunchKernelEx": {
+            "operations": 24,
+            "cpu_us": 158.82499999999996
+          },
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 170.09100000000004
+          }
+        },
+        "compute.gates": {
+          "cuLaunchKernelEx": {
+            "operations": 6,
+            "cpu_us": 48.395999999999994
+          },
+          "cudaLaunchKernel": {
+            "operations": 78,
+            "cpu_us": 301.163
+          }
+        },
+        "compute.state_update": {
+          "cudaLaunchKernel": {
+            "operations": 18,
+            "cpu_us": 95.692
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 84,
+            "cpu_us": 26.067
+          },
+          "cudaMemcpyAsync": {
+            "operations": 84,
+            "cpu_us": 1284.8049999999998
+          },
+          "cudaStreamSynchronize": {
+            "operations": 84,
+            "cpu_us": 9839.526999999998
+          },
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 175.14300000000003
+          }
+        },
+        "management.graph_metadata_buffer": {
+          "cudaEventQuery": {
+            "operations": 9,
+            "cpu_us": 26.882
+          }
+        },
+        "management.graph_metadata_copy": {
+          "cudaStreamIsCapturing": {
+            "operations": 72,
+            "cpu_us": 21.58200000000001
+          },
+          "cudaMemcpyAsync": {
+            "operations": 63,
+            "cpu_us": 244.418
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 9,
+            "cpu_us": 12.539000000000001
+          }
+        },
+        "native.decode_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 99,
+            "cpu_us": 26.179
+          },
+          "cudaGraphLaunch": {
+            "operations": 99,
+            "cpu_us": 36692.32899999999
+          }
+        }
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "cuda_graph_launches": 429,
+      "decode_graph_launches": 99,
+      "gpu_work_us": 1187978.7649999743,
+      "gpu_busy_union_us": 1113151.412109375,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811507712,
+        "actual_graph_replays": {
+          "prefill": 92,
+          "decode": 2085
+        },
+        "native_batch_steps": {
+          "1": 1507,
+          "2": 146,
+          "3": 64,
+          "4": 495
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2226,
+            "wall_us": 2439162.0719999997
+          },
+          "management.finish": {
+            "calls": 2226,
+            "wall_us": 426089.74099999986
+          },
+          "native.prefill_replay": {
+            "calls": 92,
+            "wall_us": 1901495.4360000002
+          },
+          "management.graph_metadata": {
+            "calls": 2085,
+            "wall_us": 1762097.1409999968
+          },
+          "native.decode_replay": {
+            "calls": 2085,
+            "wall_us": 83378.55800000009
+          }
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2085,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2085,
+          "metadata_uploads": 127,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "2facc98c377aa4fa68b330b5e643e5fbe4bbb56a4c0e5b69d65c6eb1d7c29c7c"
+    },
+    {
+      "run": "3-memory_graph",
+      "mode": "memory_graph",
+      "rps": [
+        4.598806291267741,
+        5.882076737808073,
+        5.0770929825628865,
+        6.859217568306893
+      ],
+      "wall_seconds": [
+        4.348954648943618,
+        3.4001596530433744,
+        3.939262107014656,
+        2.9157844609580934
+      ],
+      "pooled_rps": 5.477890904677533,
+      "query_http_median_ms": 682.749061495997,
+      "query_http_p95_ms": 1005.0768620159943,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 735,
+          "wall_us": 1464026.8100000022,
+          "mean_wall_us_per_call": 1991.8732108843567
+        },
+        "management.finish": {
+          "calls": 735,
+          "wall_us": 191327.27799999964,
+          "mean_wall_us_per_call": 260.309221768707
+        },
+        "native.prefill_replay": {
+          "calls": 43,
+          "wall_us": 933011.4789999996,
+          "mean_wall_us_per_call": 21697.941372093013
+        },
+        "management.graph_metadata": {
+          "calls": 684,
+          "wall_us": 1089507.8790000007,
+          "mean_wall_us_per_call": 1592.8477763157905
+        },
+        "native.decode_replay": {
+          "calls": 684,
+          "wall_us": 17285.28600000003,
+          "mean_wall_us_per_call": 25.270885964912324
+        }
+      },
+      "native_batch_steps": {
+        "1": 95,
+        "3": 57,
+        "4": 440,
+        "2": 143
+      },
+      "profiled_cpu_scope_union_us": {
+        "compute.commit": 28434.8681640625,
+        "compute.gates": 1956.390625,
+        "compute.inject": 1482.1162109375,
+        "compute.normalization": 5384.6982421875,
+        "compute.output_norm_gate": 12654.5126953125,
+        "compute.query": 33366.3857421875,
+        "compute.state_read": 2370.2470703125,
+        "compute.state_update": 19797.3876953125,
+        "execute": 74424.2900390625,
+        "layer": 83961.1982421875,
+        "management._verify_parameters": 1233.1904296875,
+        "management.begin": 138365.1318359375,
+        "management.finish": 36939.2607421875,
+        "management.graph_metadata": 135274.6708984375,
+        "management.graph_metadata_buffer": 132.3447265625,
+        "management.graph_metadata_copy": 1849.916015625,
+        "management.graph_ownership": 5214.841796875,
+        "native.decode_replay": 40103.216796875,
+        "native.prefill_replay": 178181.591796875
+      },
+      "profiled_cpu_cuda_calls_by_scope": {
+        "backbone_or_other": {
+          "cudaStreamSynchronize": {
+            "operations": 169,
+            "cpu_us": 4068.7920000000017
+          },
+          "cudaMemcpyAsync": {
+            "operations": 916,
+            "cpu_us": 1079278.3769999996
+          },
+          "cudaLaunchKernel": {
+            "operations": 2063,
+            "cpu_us": 10564.36899999999
+          },
+          "cudaPointerGetAttributes": {
+            "operations": 7,
+            "cpu_us": 21.073
+          },
+          "cudaEventQuery": {
+            "operations": 238,
+            "cpu_us": 171.506
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 497,
+            "cpu_us": 253.91400000000002
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 166,
+            "cpu_us": 201.52300000000014
+          },
+          "cuLaunchKernelEx": {
+            "operations": 488,
+            "cpu_us": 2259.578000000002
+          },
+          "cudaPeekAtLastError": {
+            "operations": 508,
+            "cpu_us": 36.21799999999996
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 127,
+            "cpu_us": 196.06200000000007
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 127,
+            "cpu_us": 84.50199999999998
+          },
+          "cudaMemsetAsync": {
+            "operations": 105,
+            "cpu_us": 717.131
+          },
+          "cudaEventSynchronize": {
+            "operations": 12,
+            "cpu_us": 22.987000000000005
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 178,
+            "cpu_us": 1002.8580000000001
+          },
+          "cudaDeviceSynchronize": {
+            "operations": 1,
+            "cpu_us": 41.885
+          }
+        },
+        "native.prefill_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 356,
+            "cpu_us": 177.45499999999993
+          },
+          "cudaGraphLaunch": {
+            "operations": 330,
+            "cpu_us": 4152.518999999996
+          },
+          "cuLaunchKernelEx": {
+            "operations": 1260,
+            "cpu_us": 5496.143999999992
+          },
+          "cudaLaunchKernel": {
+            "operations": 798,
+            "cpu_us": 3562.3609999999994
+          },
+          "cudaMemcpyAsync": {
+            "operations": 422,
+            "cpu_us": 5233.684000000004
+          },
+          "cudaStreamSynchronize": {
+            "operations": 26,
+            "cpu_us": 1414.9030000000002
+          },
+          "cudaPeekAtLastError": {
+            "operations": 168,
+            "cpu_us": 11.785999999999998
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 42,
+            "cpu_us": 54.42400000000001
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 42,
+            "cpu_us": 22.936999999999994
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 36,
+            "cpu_us": 326.90599999999995
+          }
+        },
+        "layer": {
+          "cudaLaunchKernel": {
+            "operations": 55,
+            "cpu_us": 407.93499999999995
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 8,
+            "cpu_us": 4.928999999999999
+          },
+          "cudaMemcpyAsync": {
+            "operations": 45,
+            "cpu_us": 415.6239999999999
+          },
+          "cudaStreamSynchronize": {
+            "operations": 8,
+            "cpu_us": 2638.746
+          }
+        },
+        "compute.query": {
+          "cuLaunchKernelEx": {
+            "operations": 108,
+            "cpu_us": 779.8080000000001
+          },
+          "cudaLaunchKernel": {
+            "operations": 36,
+            "cpu_us": 215.78899999999996
+          }
+        },
+        "compute.normalization": {
+          "cuLaunchKernelEx": {
+            "operations": 48,
+            "cpu_us": 307.13599999999997
+          }
+        },
+        "compute.state_read": {
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 241.773
+          }
+        },
+        "compute.output_norm_gate": {
+          "cudaLaunchKernel": {
+            "operations": 588,
+            "cpu_us": 2293.8039999999974
+          },
+          "cuLaunchKernelEx": {
+            "operations": 42,
+            "cpu_us": 195.59500000000003
+          }
+        },
+        "compute.inject": {
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 218.08500000000004
+          }
+        },
+        "management.finish": {
+          "cudaStreamIsCapturing": {
+            "operations": 106,
+            "cpu_us": 54.959
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 106,
+            "cpu_us": 108.18299999999996
+          },
+          "cudaEventQuery": {
+            "operations": 20815,
+            "cpu_us": 7032.846000000694
+          },
+          "cudaEventSynchronize": {
+            "operations": 1,
+            "cpu_us": 1697.312
+          },
+          "cudaStreamSynchronize": {
+            "operations": 4,
+            "cpu_us": 4.246
+          }
+        },
+        "execute": {
+          "cudaMemcpyAsync": {
+            "operations": 30,
+            "cpu_us": 272.123
+          },
+          "cudaLaunchKernel": {
+            "operations": 6,
+            "cpu_us": 52.731
+          }
+        },
+        "management.begin": {
+          "cudaEventQuery": {
+            "operations": 1689,
+            "cpu_us": 1040.3939999999989
+          },
+          "cudaLaunchKernel": {
+            "operations": 48,
+            "cpu_us": 140.21699999999996
+          },
+          "cudaStreamSynchronize": {
+            "operations": 1,
+            "cpu_us": 119.014
+          }
+        },
+        "compute.commit": {
+          "cuLaunchKernelEx": {
+            "operations": 24,
+            "cpu_us": 155.66900000000004
+          },
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 176.26999999999995
+          }
+        },
+        "compute.gates": {
+          "cuLaunchKernelEx": {
+            "operations": 6,
+            "cpu_us": 39.15
+          },
+          "cudaLaunchKernel": {
+            "operations": 78,
+            "cpu_us": 290.9089999999998
+          }
+        },
+        "compute.state_update": {
+          "cudaLaunchKernel": {
+            "operations": 18,
+            "cpu_us": 94.354
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 84,
+            "cpu_us": 26.15300000000001
+          },
+          "cudaMemcpyAsync": {
+            "operations": 84,
+            "cpu_us": 1567.4030000000002
+          },
+          "cudaStreamSynchronize": {
+            "operations": 84,
+            "cpu_us": 12077.948000000002
+          },
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 180.155
+          }
+        },
+        "management.graph_metadata_buffer": {
+          "cudaEventQuery": {
+            "operations": 9,
+            "cpu_us": 27.923
+          }
+        },
+        "management.graph_metadata_copy": {
+          "cudaStreamIsCapturing": {
+            "operations": 72,
+            "cpu_us": 22.637000000000004
+          },
+          "cudaMemcpyAsync": {
+            "operations": 63,
+            "cpu_us": 238.22700000000006
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 9,
+            "cpu_us": 13.059999999999999
+          }
+        },
+        "native.decode_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 99,
+            "cpu_us": 24.12599999999999
+          },
+          "cudaGraphLaunch": {
+            "operations": 99,
+            "cpu_us": 37023.359000000004
+          }
+        }
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "cuda_graph_launches": 429,
+      "decode_graph_launches": 99,
+      "gpu_work_us": 1227346.186999979,
+      "gpu_busy_union_us": 1150174.0849609375,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2817634816,
+        "actual_graph_replays": {
+          "prefill": 91,
+          "decode": 2085
+        },
+        "native_batch_steps": {
+          "1": 1506,
+          "3": 65,
+          "4": 495,
+          "2": 145
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2225,
+            "wall_us": 2565108.559000002
+          },
+          "management.finish": {
+            "calls": 2225,
+            "wall_us": 449851.06599999906
+          },
+          "native.prefill_replay": {
+            "calls": 91,
+            "wall_us": 1952033.8269999996
+          },
+          "management.graph_metadata": {
+            "calls": 2085,
+            "wall_us": 1892916.765
+          },
+          "native.decode_replay": {
+            "calls": 2085,
+            "wall_us": 86882.75700000004
+          }
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2085,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2085,
+          "metadata_uploads": 127,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "cde8182a233dd08c56aa4e520f069e7f150c3ab0602acacc6db434c686cbe1e3"
+    },
+    {
+      "run": "4-graphs",
+      "mode": "graphs",
+      "rps": [
+        7.22430172221306,
+        6.414205332320771,
+        7.236292673243639,
+        7.204317338814169
+      ],
+      "wall_seconds": [
+        2.7684336520032957,
+        3.1180791639490053,
+        2.763846199028194,
+        2.7761131359729916
+      ],
+      "pooled_rps": 7.001286043770244,
+      "query_http_median_ms": 550.6098410114646,
+      "query_http_p95_ms": 634.6029481617734,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 736,
+          "wall_us": 1376202.152999997,
+          "mean_wall_us_per_call": 1869.839881793474
+        },
+        "management.finish": {
+          "calls": 736,
+          "wall_us": 187238.92499999917,
+          "mean_wall_us_per_call": 254.40071331521628
+        },
+        "native.prefill_replay": {
+          "calls": 44,
+          "wall_us": 884051.5270000009,
+          "mean_wall_us_per_call": 20092.08015909093
+        },
+        "native.decode_replay": {
+          "calls": 684,
+          "wall_us": 4557049.36300001,
+          "mean_wall_us_per_call": 6662.352869883056
+        }
+      },
+      "native_batch_steps": {
+        "1": 96,
+        "2": 144,
+        "3": 56,
+        "4": 440
+      },
+      "profiled_cpu_scope_union_us": {
+        "compute.commit": 31913.1083984375,
+        "compute.gates": 1962.4306640625,
+        "compute.inject": 21161.6640625,
+        "compute.normalization": 68576.0224609375,
+        "compute.output_norm_gate": 181914.5283203125,
+        "compute.query": 543590.248046875,
+        "compute.state_read": 37924.8388671875,
+        "compute.state_update": 23398.109375,
+        "execute": 815871.9326171875,
+        "layer": 903857.5234375,
+        "management._verify_parameters": 14936.673828125,
+        "management.begin": 136955.9638671875,
+        "management.finish": 36623.1982421875,
+        "native.decode_replay": 932107.046875,
+        "native.prefill_replay": 165757.4521484375
+      },
+      "profiled_cpu_cuda_calls_by_scope": {
+        "backbone_or_other": {
+          "cudaStreamSynchronize": {
+            "operations": 169,
+            "cpu_us": 2831.028999999998
+          },
+          "cudaMemcpyAsync": {
+            "operations": 916,
+            "cpu_us": 313129.0699999997
+          },
+          "cudaLaunchKernel": {
+            "operations": 2063,
+            "cpu_us": 10431.548000000017
+          },
+          "cudaPointerGetAttributes": {
+            "operations": 7,
+            "cpu_us": 20.259999999999998
+          },
+          "cudaEventQuery": {
+            "operations": 231,
+            "cpu_us": 163.33700000000005
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 497,
+            "cpu_us": 241.52599999999978
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 166,
+            "cpu_us": 184.74800000000002
+          },
+          "cuLaunchKernelEx": {
+            "operations": 488,
+            "cpu_us": 2238.919
+          },
+          "cudaPeekAtLastError": {
+            "operations": 508,
+            "cpu_us": 30.729999999999915
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 127,
+            "cpu_us": 182.0519999999999
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 127,
+            "cpu_us": 84.08900000000001
+          },
+          "cudaMemsetAsync": {
+            "operations": 105,
+            "cpu_us": 722.9000000000001
+          },
+          "cudaEventSynchronize": {
+            "operations": 12,
+            "cpu_us": 19.8
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 178,
+            "cpu_us": 1027.1039999999994
+          },
+          "cudaDeviceSynchronize": {
+            "operations": 1,
+            "cpu_us": 43.957
+          }
+        },
+        "native.prefill_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 356,
+            "cpu_us": 173.81000000000006
+          },
+          "cudaGraphLaunch": {
+            "operations": 330,
+            "cpu_us": 4190.223999999997
+          },
+          "cuLaunchKernelEx": {
+            "operations": 1260,
+            "cpu_us": 5366.048000000005
+          },
+          "cudaLaunchKernel": {
+            "operations": 798,
+            "cpu_us": 3608.6849999999954
+          },
+          "cudaMemcpyAsync": {
+            "operations": 422,
+            "cpu_us": 3197.7399999999952
+          },
+          "cudaStreamSynchronize": {
+            "operations": 26,
+            "cpu_us": 907.5550000000001
+          },
+          "cudaPeekAtLastError": {
+            "operations": 168,
+            "cpu_us": 10.49499999999999
+          },
+          "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags": {
+            "operations": 42,
+            "cpu_us": 52.953
+          },
+          "cudaDeviceGetAttribute": {
+            "operations": 42,
+            "cpu_us": 23.223000000000006
+          },
+          "cudaLaunchKernelExC": {
+            "operations": 36,
+            "cpu_us": 327.5660000000001
+          }
+        },
+        "layer": {
+          "cudaLaunchKernel": {
+            "operations": 649,
+            "cpu_us": 4753.7130000000025
+          },
+          "cudaMemcpyAsync": {
+            "operations": 633,
+            "cpu_us": 6179.9100000000035
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 2,
+            "cpu_us": 1.032
+          },
+          "cudaStreamSynchronize": {
+            "operations": 2,
+            "cpu_us": 1233.67
+          }
+        },
+        "compute.query": {
+          "cuLaunchKernelEx": {
+            "operations": 1890,
+            "cpu_us": 13024.825000000015
+          },
+          "cudaLaunchKernel": {
+            "operations": 414,
+            "cpu_us": 2236.489
+          }
+        },
+        "compute.normalization": {
+          "cuLaunchKernelEx": {
+            "operations": 642,
+            "cpu_us": 3971.6620000000007
+          }
+        },
+        "compute.state_read": {
+          "cuLaunchKernelEx": {
+            "operations": 630,
+            "cpu_us": 4021.941
+          }
+        },
+        "compute.output_norm_gate": {
+          "cudaLaunchKernel": {
+            "operations": 8904,
+            "cpu_us": 33087.24100000006
+          },
+          "cuLaunchKernelEx": {
+            "operations": 636,
+            "cpu_us": 2880.980000000002
+          }
+        },
+        "compute.inject": {
+          "cudaLaunchKernel": {
+            "operations": 636,
+            "cpu_us": 4612.087999999995
+          }
+        },
+        "management.finish": {
+          "cudaStreamIsCapturing": {
+            "operations": 106,
+            "cpu_us": 39.817
+          },
+          "cudaEventRecordWithFlags": {
+            "operations": 106,
+            "cpu_us": 150.20899999999995
+          },
+          "cudaEventQuery": {
+            "operations": 20815,
+            "cpu_us": 7325.224000000238
+          },
+          "cudaEventSynchronize": {
+            "operations": 1,
+            "cpu_us": 1274.653
+          },
+          "cudaStreamSynchronize": {
+            "operations": 4,
+            "cpu_us": 4.127
+          }
+        },
+        "execute": {
+          "cudaMemcpyAsync": {
+            "operations": 1488,
+            "cpu_us": 11728.199000000008
+          },
+          "cudaLaunchKernel": {
+            "operations": 6,
+            "cpu_us": 55.775999999999996
+          }
+        },
+        "management.begin": {
+          "cudaEventQuery": {
+            "operations": 1689,
+            "cpu_us": 1054.1109999999983
+          },
+          "cudaLaunchKernel": {
+            "operations": 48,
+            "cpu_us": 142.794
+          },
+          "cudaStreamSynchronize": {
+            "operations": 1,
+            "cpu_us": 148.719
+          }
+        },
+        "compute.commit": {
+          "cuLaunchKernelEx": {
+            "operations": 24,
+            "cpu_us": 156.058
+          },
+          "cudaLaunchKernel": {
+            "operations": 42,
+            "cpu_us": 170.953
+          }
+        },
+        "compute.gates": {
+          "cuLaunchKernelEx": {
+            "operations": 6,
+            "cpu_us": 42.737
+          },
+          "cudaLaunchKernel": {
+            "operations": 78,
+            "cpu_us": 303.2299999999999
+          }
+        },
+        "compute.state_update": {
+          "cudaLaunchKernel": {
+            "operations": 18,
+            "cpu_us": 112.79599999999999
+          },
+          "cudaStreamIsCapturing": {
+            "operations": 84,
+            "cpu_us": 33.479000000000006
+          },
+          "cudaMemcpyAsync": {
+            "operations": 84,
+            "cpu_us": 1551.8690000000001
+          },
+          "cudaStreamSynchronize": {
+            "operations": 84,
+            "cpu_us": 15660.504999999996
+          },
+          "cuLaunchKernelEx": {
+            "operations": 36,
+            "cpu_us": 191.46700000000004
+          }
+        },
+        "native.decode_replay": {
+          "cudaStreamIsCapturing": {
+            "operations": 1287,
+            "cpu_us": 669.5989999999953
+          },
+          "cudaGraphLaunch": {
+            "operations": 1287,
+            "cpu_us": 38452.22999999993
+          },
+          "cudaMemcpyAsync": {
+            "operations": 594,
+            "cpu_us": 4458.614999999997
+          }
+        }
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "profiled_memory_progress": {
+        "actual_replays": 0,
+        "preparations": 0,
+        "eager_decode_layers": 594
+      },
+      "cuda_graph_launches": 1617,
+      "decode_graph_launches": 1287,
+      "gpu_work_us": 1226171.6990000454,
+      "gpu_busy_union_us": 1122474.5908203125,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761049088,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811494912,
+        "actual_graph_replays": {
+          "prefill": 92,
+          "decode": 2085
+        },
+        "native_batch_steps": {
+          "1": 1507,
+          "2": 146,
+          "3": 64,
+          "4": 495
+        },
+        "eager_memory_decode_layer_calls": 12510,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2226,
+            "wall_us": 2459795.385999999
+          },
+          "management.finish": {
+            "calls": 2226,
+            "wall_us": 456991.01099999965
+          },
+          "native.prefill_replay": {
+            "calls": 92,
+            "wall_us": 1864764.8770000013
+          },
+          "native.decode_replay": {
+            "calls": 2085,
+            "wall_us": 11950862.517000012
+          }
+        },
+        "memory_graph": {
+          "enabled": false,
+          "actual_replays": 0,
+          "prepared_layers": [],
+          "capture_buckets": [],
+          "replay_preparations": 0,
+          "metadata_uploads": 0,
+          "host_metadata_buffers": 0,
+          "host_metadata_bytes": 0,
+          "host_metadata_buffer_limit": 0,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "863a1907539421739596fb261b9fb2dd5f98b3be263468b0885c92082e8dfaa4"
+    }
+  ],
+  "instrumentation": "record_function only while profiler active. Constant-size host-call counters also recorded outside profiling; call wall time includes waits and parent/child scopes overlap.",
+  "production_code_changed_in_A37": false,
+  "limitations": [
+    "ABBA reduces one-way temporal drift but cannot remove shared-GPU interference.",
+    "Four timing repeats per start, two starts per configuration; no multi-seed or hardware-axis claims.",
+    "Memory Graph candidate also requires slot-read and padded-query flags; not a one-switch causal ablation.",
+    "Python annotations of captured kernels cannot recover the whole memory GPU cost.",
+    "Weights unchanged; this is serving diagnosis, not memory quality validation."
+  ],
+  "evidence_root": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba",
+  "metadata_cpu_diagnostic": {
+    "completed": true,
+    "managed_operations": 74,
+    "acceptance": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false,
+      "memory_capture_all_layers": true,
+      "decode_memory_eager_layers_zero": true,
+      "pinned_metadata_bounded": true
+    },
+    "production_native_weights_identical": true,
+    "source_unchanged_before_after": true,
+    "source_manifest_sha256": "2fb76dd9048e7591f3c5ce1fd768b7a7fd30bd322bfd4b1e3c417ae8841174c3",
+    "decode_replays": 99,
+    "top": [
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:124:upload",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 2.390461867,
+        "self_thread_cpu_s": 0.015738965
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:145:<genexpr>",
+        "calls": 19602,
+        "cumulative_thread_cpu_s": 2.2355585330000003,
+        "self_thread_cpu_s": 0.015283596000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/execution.py:172:_addresses",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 2.2198130110000003,
+        "self_thread_cpu_s": 0.006782257000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/execution.py:181:_resolve_refs",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.107743465,
+        "self_thread_cpu_s": 0.022097171000000002
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:502:enter_context",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.096799357,
+        "self_thread_cpu_s": 0.004563958
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:132:__enter__",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.0829308100000001,
+        "self_thread_cpu_s": 0.002947079
+      },
+      {
+        "function": "<built-in method builtins.next>",
+        "calls": 1773,
+        "cumulative_thread_cpu_s": 1.0800565990000002,
+        "self_thread_cpu_s": 0.002659451
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:363:pinned_addresses",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.077397148,
+        "self_thread_cpu_s": 0.0033376060000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:63:get",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 1.0771341460000001,
+        "self_thread_cpu_s": 0.40034720900000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:420:_pin",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.074059542,
+        "self_thread_cpu_s": 0.07577252400000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:117:_record_reservation",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.7531900420000001,
+        "self_thread_cpu_s": 0.043675698000000006
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:108:record_reservation",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.594556195,
+        "self_thread_cpu_s": 0.12837059
+      },
+      {
+        "function": "<method 'get' of 'mappingproxy' objects>",
+        "calls": 544608,
+        "cumulative_thread_cpu_s": 0.36055485000000004,
+        "self_thread_cpu_s": 0.36055485000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:27:_route",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.316232087,
+        "self_thread_cpu_s": 0.06811505200000001
+      },
+      {
+        "function": "<method 'get' of 'dict' objects>",
+        "calls": 188424,
+        "cumulative_thread_cpu_s": 0.235496539,
+        "self_thread_cpu_s": 0.15538775500000002
+      },
+      {
+        "function": "<string>:2:__hash__",
+        "calls": 93744,
+        "cumulative_thread_cpu_s": 0.18693346800000002,
+        "self_thread_cpu_s": 0.12763422800000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:313:_bump_concurrent",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.17005984400000002,
+        "self_thread_cpu_s": 0.088856274
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:152:_record",
+        "calls": 26784,
+        "cumulative_thread_cpu_s": 0.169108835,
+        "self_thread_cpu_s": 0.060636484000000004
+      },
+      {
+        "function": "<method 'join' of 'bytes' objects>",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.13518048900000001,
+        "self_thread_cpu_s": 0.047023798000000006
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:284:_bump",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.133327258,
+        "self_thread_cpu_s": 0.050195527000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/pages.py:147:nbytes_of",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.105846041,
+        "self_thread_cpu_s": 0.021796843
+      },
+      {
+        "function": "<built-in method builtins.any>",
+        "calls": 13608,
+        "cumulative_thread_cpu_s": 0.104081742,
+        "self_thread_cpu_s": 0.053969005
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slots.py:110:pin",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.089552133,
+        "self_thread_cpu_s": 0.020085171000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:35:<genexpr>",
+        "calls": 53568,
+        "cumulative_thread_cpu_s": 0.08815669100000001,
+        "self_thread_cpu_s": 0.062299322000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/memory_graph.py:220:replay_slots",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.07080222600000001,
+        "self_thread_cpu_s": 0.002307827
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slot_guards.py:31:pin",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.06946696200000001,
+        "self_thread_cpu_s": 0.041813736000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:32:replay_bindings",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.06648008500000001,
+        "self_thread_cpu_s": 0.001145159
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/paged.py:255:validate_slot",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.064089009,
+        "self_thread_cpu_s": 0.012072121
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/tests/integration/resident_profile_server.py:94:wrapped",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.062660281,
+        "self_thread_cpu_s": 0.00033269100000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/inference/tests/integration/resident_profile_server.py:29:profiled_call",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.062350976,
+        "self_thread_cpu_s": 0.001044239
+      },
+      {
+        "function": "<built-in method builtins.hash>",
+        "calls": 94302,
+        "cumulative_thread_cpu_s": 0.059677671,
+        "self_thread_cpu_s": 0.059677671
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:261:_cost",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.055687395,
+        "self_thread_cpu_s": 0.032950890000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:25:validate",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.052129225,
+        "self_thread_cpu_s": 0.0005798520000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/execution/graph_ownership.py:8:retain_backend",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.051549373,
+        "self_thread_cpu_s": 0.008755656
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/page_pool.py:68:validate",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.049304690000000005,
+        "self_thread_cpu_s": 0.019802786000000003
+      },
+      {
+        "function": "<built-in method fromkeys>",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.040039107000000004,
+        "self_thread_cpu_s": 0.012769649000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/page_table.py:30:<genexpr>",
+        "calls": 53568,
+        "cumulative_thread_cpu_s": 0.0396781,
+        "self_thread_cpu_s": 0.0396781
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/state/slots.py:57:validate_slot",
+        "calls": 13671,
+        "cumulative_thread_cpu_s": 0.03025579,
+        "self_thread_cpu_s": 0.021812749000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/source-cpu-diagnostic/src/memt_stack/inference/runtime/matrix/ledger.py:305:_dimensions",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.027944935,
+        "self_thread_cpu_s": 0.019595877
+      },
+      {
+        "function": "<method 'to_bytes' of 'int' objects>",
+        "calls": 40176,
+        "cumulative_thread_cpu_s": 0.025857369,
+        "self_thread_cpu_s": 0.025857369
+      }
+    ],
+    "timing_included_in_abba": false,
+    "timer": "cProfile with time.thread_time only inside graph metadata preparation while torch profiler is active",
+    "limitation": "Python and native profilers substantially perturb CPU timing; use call counts and call-tree structure to identify candidates, not these timings as ordinary end-to-end costs.",
+    "patch": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/cpu-diagnostic.patch"
+  },
+  "tests": {
+    "passed": 465,
+    "subtests_passed": 125,
+    "skipped": 0,
+    "gmmr_dependency_revision": "fa4101d8c294612961d3e0fab36cdd8f18b3cfa7"
+  },
+  "findings": [
+    "No stable end-to-end advantage: per-start pooled A/B/B/A throughput 7.013/6.913/5.478/7.001 requests/s on a shared GPU.",
+    "Successful native decode launches are 13 per replay in the backbone configuration, 1 per replay with captured memory; prefill launches are excluded from this count.",
+    "Unprofiled metadata preparation call wall time averages 1.432-1.593 ms per decode replay in candidate starts; it includes waits.",
+    "CPU diagnostic: 99 decode replays call MatrixBindings._addresses 1674 times, PageTable.get 13392 times, and ledger record_reservation 13392 times.",
+    "Immutable snapshot address resolution and grouped pin/accounting are candidates; lease, generation, version and GPU-completion checks remain required."
+  ]
+}

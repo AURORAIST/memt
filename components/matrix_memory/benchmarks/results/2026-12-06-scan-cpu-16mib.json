@@ -1,0 +1,44 @@
+{
+  "device": "cpu",
+  "environment": {
+    "cuda_available": false,
+    "gmmr": "1.2.0",
+    "numpy": "1.26.4",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.7",
+    "torch": null
+  },
+  "repeats": 2,
+  "samples": [
+    {
+      "bytes": 16777216,
+      "checksum_skipped": 0,
+      "checksum_verified": 64,
+      "seconds": 0.073391800004174
+    },
+    {
+      "bytes": 16777216,
+      "checksum_skipped": 0,
+      "checksum_verified": 64,
+      "seconds": 0.07845340001222212
+    }
+  ],
+  "schema": 1,
+  "summary": {
+    "max_seconds": 0.07845340001222212,
+    "median_seconds": 0.07592260000819806,
+    "min_seconds": 0.073391800004174
+  },
+  "workload": {
+    "name": "scan",
+    "page_shape": [
+      256,
+      256
+    ],
+    "shape": [
+      2048,
+      2048
+    ],
+    "size_mib": 16
+  }
+}

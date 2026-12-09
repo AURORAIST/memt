@@ -1,0 +1,511 @@
+{
+  "schema_version": 1,
+  "experiment": "A36 existing MemoryDecodeGraph acceptance and bounded metadata lifecycle",
+  "date": "2026-12-09",
+  "branch": "integration/gmmr-r6.4-update",
+  "completed": true,
+  "acceptance": {
+    "query_tokens_exact": true,
+    "published_states_exact": true,
+    "write_graph_veto": true,
+    "actual_prefill_and_decode_replays": true,
+    "timing_acceptance": false,
+    "memory_capture_all_layers": true,
+    "decode_memory_eager_layers_zero": true,
+    "pinned_metadata_bounded": true
+  },
+  "all_timed_and_correctness_queries_also_have_matching_actual_memory_replays": true,
+  "source_native_and_weights_identical_across_arms": true,
+  "source_unchanged_before_after": true,
+  "measured_python_and_patch_sources_match_worktree": true,
+  "frozen_source_manifest_sha256": "d660410cbb7f089fa8469035c071ef4ebd854842493aceda460e6c99e194879a",
+  "model": "MemT-Qwen3.5-0.8B-Initial",
+  "gpu": "RTX 5090",
+  "fixed_seed": 42,
+  "managed_operations": 584,
+  "workload_operations": 392,
+  "workload": "Four independent users; 10/50/75% writes, 512-token writes, 26-token queries, 32-token generation budget. Includes 48 seed writes and 48 warm queries per arm.",
+  "state_pool_bytes": 251665920,
+  "max_kv_tokens": 8192,
+  "native_max_running_requests": 4,
+  "commit_concurrency_limit": 2,
+  "shared_gpu": true,
+  "timing_acceptance": false,
+  "candidate_flags": [
+    "MEMT_EXPERIMENT_MEMORY_DECODE_GRAPH",
+    "MEMT_EXPERIMENT_SLOT_READ",
+    "MEMT_EXPERIMENT_PADDED_DECODE_QUERY"
+  ],
+  "isolated_graph_switch_causal_attribution": false,
+  "fixes": [
+    "Bound pinned metadata source pool to two fixed-layout buffers; wait for completion before reuse when both are pending.",
+    "Invalidate the cached signature before uploading; a partial failed copy forces the next signature to reload all device tables.",
+    "Record completion even for partial failures; reject further uploads if Event recording cannot confirm source lifetime."
+  ],
+  "metadata_limit": {
+    "buffers": 2,
+    "payload_bytes_per_buffer_current_configuration": 1568,
+    "payload_bytes_current_configuration": 3136,
+    "excludes_allocator_reserved_bytes": true
+  },
+  "rows": [
+    {
+      "mode": "graphs",
+      "workload": "read_mostly",
+      "requests_per_second": [
+        7.138772485112681,
+        6.455353522463772
+      ],
+      "wall_seconds": [
+        2.8016021020011976,
+        3.0982036739587784
+      ],
+      "pooled_requests_per_second": 6.779884206186681,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 1026
+        },
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 1026
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 0,
+        "preparations": 0,
+        "eager_decode_layers": 594
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "cuda_graph_launches": 1617,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761049088,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811494912,
+        "actual_graph_replays": {
+          "prefill": 62,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1195,
+          "2": 74,
+          "3": 36,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 8970,
+        "memory_graph": {
+          "enabled": false,
+          "actual_replays": 0,
+          "prepared_layers": [],
+          "capture_buckets": [],
+          "replay_preparations": 0,
+          "metadata_uploads": 0,
+          "host_metadata_buffers": 0,
+          "host_metadata_bytes": 0,
+          "host_metadata_buffer_limit": 0,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "6a8d5d756d45c9c3aa73cf8e58b25e4e1b587b1bace1a0b2d97a4206b07e1eb3",
+      "whole_memory_gpu_fraction_comparable": false
+    },
+    {
+      "mode": "graphs",
+      "workload": "balanced",
+      "requests_per_second": [
+        6.552732270656909,
+        7.814558412704525
+      ],
+      "wall_seconds": [
+        3.0521619339706376,
+        2.559325676993467
+      ],
+      "pooled_requests_per_second": 7.128234573991626,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 612
+        },
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 636
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 0,
+        "preparations": 0,
+        "eager_decode_layers": 186
+      },
+      "profiled_native_replays": {
+        "prefill": 1,
+        "decode": 31
+      },
+      "cuda_graph_launches": 458,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761049600,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860000768,
+        "actual_graph_replays": {
+          "prefill": 104,
+          "decode": 2540
+        },
+        "native_batch_steps": {
+          "1": 2127,
+          "2": 154,
+          "3": 45,
+          "4": 383
+        },
+        "eager_memory_decode_layer_calls": 15240,
+        "memory_graph": {
+          "enabled": false,
+          "actual_replays": 0,
+          "prepared_layers": [],
+          "capture_buckets": [],
+          "replay_preparations": 0,
+          "metadata_uploads": 0,
+          "host_metadata_buffers": 0,
+          "host_metadata_bytes": 0,
+          "host_metadata_buffer_limit": 0,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "f2b00861039d09540b9fb61e19445cfa56e4dcb220451c2d9737f1687f71d826",
+      "whole_memory_gpu_fraction_comparable": false
+    },
+    {
+      "mode": "graphs",
+      "workload": "write_mostly",
+      "requests_per_second": [
+        10.160649320437061,
+        10.316816040070307
+      ],
+      "wall_seconds": [
+        1.9683781389612705,
+        1.938582593924366
+      ],
+      "pooled_requests_per_second": 10.238137195317153,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 480
+        },
+        {
+          "actual_replays": 0,
+          "preparations": 0,
+          "eager_decode_layers": 480
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 0,
+        "preparations": 0,
+        "eager_decode_layers": 186
+      },
+      "profiled_native_replays": {
+        "prefill": 1,
+        "decode": 31
+      },
+      "cuda_graph_launches": 458,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761049600,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860001280,
+        "actual_graph_replays": {
+          "prefill": 136,
+          "decode": 3382
+        },
+        "native_batch_steps": {
+          "1": 2969,
+          "2": 183,
+          "3": 73,
+          "4": 409
+        },
+        "eager_memory_decode_layer_calls": 20292,
+        "memory_graph": {
+          "enabled": false,
+          "actual_replays": 0,
+          "prepared_layers": [],
+          "capture_buckets": [],
+          "replay_preparations": 0,
+          "metadata_uploads": 0,
+          "host_metadata_buffers": 0,
+          "host_metadata_bytes": 0,
+          "host_metadata_buffer_limit": 0,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "a89d52a0837f23b183d83c492a9c31fb0f89da50f1052646e4e014b97a66d898",
+      "whole_memory_gpu_fraction_comparable": false
+    },
+    {
+      "mode": "memory_graph",
+      "workload": "read_mostly",
+      "requests_per_second": [
+        4.607455268856623,
+        4.706814839528981
+      ],
+      "wall_seconds": [
+        4.340790921007283,
+        4.2491580148926005
+      ],
+      "pooled_requests_per_second": 4.656605097246669,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 171,
+          "preparations": 171,
+          "eager_decode_layers": 0
+        },
+        {
+          "actual_replays": 171,
+          "preparations": 171,
+          "eager_decode_layers": 0
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "profiled_native_replays": {
+        "prefill": 6,
+        "decode": 99
+      },
+      "cuda_graph_launches": 429,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2817636352,
+        "actual_graph_replays": {
+          "prefill": 61,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1194,
+          "2": 73,
+          "3": 37,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 1495,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 1495,
+          "metadata_uploads": 81,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "d1366cbca23414d63c7f0cc372d7daf0fcfef9c3ad283163d268842055cfd2f5",
+      "whole_memory_gpu_fraction_comparable": false
+    },
+    {
+      "mode": "memory_graph",
+      "workload": "balanced",
+      "requests_per_second": [
+        8.198298385251508,
+        8.450392761973553
+      ],
+      "wall_seconds": [
+        2.439530626987107,
+        2.3667538969311863
+      ],
+      "pooled_requests_per_second": 8.322436967878517,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 101,
+          "preparations": 101,
+          "eager_decode_layers": 0
+        },
+        {
+          "actual_replays": 101,
+          "preparations": 101,
+          "eager_decode_layers": 0
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "profiled_native_replays": {
+        "prefill": 1,
+        "decode": 31
+      },
+      "cuda_graph_launches": 86,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007424,
+        "actual_graph_replays": {
+          "prefill": 103,
+          "decode": 2534
+        },
+        "native_batch_steps": {
+          "1": 2108,
+          "2": 162,
+          "3": 46,
+          "4": 383
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2534,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2534,
+          "metadata_uploads": 122,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "02a2aaf369c13a397cad9c30f6af9c15c7a9a2efe66ee17a261b2bd0f46b4828",
+      "whole_memory_gpu_fraction_comparable": false
+    },
+    {
+      "mode": "memory_graph",
+      "workload": "write_mostly",
+      "requests_per_second": [
+        10.46342918113913,
+        8.67662586113704
+      ],
+      "wall_seconds": [
+        1.9114192540291697,
+        2.3050434950273484
+      ],
+      "pooled_requests_per_second": 9.486624780202424,
+      "native_batch_max": 4,
+      "timed_memory_progress": [
+        {
+          "actual_replays": 80,
+          "preparations": 80,
+          "eager_decode_layers": 0
+        },
+        {
+          "actual_replays": 80,
+          "preparations": 80,
+          "eager_decode_layers": 0
+        }
+      ],
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "profiled_native_replays": {
+        "prefill": 1,
+        "decode": 31
+      },
+      "cuda_graph_launches": 86,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007936,
+        "actual_graph_replays": {
+          "prefill": 135,
+          "decode": 3376
+        },
+        "native_batch_steps": {
+          "1": 2950,
+          "2": 191,
+          "3": 74,
+          "4": 409
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 3376,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 3376,
+          "metadata_uploads": 156,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "894c98afd883c5a20a0b9e48946bb2cee6796a1d9764e90fc70a526e593f38ea",
+      "whole_memory_gpu_fraction_comparable": false
+    }
+  ],
+  "tests": {
+    "passed": 462,
+    "subtests_passed": 125,
+    "skipped": 0,
+    "gmmr_dependency_revision": "fa4101d8c294612961d3e0fab36cdd8f18b3cfa7"
+  },
+  "limitations": [
+    "Shared-GPU timing has only two repeats per cell and is descriptive.",
+    "Candidate is the required memory Graph + slot-read + padded-query configuration, not a one-switch ablation.",
+    "Captured GPU work can move under cudaGraphLaunch; Python scope reduction is not removed computation.",
+    "Existing capture feature is baseline engineering, not a new memory algorithm.",
+    "Weights unchanged; Initial memory recall remains untrained (previously 0/8), not reevaluated here."
+  ],
+  "evidence_root": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e36-memory-graph"
+}

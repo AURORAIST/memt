@@ -1,0 +1,4 @@
+# LMCache multi-process (MP) mode: a standalone `lmcache server` owns the KV
+# store and survives SGLang restarts. SGLang dials it at mp_host/mp_port.
+mp_host: 127.0.0.1
+mp_port: 5556

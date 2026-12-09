@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+.ruff_cache/
+
+# Ad-hoc diagnostics stay out of source and reviews; promote maintained tools explicitly.
+tools/diagnostics/*
+!tools/diagnostics/README.md
