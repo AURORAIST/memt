@@ -450,7 +450,9 @@ class MemTMatrixAdapter:
         """Explicit native GMMR path with optional R4 live Page scheduling."""
         try:
             self._verify_parameters()
-            from memt_stack.inference.models.common.gmmr_forward import execute_native_forward
+            from memt_stack.inference.models.common.matrix_memory_forward import (
+                execute_native_forward,
+            )
 
             return execute_native_forward(
                 self, bindings, request, pipeline=pipeline,

@@ -30,7 +30,7 @@ CONFIGS = [
         "backend": "file",
     },
     {"name": "sync_kv", "env": {"MEMT_KV_SYNC": "1"}, "backend": "file"},
-    {"name": "memt_stack.gmmr", "env": {"MEMT_KV_SYNC": "0"}, "backend": "memt_stack.gmmr"},
+    {"name": "memt_stack.matrix_memory", "env": {"MEMT_KV_SYNC": "0"}, "backend": "memt_stack.matrix_memory"},
 ]
 
 

@@ -1,14 +1,21 @@
 """Adapt logical state handles to the unchanged memory snapshot format."""
 
+import os
+
 import torch
 
 from memt_stack.inference.protocol import SessionError
+from memt_stack.inference.runtime import snapshots as snapshot_backend
 from memt_stack.inference.runtime.state.errors import raise_storage_error
-from memt_stack.inference.runtime.state.safetensors import (
-    load_snapshot,
-    save_snapshot,
-    tensor_fingerprint,
-)
+from memt_stack.inference.runtime.state.safetensors import tensor_fingerprint
+
+
+def _backend(options):
+    options = dict(options)
+    backend = options.pop("backend", None)
+    if backend is None:
+        backend = os.environ.get("MEMT_STATE_BACKEND") or None
+    return backend, options
 
 
 def import_state(registry, handle, snapshot_id, **options):
@@ -19,6 +26,7 @@ def import_state(registry, handle, snapshot_id, **options):
 def _import_state(registry, handle, snapshot_id, **options):
     if registry.external_storage:
         raise SessionError("External live-state snapshot import is not supported in R1e")
+    backend, options = _backend(options)
     pool, lease = registry.prepare_import(handle)
     operation = None
     owner = object()
@@ -32,10 +40,11 @@ def _import_state(registry, handle, snapshot_id, **options):
 
     try:
         try:
-            result = load_snapshot(
+            result = snapshot_backend.load_snapshot(
                 pool,
                 lease.slot_id,
                 snapshot_id,
+                backend=backend,
                 before_write=before_write,
                 owner=owner,
                 **options,
@@ -63,20 +72,28 @@ def export_state(registry, handle, snapshot_id, **options):
 def _export_state(registry, handle, snapshot_id, **options):
     if registry.external_storage:
         raise SessionError("External live-state snapshot export is not supported in R1e")
+    backend, options = _backend(options)
     record = registry.resolve(handle)
     if record.destination:
         raise SessionError("A candidate without written content cannot be exported")
     if not record.has_memory and record.gpu_slot is None and record.host_slot is None:
         pool = registry.host_pool if registry.host_pool is not None else registry.pool
-        result = save_snapshot(pool, 0, snapshot_id, has_memory=False, **options)
+        result = snapshot_backend.save_snapshot(
+            pool, 0, snapshot_id, has_memory=False, backend=backend, **options
+        )
         return {**result, "version": record.content_version}
     if registry.host_pool is not None and record.host_version == record.content_version:
         pool, lease = registry.host_pool, record.host_slot
     else:
         pool, lease = registry.pool, record.physical
     pool.validate_access(lease)
-    result = save_snapshot(
-        pool, lease.slot_id, snapshot_id, has_memory=record.has_memory, **options
+    result = snapshot_backend.save_snapshot(
+        pool,
+        lease.slot_id,
+        snapshot_id,
+        has_memory=record.has_memory,
+        backend=backend,
+        **options,
     )
     return {**result, "version": record.content_version}
 

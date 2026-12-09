@@ -34,7 +34,9 @@ def _normalize(text):
     return (
         text.replace("memt_sglang", "memt_stack.inference")
         .replace("memt_training", "memt_stack.training")
-        .replace("gmmr_store", "memt_stack.store")
+        .replace("gmmr_store", "memt_stack.snapshot_store")
+        .replace("memt_stack.gmmr", "memt_stack.matrix_memory")
+        .replace("memt_stack.store", "memt_stack.snapshot_store")
     )
 
 
@@ -54,7 +56,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual({node.name for node in cls.body if isinstance(node, ast.FunctionDef)}, {"__init__"})
         for name in ("model.py", "integration.py", "weights.py"):
             relative = "src/memt_stack/inference/models/qwen/" + name
-            head = "memt/inference/memt_sglang/models/qwen/" + name
+            head = relative
             original = subprocess.check_output(["git", "-C", str(repo), "show", "HEAD:" + head], text=True)
             self.assertEqual(
                 ast.dump(ast.parse(_normalize(original))),
@@ -103,7 +105,7 @@ class WorkflowTests(unittest.TestCase):
         repo = Path(config["memt_repo"])
         for name in ("native.py", "session.py"):
             relative = "src/memt_stack/inference/client/" + name
-            head = "memt/inference/memt_sglang/client/" + name
+            head = relative
             original = subprocess.check_output(["git", "-C", str(repo), "show", "HEAD:" + head], text=True)
             current = (repo / relative).read_text()
             self.assertEqual(
@@ -114,7 +116,7 @@ class WorkflowTests(unittest.TestCase):
     def test_released_memory_math_is_unchanged(self):
         repo = Path(load_config(PROJECT / "configs/personamem_v2.json")["memt_repo"])
         relative = "src/memt_stack/inference/models/qwen/layer.py"
-        head = "memt/inference/memt_sglang/models/qwen/layer.py"
+        head = relative
         original = ast.parse(_normalize(subprocess.check_output(["git", "-C", str(repo), "show", "HEAD:" + head], text=True)))
         current = ast.parse(_normalize((repo / relative).read_text()))
         def methods(tree, class_name, names):
@@ -127,7 +129,7 @@ class WorkflowTests(unittest.TestCase):
                            ("MemTRMSNormGated", {"forward"})):
             self.assertEqual(methods(original, cls, names), methods(current, cls, names))
         relative = "src/memt_stack/inference/models/qwen/ops/packed.py"
-        head = "memt/inference/memt_sglang/models/qwen/ops/packed.py"
+        head = relative
         original = subprocess.check_output(["git", "-C", str(repo), "show", "HEAD:" + head], text=True)
         self.assertEqual(
             ast.dump(ast.parse(_normalize(original))),

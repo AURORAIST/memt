@@ -1,6 +1,6 @@
 # Single distribution for the unified MemT stack.
 # Source packages live under src/memt_stack; component docs and benchmarks
-# remain under components/gmmr.
+# remain under components/matrix_memory.
 
 [build-system]
 requires = ["setuptools>=77", "wheel"]
@@ -35,10 +35,10 @@ dev = [
 ]
 
 [project.scripts]
-memt-gmmr = "memt_stack.gmmr.__main__:main"
+memt-stack = "memt_stack.cli:main"
 
-[project.entry-points."memt_stack.gmmr.adapters"]
-reference = "memt_stack.gmmr.adapters.reference:ReferenceAdapter"
+[project.entry-points."memt_stack.matrix_memory.adapters"]
+reference = "memt_stack.matrix_memory.adapters.reference:ReferenceAdapter"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -51,12 +51,14 @@ include-package-data = false
 version = {attr = "memt_stack.__version__"}
 
 [tool.setuptools.package-data]
-"memt_stack.gmmr" = ["py.typed"]
+"memt_stack.matrix_memory" = ["py.typed"]
+"memt_stack.inference" = ["py.typed"]
+"memt_stack.training" = ["py.typed"]
 "memt_stack.inference._vendor.fla" = ["FLA_LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "src", "components/gmmr", "tests/gmmr", "memt/inference"]
+pythonpath = [".", "src", "components/matrix_memory", "tests/matrix_memory", "memt/inference"]
 
 [tool.ruff]
 line-length = 100
@@ -65,7 +67,7 @@ extend-exclude = [
   "third_party",
   "src/memt_stack/inference/_vendor",
   "tests/inference/integration",
-  "components/gmmr/benchmarks",
+  "components/matrix_memory/benchmarks",
 ]
 
 [tool.ruff.lint]
@@ -74,6 +76,6 @@ select = ["E4", "E7", "E9", "F", "I"]
 # Registry entries install runtime hooks before importing native model classes.
 [tool.ruff.lint.per-file-ignores]
 "src/memt_stack/inference/models/registry/*.py" = ["E402"]
-"src/memt_stack/gmmr/__init__.py" = ["E402"]
-"src/memt_stack/gmmr/execution/compute_scope.py" = ["E741"]
-"src/memt_stack/gmmr/planning/update_compiler.py" = ["E731"]
+"src/memt_stack/matrix_memory/__init__.py" = ["E402"]
+"src/memt_stack/matrix_memory/execution/compute_scope.py" = ["E741"]
+"src/memt_stack/matrix_memory/planning/update_compiler.py" = ["E731"]

@@ -433,7 +433,7 @@ class Flow:
         self.save()
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs/personamem_v2.json")
     parser.add_argument("--run-root", type=Path)
@@ -441,7 +441,7 @@ def main():
     actions.add_argument("--check", action="store_true", help="Check requirements without training or publishing a report")
     actions.add_argument("--prepare-data", action="store_true", help="Download/validate configured data without loading a model")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="Override a configured parameter; repeat as needed")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     config = load_config(args.config, args.set)
     root = Path(args.run_root or config["run_root"])
     config["run_root"] = str(root)

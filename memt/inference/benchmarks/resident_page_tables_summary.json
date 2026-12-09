@@ -12,7 +12,7 @@
   "allowed_source_differences": [
     "src/memt_stack/inference/runtime/matrix/execution.py",
     "src/memt_stack/inference/runtime/matrix/pages.py",
-    "inference/tests/matrix/test_gmmr_vabp.py",
+    "inference/tests/matrix/test_matrix_memory_vabp.py",
     "inference/tests/matrix/test_resident_address_tables.py"
   ],
   "tests": {

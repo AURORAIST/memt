@@ -52,7 +52,7 @@ The management layer is out-of-tree. SGLang needs code changes for exactly three
 Requirements: Linux, NVIDIA CUDA, Python 3.11 or newer, an SGLang checkout when patched features are needed, and one GPU large enough for the chosen checkpoint. The adapted 0.5B shell runs on a single 24 GB card.
 
 ```bash
-git clone -b memt-main https://github.com/AURORAIST/memt_stack.gmmr.git
+git clone -b memt-main https://github.com/AURORAIST/memt_stack.matrix_memory.git
 cd gmmr
 python -m venv .venv && . .venv/bin/activate
 pip install -e 'inference[server]'

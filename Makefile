@@ -4,7 +4,7 @@ PY := $(abspath $(VENV))/bin/python
 PIP := $(PY) -m pip
 
 .PHONY: help venv install install-server install-client apply-patches \
-	test test-gmmr test-store test-inference test-training lint verify clean
+	test test-architecture test-matrix-memory test-snapshot-store test-inference test-training lint verify clean
 
 help:
 	@echo "make install        创建 .venv 并安装 memt-stack（含 dev/client 依赖）"
@@ -30,13 +30,16 @@ install-server: venv
 apply-patches:
 	$(PY) memt/inference/tools/apply_sglang_patch.py third_party/sglang decode-owners --apply
 
-test: test-gmmr test-store test-inference test-training
+test: test-architecture test-matrix-memory test-snapshot-store test-inference test-training
 
-test-gmmr:
-	$(PY) -m pytest tests/gmmr -q
+test-architecture:
+	$(PY) -m pytest tests/test_architecture.py -q
 
-test-store:
-	$(PY) -m pytest tests/store -q
+test-matrix-memory:
+	$(PY) -m pytest tests/matrix_memory -q
+
+test-snapshot-store:
+	$(PY) -m pytest tests/snapshot_store -q
 
 test-inference:
 	$(PY) -m pytest tests/inference -q

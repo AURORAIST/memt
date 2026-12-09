@@ -46,7 +46,7 @@ class MemoryRuntime:
         gmmr_pipeline=False,
         gmmr_retain_backed_outputs=False,
         gmmr_compute_envelope=None,
-        gmmr_vabp=False,
+        matrix_memory_vabp=False,
         gmmr_ready_window=8,
     ):
         self.pool = pool
@@ -68,28 +68,28 @@ class MemoryRuntime:
         self.gmmr_native = gmmr_native
         self.gmmr_pipeline = gmmr_pipeline
         self.gmmr_retain_backed_outputs = gmmr_retain_backed_outputs
-        if type(gmmr_vabp) is not bool:
-            raise TypeError("gmmr_vabp must be boolean")
+        if type(matrix_memory_vabp) is not bool:
+            raise TypeError("matrix_memory_vabp must be boolean")
         if type(gmmr_ready_window) is not int or gmmr_ready_window <= 0:
             raise ValueError("gmmr_ready_window must be a positive integer")
-        if gmmr_vabp and not (gmmr_native and gmmr_pipeline):
+        if matrix_memory_vabp and not (gmmr_native and gmmr_pipeline):
             raise ValueError("GMMR VABP requires native GMMR execution and the two-slot pipeline")
-        if gmmr_retain_backed_outputs and not gmmr_vabp:
+        if gmmr_retain_backed_outputs and not matrix_memory_vabp:
             raise ValueError(
                 "GMMR backed-output retention requires VABP live Page execution"
             )
-        if gmmr_vabp:
+        if matrix_memory_vabp:
             try:
-                from memt_stack.gmmr.planning.live_pages import (  # noqa: F401
+                from memt_stack.matrix_memory.planning.live_pages import (  # noqa: F401
                     execute_live_page_pipeline,
                 )
             except ImportError as exc:
                 raise RuntimeError("GMMR R4 requires the R3 live Page pipeline API") from exc
-        self.gmmr_vabp = gmmr_vabp
+        self.matrix_memory_vabp = matrix_memory_vabp
         self.gmmr_ready_window = gmmr_ready_window
         self.last_gmmr_page_report = None
         if gmmr_compute_envelope is not None:
-            from memt_stack.gmmr.execution.compute_scope import ExternalCudaEnvelope
+            from memt_stack.matrix_memory.execution.compute_scope import ExternalCudaEnvelope
 
             if not gmmr_native or not isinstance(gmmr_compute_envelope, ExternalCudaEnvelope):
                 raise ValueError("Managed compute requires native GMMR and an ExternalCudaEnvelope")
@@ -186,14 +186,18 @@ class MemoryRuntime:
             ),
         )
         if self.external_storage:
-            from memt_stack.inference.runtime.matrix.gmmr_backend import GMMRMemoryStatePool
+            from memt_stack.inference.runtime.matrix.matrix_memory_backend import (
+                GMMRMemoryStatePool,
+            )
 
             self._matrix_bridge = GMMRMemoryStatePool(
                 gmmr_runtime, self._matrix_contract, groups,
                 page_bytes=gmmr_page_bytes,
             )
             if self.gmmr_native:
-                from memt_stack.inference.runtime.matrix.gmmr_head_plan import HeadPagePolicy
+                from memt_stack.inference.runtime.matrix.matrix_memory_head_plan import (
+                    HeadPagePolicy,
+                )
 
                 if (
                     gmmr_runtime.device_pool is None
@@ -686,7 +690,7 @@ class MemoryRuntime:
             result = adapter.execute_gmmr_native(
                 bindings, request, pipeline=self.gmmr_pipeline,
                 compute_envelope=self.gmmr_compute_envelope,
-                live_schedule=self.gmmr_vabp,
+                live_schedule=self.matrix_memory_vabp,
                 ready_window=self.gmmr_ready_window,
             )
             if self._matrix_step is not None:
