@@ -135,6 +135,8 @@ def _query_head(reader, matrix_id, callback, stream):
     region = backend.contract.descriptors[matrix_id].region
     if not covers(step.access.reads, region):
         raise ValueError("Native query exceeds declared access")
+    if step.native_dispatch is not None:
+        return step.native_dispatch.query_head(reader, matrix_id, callback, stream)
     head = backend._heads[matrix_id]
     coordinate = (head.start // (head.rows * head.columns),)
     handle = backend._slot(reader.object_id).handle
@@ -389,10 +391,11 @@ def execute_native_forward(
                     scope.advance(2 * index + 2)
                 return prepared(index, tile_scope)
 
-            if writer is not None and pipeline:
-                from memt_stack.inference.models.common.matrix_memory_head_scan import (
-                    launch_prepared_head,
-                )
+            from memt_stack.inference.models.common.matrix_memory_head_scan import (
+                launch_prepared_head,
+            )
+
+            if writer is not None and (pipeline or step.native_dispatch is not None):
                 writer.write_native_heads(
                     (descriptor.matrix_id for descriptor in descriptors),
                     prepare_scan, consume, stream=stream,
@@ -413,6 +416,7 @@ def execute_native_forward(
                         writer.write_native_head(
                             descriptor.matrix_id, operand,
                             stream=stream, read_callback=consume_one,
+                            launch_fn=launch_prepared_head,
                         )
                     else:
                         _query_head(reader, descriptor.matrix_id, consume_one, stream)

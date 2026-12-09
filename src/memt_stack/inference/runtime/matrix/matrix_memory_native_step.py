@@ -166,6 +166,10 @@ def stage_prepared_heads(
             launch_fn(operands, src, out.reshape(shape))
 
         protected = writer.transaction._completion is not None
+        if step.native_dispatch is not None:
+            if authority is not None or not protected:
+                raise ValueError("coordinated native dispatch cannot bypass transaction authorization")
+            authority = step.native_dispatch.authorize_update(writer, plan, coordinates)
         if authority is not None:
             if not protected:
                 raise ValueError("coordinated native execution requires a transaction envelope")
@@ -231,4 +235,6 @@ def stage_prepared_heads(
         return report
     except BaseException:
         step._failed = True
+        if authority is not None:
+            authority.abort()
         raise

@@ -111,12 +111,15 @@ class MemoryRuntime:
                 raise ValueError("Backing coordinator requires external matrix storage")
             if not callable(tenant_resolver):
                 raise TypeError("tenant_resolver must be a trusted worker callable")
-            # Native automatic Grant dispatch is a separate opt-in integration.
-            if gmmr_native:
-                raise ValueError("Coordinated native service dispatch is not enabled yet")
+            if gmmr_native and (
+                gmmr_pipeline or matrix_memory_vabp or gmmr_retain_backed_outputs
+                or gmmr_compute_envelope is not None
+            ):
+                raise ValueError("Coordinated native dispatch requires the exclusive serial state window")
             if pool.matrix_delegate is not None or pool._slots._allocated:
                 raise ValueError("Backing coordination must precede slot allocation")
         self.backing_coordinator = backing_coordinator
+        self.coordinated_native = backing_coordinator is not None and gmmr_native
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -304,6 +307,12 @@ class MemoryRuntime:
         plan = StepPlan.from_batch(batch)
         if self.gmmr_native and len(plan.samples) > 1:
             raise ValueError("Native GMMR R2c supports one memory sample per forward")
+        if self.coordinated_native and plan.samples:
+            c = self.backing_coordinator
+            if c.frozen or c.physical.frozen or c.snapshot()["state"] != "idle":
+                raise SessionError("Coordinated native worker requires recovery")
+            if self._matrix_bridge.runtime.device_pool.stats().allocated_bytes:
+                raise SessionError("Untracked native DevicePool allocation")
         if self.external_storage:
             if graph:
                 raise ValueError("GMMR reference mode does not support graph capture")
@@ -419,6 +428,19 @@ class MemoryRuntime:
                             consumer=self._matrix_contract.compatibility,
                             tenant_id=tenant_id,
                         )
+                if self.coordinated_native:
+                    from memt_stack.inference.runtime.matrix.native_dispatch import NativeDispatch
+
+                    sample = plan.samples[0]
+                    binding = resolved[sample.request.rid]
+                    prepared = self.worker_sessions.requests[sample.request.rid]
+                    matrix_step.native_dispatch = NativeDispatch(
+                        self.backing_coordinator, matrix_step, sample.request,
+                        prepared, binding, self.worker_sessions,
+                        write_operation=writes.get(sample.request.rid),
+                    )
+                    if matrix_step._writer is not None:
+                        matrix_step._writer.reserve_native_update()
         except BaseException as error:
             # No model layer has started, so cancellation can preserve contents.
             if self.external_storage:

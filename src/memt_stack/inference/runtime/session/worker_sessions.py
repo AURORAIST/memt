@@ -186,8 +186,10 @@ class WorkerSessions:
         incarnation = self.incarnations[session]
         # The first commit initializes this destination from Published.
         # Later commits continue from its confirmed contents.
-        candidate = self.states.create_destination(
-            base_version, tenant_id=self.states.resolve(published).tenant_id,
+        tenant_id = self.states.resolve(published).tenant_id
+        candidate = (
+            self.states.create_destination(base_version) if tenant_id is None
+            else self.states.create_destination(base_version, tenant_id=tenant_id)
         )
         try:
             self.require(session)

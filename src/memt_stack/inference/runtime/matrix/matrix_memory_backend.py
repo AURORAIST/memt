@@ -405,6 +405,7 @@ class GMMRMemoryStep:
         self._readers = {}
         self._native_query_leases = []
         self._compute_scopes = []
+        self.native_dispatch = None
         self.last_page_report = None
         self._writer = None
         self._source = None
@@ -518,6 +519,8 @@ class GMMRMemoryStep:
         if completion is not None:
             completion.synchronize()
         errors = []
+        if self.native_dispatch is not None:
+            self.native_dispatch.close()
         for lease in tuple(self._native_query_leases):
             try:
                 lease.close(wait=True)
