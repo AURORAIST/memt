@@ -48,6 +48,8 @@ class MemoryRuntime:
         gmmr_compute_envelope=None,
         matrix_memory_vabp=False,
         gmmr_ready_window=8,
+        backing_coordinator=None,
+        tenant_resolver=None,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -100,6 +102,21 @@ class MemoryRuntime:
             value is not None for value in (host_pool, transfer_engine, tenancy)
         ):
             raise ValueError("GMMR reference mode owns storage; no native migration or tenancy")
+        if (backing_coordinator is None) != (tenant_resolver is None):
+            raise ValueError("Backing coordinator and trusted tenant resolver must be supplied together")
+        if backing_coordinator is not None:
+            from memt_stack.inference.runtime.state_coordination import StateCoordinator
+
+            if not self.external_storage or not isinstance(backing_coordinator, StateCoordinator):
+                raise ValueError("Backing coordinator requires external matrix storage")
+            if not callable(tenant_resolver):
+                raise TypeError("tenant_resolver must be a trusted worker callable")
+            # Native automatic Grant dispatch is a separate opt-in integration.
+            if gmmr_native:
+                raise ValueError("Coordinated native service dispatch is not enabled yet")
+            if pool.matrix_delegate is not None or pool._slots._allocated:
+                raise ValueError("Backing coordination must precede slot allocation")
+        self.backing_coordinator = backing_coordinator
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -118,7 +135,8 @@ class MemoryRuntime:
         self.plan: StepPlan | None = None
         self._layers: set[int] = set()
         self.worker_sessions = WorkerSessions(
-            pool, host_pool=host_pool, metrics=self.metrics, tracer=self.tracer
+            pool, host_pool=host_pool, metrics=self.metrics, tracer=self.tracer,
+            tenant_resolver=tenant_resolver,
         )
         self._state_lock = self.worker_sessions._state_lock
         self._execution_stream = None
@@ -217,6 +235,17 @@ class MemoryRuntime:
                 # backend. MemoryRuntime's explicit option is authoritative;
                 # the default therefore cannot inherit a stale opt-in flag.
                 gmmr_runtime.retain_backed_outputs = self.gmmr_retain_backed_outputs
+            if backing_coordinator is not None:
+                caps = {
+                    "host": gmmr_runtime.page_store.cache.capacity_bytes,
+                    "ssd": gmmr_runtime.budget.storage_bytes,
+                }
+                if backing_coordinator.physical.budgets.get("hbm") != gmmr_runtime.device_pool.capacity_bytes:
+                    raise ValueError("Coordinator HBM capacity differs from actual DevicePool")
+                gmmr_runtime.configure_backing_tenants(
+                    {tenant: caps for tenant in backing_coordinator.physical.tenants},
+                    authority=backing_coordinator.physical,
+                )
             self._matrix_ledger = None
             pool.install_external_backend(self._matrix_bridge)
             return
@@ -369,11 +398,13 @@ class MemoryRuntime:
                 )
                 for sample in plan.samples:
                     binding = resolved[sample.request.rid]
-                    tenant_id = (
-                        None
-                        if self.tenancy is None
-                        else self.tenancy.tenant_for_session(sample.request.session)
-                    )
+                    if self.external_storage:
+                        tenant_id = self.worker_sessions.states.inspect(binding.handle).tenant_id
+                    else:
+                        tenant_id = (
+                            None if self.tenancy is None
+                            else self.tenancy.tenant_for_session(sample.request.session)
+                        )
                     if sample.request.operation == "commit":
                         matrix_step.add_writer(
                             binding.slot_id,

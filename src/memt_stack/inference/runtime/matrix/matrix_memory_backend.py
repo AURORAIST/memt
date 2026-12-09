@@ -264,6 +264,8 @@ class GMMRMemoryStatePool:
         if source == destination:
             raise ValueError("Source and destination must differ")
         slot = self._check_mutable(destination)
+        if self._slot(source).tenant_id != slot.tenant_id:
+            raise ValueError("cross-tenant backing copy is forbidden")
         with self._snapshot(source) as snap:
             with self._snapshot(destination, confirmed=False):
                 with slot.handle.begin_transaction() as tx:
@@ -432,6 +434,9 @@ class GMMRMemoryStep:
     def add_writer(self, source, target, plan, *, consumer=None, owner=None, tenant_id=None):
         self._ensure_active()
         self._check_consumer(consumer)
+        if (self.pool._slot(source).tenant_id != tenant_id
+                or self.pool._slot(target).tenant_id != tenant_id):
+            raise ValueError("writer backing tenant mismatch")
         if self._writer is not None:
             if (source, target, plan) == (self._source, self._writer.target, self._writer.plan):
                 return
@@ -442,8 +447,6 @@ class GMMRMemoryStep:
             d = self.pool.contract.descriptors[region.matrix_id]
             if not d.region.contains(region) or not covers(self.access.writes, region):
                 raise ValueError("Update plan exceeds declared access")
-        if self.pool._slot(target).tenant_id != tenant_id:
-            raise ValueError("writer backing tenant mismatch")
         self.add_reader(source, consumer=consumer, tenant_id=tenant_id)
         snap = self._readers[source].snapshot
         slot = self.pool._check_mutable(target)

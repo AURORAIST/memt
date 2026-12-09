@@ -10,11 +10,11 @@ class StateStorage:
     def __init__(self, registry):
         self.registry = registry
 
-    def create_empty(self, *, materialize=True):
+    def create_empty(self, *, materialize=True, tenant_id=None):
         registry = self.registry
         handle = StateHandle(registry._next_state_id)
         registry._next_state_id += 1
-        record = StateRecord(handle, content_origin=(handle.state_id, 0))
+        record = StateRecord(handle, content_origin=(handle.state_id, 0), tenant_id=tenant_id)
         registry.records[handle] = record
         try:
             if materialize:
@@ -42,7 +42,9 @@ class StateStorage:
             return
         pool = registry.host_pool if registry.host_pool is not None else registry.pool
         try:
-            physical = pool.take_slot()
+            physical = (pool.take_slot(tenant_id=record.tenant_id)
+                        if registry.external_storage and record.tenant_id is not None
+                        else pool.take_slot())
         except CapacityError as error:
             raise CapacityError(
                 f"Materialized state budget exhausted: all {pool.capacity} slots "
@@ -63,7 +65,7 @@ class StateStorage:
         else:
             record.host_slot, record.host_version = physical, record.content_version
 
-    def create_destination(self, content_version):
+    def create_destination(self, content_version, *, tenant_id=None):
         """Allocate a candidate that owns only a future write destination.
 
         The first commit initializes it from Published without a bundle copy.
@@ -71,7 +73,7 @@ class StateStorage:
         """
         if type(content_version) is not int or content_version < 0:
             raise ValueError("Destination base version must be a non-negative int")
-        handle = self.create_empty(materialize=False)
+        handle = self.create_empty(materialize=False, tenant_id=tenant_id)
         record = self.registry.records[handle]
         record.content_version = content_version
         record.destination = True
@@ -87,14 +89,14 @@ class StateStorage:
             and original.host_slot is None
             and original.external_slot is None
         ):
-            handle = registry.create_empty(materialize=False)
+            handle = registry.create_empty(materialize=False, tenant_id=original.tenant_id)
             registry.records[handle].content_version = original.content_version
             registry.records[handle].content_origin = original.content_origin or (
                 original.handle.state_id,
                 original.content_version,
             )
             return handle
-        handle = registry.create_empty()
+        handle = registry.create_empty(tenant_id=original.tenant_id)
         try:
             destination = registry.resolve(handle)
             if registry.external_storage:

@@ -46,6 +46,8 @@ class StateRecord:
     # Clones retain published content identity; every successful write starts
     # a new identity independently of physical slot reuse or transaction IDs.
     content_origin: tuple[int, int] | None = None
+    # Immutable logical ownership, independent of slot generation and content version.
+    tenant_id: str | None = None
 
     @property
     def physical(self) -> PhysicalSlotLease:

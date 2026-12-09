@@ -70,8 +70,19 @@ class StateRegistry:
         self.reclaimer = StateReclaimer(self)
 
     @state_locked
-    def create_empty(self, *, materialize=True) -> StateHandle:
-        return self.storage.create_empty(materialize=materialize)
+    def create_empty(self, *, materialize=True, tenant_id=None) -> StateHandle:
+        self._validate_tenant(tenant_id)
+        return self.storage.create_empty(materialize=materialize, tenant_id=tenant_id)
+
+    def _validate_tenant(self, tenant_id):
+        if tenant_id is None:
+            return
+        if not self.external_storage or not isinstance(tenant_id, str) or not tenant_id:
+            raise SessionError("Tenant identity requires external state storage")
+        runtime = getattr(self.pool.matrix_delegate, "runtime", None)
+        limits = getattr(runtime, "_backing_limits", None)
+        if limits is None or tenant_id not in limits:
+            raise SessionError("Unregistered backing tenant")
 
     @state_locked
     def materialize(self, handle: StateHandle) -> None:
@@ -123,8 +134,9 @@ class StateRegistry:
         return self.storage.clone(source)
 
     @state_locked
-    def create_destination(self, content_version: int) -> StateHandle:
-        return self.storage.create_destination(content_version)
+    def create_destination(self, content_version: int, *, tenant_id=None) -> StateHandle:
+        self._validate_tenant(tenant_id)
+        return self.storage.create_destination(content_version, tenant_id=tenant_id)
 
     @state_locked
     def materialize_destination(self, handle: StateHandle) -> None:
@@ -136,7 +148,8 @@ class StateRegistry:
         require_idle(record)
         if self.external_storage:
             if record.external_slot is None:
-                record.external_slot = self.pool.take_slot()
+                record.external_slot = (self.pool.take_slot(tenant_id=record.tenant_id)
+                                        if record.tenant_id is not None else self.pool.take_slot())
             return
         if self.host_pool is not None:
             # A Host-backed candidate imports into a Host destination, so an

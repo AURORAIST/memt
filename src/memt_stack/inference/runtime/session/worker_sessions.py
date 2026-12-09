@@ -50,8 +50,11 @@ class PreparedRequest:
 
 
 class WorkerSessions:
-    def __init__(self, pool, *, host_pool=None, metrics=None, tracer=None):
+    def __init__(self, pool, *, host_pool=None, metrics=None, tracer=None, tenant_resolver=None):
         self.pool = pool
+        if tenant_resolver is not None and not callable(tenant_resolver):
+            raise TypeError("tenant_resolver must be a trusted worker callable")
+        self._tenant_resolver = tenant_resolver
         self.metrics = metrics or RuntimeMetrics()
         self.tracer = tracer or RuntimeTracer()
         self.states = StateRegistry(pool, host_pool=host_pool)
@@ -90,12 +93,18 @@ class WorkerSessions:
             raise SessionError("Session is closing")
         if len(self.sessions) >= self.pool.max_sessions:
             raise CapacityError("MemT session capacity exhausted")
+        tenant_id = None if self._tenant_resolver is None else self._tenant_resolver(session)
+        if self._tenant_resolver is not None and (not isinstance(tenant_id, str) or not tenant_id):
+            raise SessionError("Session has no trusted tenant identity")
+        self.states._validate_tenant(tenant_id)
         if source is not None:
             self.require(source)
+            if self.states.resolve(self.sessions[source]).tenant_id != tenant_id:
+                raise SessionError("Cross-tenant state clone is forbidden")
         handle = (
             self.states.clone(self.sessions[source])
             if source is not None
-            else self.states.create_empty(materialize=False)
+            else self.states.create_empty(materialize=False, tenant_id=tenant_id)
         )
         try:
             self._next_incarnation += 1
@@ -177,7 +186,9 @@ class WorkerSessions:
         incarnation = self.incarnations[session]
         # The first commit initializes this destination from Published.
         # Later commits continue from its confirmed contents.
-        candidate = self.states.create_destination(base_version)
+        candidate = self.states.create_destination(
+            base_version, tenant_id=self.states.resolve(published).tenant_id,
+        )
         try:
             self.require(session)
             if (
@@ -482,7 +493,9 @@ class WorkerSessions:
         elif not close:
             raise SessionError("Session is closing")
         # Reserve an independent EMPTY record before changing the current session.
-        replacement = None if close else self.states.create_empty(materialize=False)
+        replacement = None if close else self.states.create_empty(
+            materialize=False, tenant_id=self.states.inspect(self.sessions[session]).tenant_id,
+        )
         if close:
             self.closing.add(session)
         try:

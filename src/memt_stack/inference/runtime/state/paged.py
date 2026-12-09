@@ -219,14 +219,19 @@ class PagedStatePool(StatePool):
             )
         self.matrix_delegate = backend
 
-    def take_slot(self):
+    def take_slot(self, *, tenant_id=None):
+        if tenant_id is not None and not self.external_storage:
+            raise ValueError("Tenant backing slot requires external storage")
         bundle = self._slots.take_slot()
         if self.external_storage and self.matrix_delegate is None:
             self._slots.return_slot(bundle)
             raise RuntimeError("Install an external backend before allocating state slots")
         if self.matrix_delegate is not None:
             try:
-                self.matrix_delegate.create(bundle.slot_id)
+                if tenant_id is None:
+                    self.matrix_delegate.create(bundle.slot_id)
+                else:
+                    self.matrix_delegate.create(bundle.slot_id, tenant_id=tenant_id)
                 if self.external_storage:
                     self._external_versions[(bundle.slot_id, bundle.generation)] = None
             except BaseException:
