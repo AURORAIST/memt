@@ -60,7 +60,11 @@ def _audit(runtime, group, lanes):
     if residency is not None:
         if residency.coordinator is not group.coordinator:
             raise RuntimeError("foreign residency coordinator")
-        residency.assert_tracked(prepared_windows=windows)
+        outputs = tuple(
+            (coordinate, record) for lane in lanes
+            for coordinate, record in lane.authority._outputs.items()
+        )
+        residency.assert_tracked(prepared_windows=windows, prepared_outputs=outputs)
         return
     with manager._lock, ledger._lock, pool._lock:
         if ledger.frozen or manager._records or manager._backed_candidates:
@@ -114,6 +118,7 @@ def _cleanup(group, lanes):
                 for key, resource in sorted(a._resources.values(),
                                             key=lambda pair: pair[0].pool != "hbm"):
                     resource.close()
+                a._release_outputs()
                 a._done = True
         except BaseException as exc:
             lane.transaction._device_candidate_failed = True
@@ -121,7 +126,7 @@ def _cleanup(group, lanes):
             state = group._lanes.get(a.operation)
             if state is not None and state.state in ("started", "retiring"):
                 group.unknown(a.grant)
-            for claim in a._resources:
+            for claim in (*a._resources, *(record.claim for record in a._outputs.values())):
                 if claim in c.physical._claims:
                     c.physical.uncertain(claim)
     if c._group is group and all(l.state == "selected" for l in group._lanes.values()):
@@ -165,6 +170,21 @@ def prepare_native_group(group, lanes):
                         lane.transfer, *lane.staging_geometry, lane.stream, slots=1,
                     ):
                         raise ResourceBudgetExceeded("native group pinned staging unavailable")
+            # Required windows/staging first; exclusive resident claims next.
+            used_residents = set()
+            for lane in lanes:
+                lane.authority.bind_group_inputs(used_residents)
+            # Deterministic round-robin optional output admission, no eviction.
+            coordinates = [iter(sorted(lane.coordinates)) for lane in lanes]
+            active = set(range(len(lanes)))
+            while active:
+                for i in sorted(active):
+                    coordinate = next(coordinates[i], None)
+                    if coordinate is None:
+                        active.remove(i)
+                        continue
+                    lane = lanes[i]
+                    lane.authority.prepare_group_output(lane.transaction, coordinate, lane.alignment)
             _audit(runtime, group, lanes)
             grants = group.authorize({
                 lane.authority.operation: lane.authority.authorization_binding() for lane in lanes

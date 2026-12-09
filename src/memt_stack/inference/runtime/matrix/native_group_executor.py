@@ -31,6 +31,8 @@ class NativeGroupReport:
     max_pending: int
     async_dma: bool
     receipts: tuple
+    resident_hits: tuple = ()
+    retained_outputs: tuple = ()
 
 
 def stage_native_group(group, updates, *, async_dma=True):
@@ -67,6 +69,11 @@ def stage_native_group(group, updates, *, async_dma=True):
                 if summary.tile_count != len(coords) or not coords:
                     raise ValueError("group plan coverage mismatch")
                 tile_entries = per_plan = max_inputs = max_input = 0
+                # Track only already-resident identities, bounded by the
+                # physical ledger, rather than retaining every cold Page ID.
+                resident_ids = (set(u.authority.residency._resident)
+                                if u.authority.residency is not None else set())
+                input_versions = set()
                 alignment = max(rt.device_pool.alignment, np.dtype(spec.target.dtype).alignment)
                 for transition, plan in admission.iter_page_plans():
                     tile = plan.tile(transition.coordinate)
@@ -77,10 +84,13 @@ def stage_native_group(group, updates, *, async_dma=True):
                                    + len(transition.source_fragments))
                     max_inputs = max(max_inputs, len(tile.input_pages))
                     for page in tile.input_pages:
+                        if page.page_version_id in resident_ids:
+                            input_versions.add(page.page_version_id)
                         max_input = max(max_input, page.byte_length)
                         alignment = max(alignment, np.dtype(page.dtype).alignment)
                         if 4 * page.byte_length > host_window(rt):
                             raise ResourceBudgetExceeded("group input exceeds pageable Host window")
+                u.authority.input_versions = frozenset(input_versions)
                 extra = max(0, per_plan - tx._completion.tile_entries)
                 if extra:
                     if not rt._try_reserve_planning_entries(extra):
@@ -135,8 +145,11 @@ def stage_native_group(group, updates, *, async_dma=True):
                 for u in updates:
                     u.authority.finish()
                     u.authority.retire()
-            return NativeGroupReport(tuple(counts), peak, use_dma,
-                                     tuple(u.authority.receipt for u in updates))
+            return NativeGroupReport(
+                tuple(counts), peak, use_dma, tuple(u.authority.receipt for u in updates),
+                tuple(sum(w.hits for w in u.authority.windows) for u in updates),
+                tuple(sum(w.adoptable for w in u.authority.windows) for u in updates),
+            )
         except BaseException:
             for u in updates:
                 u.transaction._device_candidate_failed = True

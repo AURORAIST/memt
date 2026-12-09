@@ -75,9 +75,11 @@ class ResidencyAuthority:
         self._outputs = {}
         self._candidates = {}
 
-    def prepare_output(self, op, tx, coordinate, size, alignment):
+    def prepare_output(self, op, tx, coordinate, size, alignment, *, group=None):
         """Optional output extent reserved before the current Grant starts."""
-        self.coordinator.validate_selection(op)
+        if group is not None and group.coordinator is not self.coordinator:
+            raise ValueError("foreign candidate group")
+        (self.coordinator if group is None else group).validate_selection(op)
         if op.owner.transaction != tx.transaction_id or op.owner.tenant != tx.backing_tenant:
             raise RuntimeError("candidate transaction owner mismatch")
         p = self.ledger
@@ -223,7 +225,7 @@ class ResidencyAuthority:
             # Never refund unknown upload work or drop the only buffer owner.
             raise
 
-    def assert_tracked(self, *, prepared_windows=()):
+    def assert_tracked(self, *, prepared_windows=(), prepared_outputs=()):
         """At a pre-launch boundary, match identities, not just total bytes.
 
         No concurrent allocations are permitted by the worker's execution
@@ -234,7 +236,11 @@ class ResidencyAuthority:
             def fail():
                 raise RuntimeError("untracked or uncertain resident HBM allocation")
 
-            if self._failed or self._outputs or self.ledger.frozen:
+            if self._failed or self.ledger.frozen:
+                fail()
+            prepared_outputs = tuple(prepared_outputs)
+            output_ids = [record.buffer.allocation_id for _, record in prepared_outputs]
+            if len(set(output_ids)) != len(output_ids) or set(output_ids) != set(self._outputs):
                 fail()
             if (set(self._resident) != set(manager._records)
                     or set(self._candidates) != set(manager._backed_candidates)):
@@ -267,6 +273,25 @@ class ResidencyAuthority:
                         fail()
                     claims.add(record.claim)
                     expected[record.key.extent] = buffer.byte_length
+            for coordinate, record in prepared_outputs:
+                buffer, key = record.buffer, record.key
+                entry = self._outputs.get(buffer.allocation_id)
+                claim = self.ledger._claims.get(record.claim)
+                allocation = self.pool._allocations.get(key.extent)
+                if (entry is None or entry[0] != coordinate or entry[1] is not record
+                        or buffer.closed or buffer.pool_id != self.pool.pool_id
+                        or key.pool != "hbm" or key.epoch != self.pool.pool_id
+                        or key.extent != buffer.allocation_id or key.generation != buffer.generation
+                        or allocation is None or allocation.generation != buffer.generation
+                        or allocation.length != buffer.byte_length or allocation.offset != buffer.offset
+                        or claim is None or claim.owner != record.owner or claim.role != "candidate"
+                        or claim.pool != "hbm" or claim.state != "active" or claim.grant is not None
+                        or claim.holders or claim.nbytes != buffer.byte_length or claim.allocation != key
+                        or self.ledger._allocations.get(key) != record.claim
+                        or record.claim in claims or key.extent in expected):
+                    fail()
+                claims.add(record.claim)
+                expected[key.extent] = buffer.byte_length
             audit_prepared_windows(self.runtime, self.ledger, prepared_windows, expected, claims)
             assert_hbm_inventory(self.runtime, self.ledger, expected, claims)
 

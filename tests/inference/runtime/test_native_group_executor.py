@@ -15,7 +15,8 @@ from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec, compil
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 @pytest.mark.parametrize("fail", [False, True])
-def test_group_stages_two_real_transactions(device, fail):
+@pytest.mark.parametrize("warm", [False, True])
+def test_group_stages_two_real_transactions(device, fail, warm):
     cuda = device.startswith("cuda")
     if cuda:
         import torch
@@ -38,6 +39,12 @@ def test_group_stages_two_real_transactions(device, fail):
         rt.device_residency.configure_residency_authority(residency)
         a = rt.create_matrix(desc, data, tenant_id="a")
         b = rt.create_matrix(desc, data + 10, tenant_id="a")
+        rt.retain_backed_outputs = warm
+        if warm:
+            for handle in (a, b):
+                with handle.snapshot() as snap:
+                    version = handle._resolve_page_version((0,), snap)
+                    rt.device_residency.prefetch(version)
 
         class Policy:
             def validate_output(self, descriptor):
@@ -55,8 +62,11 @@ def test_group_stages_two_real_transactions(device, fail):
                 if i == 1 and tile.coordinate == (0,):
                     assert sum(len([e for e in lane.service.events.values() if e[1] is None])
                                for lane in c._group._lanes.values()) == 2
-                    if fail:
+                    if fail and not warm:
                         raise RuntimeError("group kernel injected failure")
+                if fail and warm and i == 1 and tile.coordinate == (1,):
+                    # First wave has already handed off two private candidates.
+                    raise RuntimeError("group kernel injected failure")
                 if cuda:
                     torch.add(inputs.pages[0], i + 1, out=output)
                 else:
@@ -78,6 +88,7 @@ def test_group_stages_two_real_transactions(device, fail):
             spec = UpdateSpec(desc, tuple(desc.page_valid_region(q) for q in coords))
             for i, (op, tx) in enumerate(zip(ops, (ta, tb), strict=True)):
                 authority = NativeWindowAuthority(c, op, group=group, residency=residency,
+                                                  retain_output=warm,
                                                   revalidate=lambda candidate, op=op: candidate == op)
                 admission = UpdateAdmission(compile_snapshot_update(spec, tx.handle, tx.base_snapshot),
                                             Policy(), coordinates=coords)
@@ -96,15 +107,39 @@ def test_group_stages_two_real_transactions(device, fail):
                 report = stage_native_group(group, updates)
                 assert report.pages == (2, 2) and report.max_pending == 2
                 assert report.async_dma == cuda
-                assert all(receipt.work == work for receipt in report.receipts)
+                actual = list(work)
+                if warm:
+                    actual[1 if cuda else 3] -= 16
+                assert all(receipt.work == tuple(actual) for receipt in report.receipts)
+                assert report.resident_hits == ((1, 1) if warm else (0, 0))
+                assert report.retained_outputs == ((2, 2) if warm else (0, 0))
+                identities = {(key.transaction_id, key.coordinate): (record.key, record.claim)
+                              for key, record in residency._candidates.items()}
+                assert len(identities) == (4 if warm else 0)
                 assert c.snapshot()["state"] == "idle"
                 assert c.physical.snapshot()["pinned"] == 0
                 np.testing.assert_array_equal(a.read(), data)
                 np.testing.assert_array_equal(b.read(), data + 10)
+                ta_id, tb_id = ta.transaction_id, tb.transaction_id
                 assert ta.commit().committed
                 np.testing.assert_array_equal(a.read(), data + 1)
                 np.testing.assert_array_equal(b.read(), data + 10)
+                assert all(key.transaction_id == tb_id for key in residency._candidates)
                 assert tb.commit().committed
                 np.testing.assert_array_equal(b.read(), data + 12)
+                if warm:
+                    for handle, txid in ((a, ta_id), (b, tb_id)):
+                        with handle.snapshot() as snap:
+                            for coordinate in coords:
+                                version = handle._resolve_page_version(coordinate, snap)
+                                record = residency._resident[version.page_version_id]
+                                assert (record.key, record.claim) == identities[(txid, coordinate)]
                 residency.assert_tracked()
-            assert rt.device_pool.stats().allocated_bytes == 0
+            if not fail:
+                residency.flush()
+                assert rt.device_pool.stats().allocated_bytes == 0
+            else:
+                # Quarantined input residents remain physically owned until
+                # runtime shutdown; the failed output candidates must not leak.
+                assert not residency._outputs and not residency._candidates
+                assert rt.device_pool.stats().allocated_bytes == (32 if warm else 0)

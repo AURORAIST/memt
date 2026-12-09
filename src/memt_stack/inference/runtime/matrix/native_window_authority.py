@@ -236,8 +236,8 @@ class NativeWindowAuthority:
     def prepare_group_window(self, tx, coordinates, nbytes, alignment):
         """One required cold window; the group caller audits the entire pool.
 
-        No reclaim, speculative output or shared resident lease in this first
-        group path. Both required windows must fit before either can launch.
+        No reclaim here. Both required windows must fit before optional
+        candidates are prepared or either lane can launch.
         """
         if self.group is None:
             raise RuntimeError("native group selection required")
@@ -258,6 +258,47 @@ class NativeWindowAuthority:
         self._prepared_inputs = ()
         return window
 
+    def bind_group_inputs(self, used_claims):
+        """Bind only exact same-tenant resident versions, once across the group."""
+        if self.group is None or self._prepared_inputs != () or self.grant is not None:
+            raise RuntimeError("group inputs require prepared window")
+        self.group.validate_selection(self.operation)
+        if self.residency is None:
+            return
+        tenant = self.operation.owner.tenant
+        records = tuple(
+            (vid, record.claim) for vid, record in sorted(self.residency._resident.items())
+            if vid in self.input_versions and record.owner.tenant == tenant
+            and record.claim not in used_claims
+        )
+        used_claims.update(claim for _, claim in records)
+        self._prepared_inputs = records
+        for window in self.windows:
+            window.authorized_input_versions = frozenset(vid for vid, _ in records)
+
+    def prepare_group_output(self, tx, coordinate, alignment):
+        """Reserve optional candidates only after all required extents fit."""
+        if not self.retain_output or self.residency is None:
+            return
+        if self.group is None or self.grant is not None or self._prepared_inputs is None:
+            raise RuntimeError("candidate requires prepared group window")
+        self.group.validate_selection(self.operation)
+        if not tx.runtime.retain_backed_outputs:
+            raise ValueError("runtime candidate retention is disabled")
+        if coordinate in self._outputs:
+            raise ValueError("duplicate group candidate coordinate")
+        ledger = self.coordinator.physical
+        if len(ledger._claims) >= ledger._max_claims - 4:
+            return
+        size = tx.descriptor.page_valid_region(coordinate).size * tx.descriptor.itemsize
+        record = self.residency.prepare_output(
+            self.operation, tx, coordinate, size, alignment, group=self.group,
+        )
+        if record is not None:
+            self._outputs[coordinate] = record
+            for window in self.windows:
+                window.authorized_outputs[coordinate] = record.buffer
+
     def compensate_prepared(self):
         """Compensate pre-launch resources without abandoning other lanes."""
         errors = []
@@ -270,6 +311,10 @@ class NativeWindowAuthority:
             except BaseException as exc:
                 self.coordinator.physical.uncertain(claim)
                 errors.append(exc)
+        try:
+            self._release_outputs()
+        except BaseException as exc:
+            errors.append(exc)
         if errors:
             raise BaseExceptionGroup("native preparation compensation failed", errors)
         self._done = True
