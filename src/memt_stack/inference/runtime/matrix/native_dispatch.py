@@ -70,12 +70,14 @@ class NativeDispatch:
         rt = self.step.pool.runtime
         residency = rt.device_residency._residency_authority
         if residency is not None:
-            residency.flush()
+            residency.assert_tracked()
         cuda = rt.device_pool.device.startswith("cuda")
         counts = [0] * 8
+        input_versions = set()
         for coordinate in coordinates:
             tile = plan.tile(coordinate)
             inputs = sum(p.byte_length for p in tile.input_pages)
+            input_versions.update(p.page_version_id for p in tile.input_pages)
             output = tile.output_bytes
             work = (tile.output.size, inputs if cuda else 0, output if cuda else 0,
                     0 if cuda else inputs + output, 0, output, 0, 0)
@@ -87,6 +89,7 @@ class NativeDispatch:
             raise RuntimeError("Native update not selected")
         return NativeWindowAuthority(
             self.coordinator, op, revalidate=lambda candidate: candidate == op and self._revalidate(reader),
+            residency=residency, input_versions=input_versions,
         )
 
     def query_head(self, reader, matrix_id, callback, stream):

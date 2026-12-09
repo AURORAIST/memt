@@ -491,7 +491,7 @@ class StateCoordinator:
             self._selected = None
             self._state = "idle"
 
-    def authorize(self, op, claims, *, revalidated):
+    def authorize(self, op, claims, *, revalidated, resident_inputs=()):
         with self._lock:
             if (self._state != "selected" or self._selected != op or revalidated is not True
                     or self.physical.frozen or self.frozen):
@@ -504,12 +504,29 @@ class StateCoordinator:
                 if (c.owner != op.owner or c.state != "active" or c.role != "window"
                         or c.grant is not None or c.holders):
                     raise RuntimeError("invalid prepared window")
+            resident_inputs = tuple(resident_inputs)
+            resident_claims = tuple(key for _, key in resident_inputs)
+            if resident_inputs and op.owner.provider != "native-update":
+                raise RuntimeError("only native update may bind resident inputs")
+            if len(set(claims + resident_claims)) != len(claims + resident_claims):
+                raise ValueError("duplicate resident or window claim")
+            for version_id, key in resident_inputs:
+                c = self.physical._claims[key]
+                if (c.state != "active" or c.role != "resident" or c.pool != "hbm"
+                        or c.grant is not None or c.holders
+                        or c.owner.tenant != op.owner.tenant
+                        or c.owner.worker_epoch != op.owner.worker_epoch
+                        or c.owner.provider != "page-residency"
+                        or c.owner.state_incarnation != version_id):
+                    raise RuntimeError("invalid update resident input")
             if op.upper[0] and not any(self.physical._claims[k].pool == "hbm" for k in claims):
                 raise RuntimeError("GPU work requires a prepared HBM window")
             self._next += 1
-            g = Grant(self._next, op, claims, self._service.profile.cost(op.upper), self._service.profile.profile_id)
+            all_claims = claims + resident_claims
+            g = Grant(self._next, op, all_claims, self._service.profile.cost(op.upper),
+                      self._service.profile.profile_id, resident_claims)
             self._service.open(g)
-            for key in claims:
+            for key in all_claims:
                 self.physical._claims[key].grant = g.grant_id
             self._grant = g
             self._state = "authorized"

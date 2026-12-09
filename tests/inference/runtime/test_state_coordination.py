@@ -423,3 +423,31 @@ def test_resident_query_grant_keeps_claim_and_rejects_foreign_tenant():
     p.request_retirement(claim)
     p.retire(RetirementReceipt(claim, backing, key, True))
     assert p.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def test_update_grant_detaches_resident_input_but_retires_window():
+    c = coordinator()
+    p = c.physical
+    backing = Owner("a", "residency", "1", "immutable-page", "worker",
+                    "page-residency", "pv", "pv")
+    resident, resident_key = prepared(p, backing, role="resident")
+    update = Owner("a", "session", "1", "tx", "worker",
+                   "native-update", "state", "request")
+    request = Operation(update, "update", "manifest", "tile", work(4, 16), 0)
+    c.choose((request,))
+    window, window_key = prepared(p, update)
+    with pytest.raises(RuntimeError, match="invalid update resident input"):
+        c.authorize(request, (window,), revalidated=True,
+                    resident_inputs=(("wrong", resident),))
+    g = c.authorize(request, (window,), revalidated=True,
+                    resident_inputs=(("pv", resident),))
+    c.start(g)
+    c.submit(g, 0, work(4, 16))
+    c.confirm(g, 0, work(4))
+    c.finish(g, fenced=True)
+    p.retire(RetirementReceipt(window, update, window_key, True))
+    assert c.settle(g).work == work(4)
+    assert p.snapshot()["roles"][("hbm", "resident")] == 20
+    p.request_retirement(resident)
+    p.retire(RetirementReceipt(resident, backing, resident_key, True))
+    assert p.snapshot()["pools"]["hbm"]["active"] == 0

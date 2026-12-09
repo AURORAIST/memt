@@ -115,6 +115,10 @@ class ProtectedWindow:
         self.unknown_transfer = False
         self.tile = None
         self.hits = 0
+        self.hot_input_bytes = 0
+        # None is the legacy uncoordinated path; an explicit set requires
+        # every borrowed input to be authorized by the current Grant.
+        self.authorized_input_versions = None
         self.adoptable = 0
 
     def fence(self):
@@ -183,10 +187,13 @@ class ProtectedWindow:
                 version = binding.handle._resolve_page_version(page.coordinate, binding.snapshot)
                 if version.page_version_id != page.page_version_id:
                     raise RuntimeError("input PageVersion differs from plan")
-                hot = manager.try_lease_valid(version)
+                hot = (manager.try_lease_valid(version)
+                       if self.authorized_input_versions is None
+                       or version.page_version_id in self.authorized_input_versions else None)
             if hot is not None:
                 self.hot.append(hot)
                 self.hits += 1
+                self.hot_input_bytes += page.byte_length
                 offsets.append((offset, hot))
                 continue
             if 4 * page.byte_length > host_window(tx.runtime):

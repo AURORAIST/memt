@@ -146,9 +146,10 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched, resi
                     for layer in (0, 1):
                         runtime.run_layer(layer, hidden, out, object())
                         assert c.snapshot()["state"] == "idle"
-                        if resident and "|query|" in rid:
-                            assert matrix.device_pool.stats().allocated_bytes > 0
+                        if resident:
                             matrix.device_residency._residency_authority.assert_tracked()
+                            if "|query|" in rid:
+                                assert matrix.device_pool.stats().allocated_bytes > 0
                         else:
                             assert matrix.device_pool.stats().allocated_bytes == 0
                 runtime.finish(True)
@@ -164,7 +165,15 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched, resi
                 forward(f"memt|{session}|query|before")
                 torch.testing.assert_close(out, torch.zeros_like(out))
                 sessions.begin(session, "t")
+                if resident:
+                    tenant = "a" if session == "alice" else "b"
+                    h2d_before_update = c.snapshot()["raw"][tenant][1]
+                    upload_before_update = matrix.device_residency.stats().upload_bytes
                 forward(f"memt|{session}|commit:1|write", "t")
+                if resident:
+                    # Both input Heads are already resident from the query.
+                    assert c.snapshot()["raw"][tenant][1] == h2d_before_update
+                    assert matrix.device_residency.stats().upload_bytes == upload_before_update
                 sessions.publish(session, "t")
                 forward(f"memt|{session}|query|after")
                 torch.testing.assert_close(out, torch.ones_like(out))
