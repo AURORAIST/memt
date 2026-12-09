@@ -1458,6 +1458,22 @@ class PageCache:
             self.peak_bytes = max(self.peak_bytes, self._resident_bytes)
             return replica
 
+    def contains_valid(self, page_version_id: str) -> bool:
+        """Advisory membership only; do not touch LRU, pins, or read counters.
+
+        The subsequent read must still validate checksum and identity, and
+        can miss if residency changes after this observation.
+        """
+        with self._lock:
+            replica_id = self._resident.get(page_version_id)
+            if replica_id is None:
+                return False
+            try:
+                replica = self.host_store.catalog.get(replica_id)
+            except KeyError:
+                return False
+            return replica.validity == "VALID"
+
     def read_if_resident(self, page_version: PageVersion, *, verification=None) -> Optional[np.ndarray]:
         """Copy a resident Page while holding the cache lock against concurrent eviction."""
         page_version_id = page_version.page_version_id

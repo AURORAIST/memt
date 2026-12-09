@@ -51,6 +51,7 @@ class MemoryRuntime:
         backing_coordinator=None,
         tenant_resolver=None,
         coordinated_batch=False,
+        coordinated_host_vabp=False,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -126,6 +127,9 @@ class MemoryRuntime:
         if type(coordinated_batch) is not bool or (coordinated_batch and not self.coordinated_native):
             raise ValueError("Coordinated batch requires coordinated native execution")
         self.coordinated_batch = coordinated_batch
+        if type(coordinated_host_vabp) is not bool or (coordinated_host_vabp and not coordinated_batch):
+            raise ValueError("Host VABP requires coordinated batch execution")
+        self.coordinated_host_vabp = coordinated_host_vabp
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -819,18 +823,37 @@ class MemoryRuntime:
     def _run_coordinated_batch(self, layer, hidden, output, compute):
         """Independent token spans and candidate transactions; one window at a time.
 
-        All samples of this layer are ready. Rotate the deterministic starting
-        sample across layers; full cost-based Head-level selection is separate.
+        All samples of this layer are ready. Default U3 rotation is retained.
+        The U4 opt-in reobserves exact source PageVersions before each sample.
+        Every eligible sample executes exactly once within the layer barrier.
         """
         samples = self.plan.samples
         shift = len(self._layers) % len(samples)
-        for sample in samples[shift:] + samples[:shift]:
+        ready = [
+            sample for sample in samples[shift:] + samples[:shift]
+            if sample.request.operation == "commit"
+            or self.worker_sessions.memory_read[sample.request.session]
+        ]
+        while ready:
+            if self.coordinated_host_vabp:
+                from memt_stack.inference.runtime.matrix.host_ready import choose_host_ready
+
+                index, missing = choose_host_ready(
+                    ready, layer, self._matrix_step, self._resolved_states,
+                )
+                self.metrics.increment("memt_u4_host_selected_missing_bytes_total", value=missing)
+                self.metrics.increment("memt_u4_host_candidate_observations_total", value=len(ready))
+                if index:
+                    self.metrics.increment("memt_u4_host_reordered_samples_total")
+                sample = ready.pop(index)
+            else:
+                sample = ready.pop(0)
             rid = sample.request.rid
             commit = sample.request.operation == "commit"
-            if not commit and not self.worker_sessions.memory_read[sample.request.session]:
-                continue
             binding = self._resolved_states[rid]
             rows = hidden[sample.start:sample.stop]
+            cache = self._matrix_bridge.runtime.page_store.cache
+            hits, misses = cache.hit_count, cache.miss_count
             result, final = self._execute_matrix(
                 layer, compute, rows, (binding.slot_id,), (len(rows),),
                 (binding.write_slot_id,) if commit else None,
@@ -840,6 +863,9 @@ class MemoryRuntime:
                 raise RuntimeError("Coordinated sample output invariant violated")
             output[sample.start:sample.stop].copy_(result)
             self.metrics.increment("memt_coordinated_batch_samples_total")
+            if self.coordinated_host_vabp:
+                self.metrics.increment("memt_u4_host_cache_hits_total", value=cache.hit_count - hits)
+                self.metrics.increment("memt_u4_host_cache_misses_total", value=cache.miss_count - misses)
         self.metrics.increment("memt_coordinated_batch_layers_total")
         self.metrics.increment(
             "memt_coordinated_batch_kind_total",

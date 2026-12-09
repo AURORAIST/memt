@@ -277,3 +277,66 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
         finally:
             runtime.close()
         assert not any(c.physical.snapshot()["backing_commitments"].values())
+
+
+def test_u4_host_ready_observes_exact_pinned_versions_without_touching_lru():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.matrix.host_ready import choose_host_ready, missing_host_bytes
+    from memt_stack.inference.runtime.matrix.plans import AccessPlan
+
+    budget = ResourceBudget(device_bytes=4096, host_payload_bytes=16384,
+                            pinned_bytes=0, storage_bytes=4096)
+    with Runtime.open(device="cpu", budget=budget) as matrix:
+        c = StateCoordinator(
+            {"hbm": 4096, "host": matrix.page_store.cache.capacity_bytes, "ssd": 4096},
+            [TenantQuota("a", (("ssd", 2048),)), TenantQuota("b", (("ssd", 2048),))],
+            CostProfile("worker", (1,) * 8), quantum=16, max_cost=256,
+        )
+        pool = PagedStatePool(
+            {0: (1, 1, 2, 2)}, max_sessions_per_rank=2,
+            max_inflight_commits_per_rank=1, device="cpu", external_storage=True,
+        )
+        runtime = MemoryRuntime(
+            pool, gmmr_runtime=matrix, gmmr_page_bytes=16,
+            backing_coordinator=c, tenant_resolver={"alice": "a", "bob": "b"}.get,
+        )
+        sessions = runtime.worker_sessions
+        backend = runtime._matrix_bridge
+        cache = matrix.page_store.cache
+        children, bindings, samples = {}, {}, []
+        try:
+            for name, tenant in (("alice", "a"), ("bob", "b")):
+                sessions.create(name)
+                handle = sessions.sessions[name]
+                sessions.states.materialize(handle)
+                slot = sessions.states.inspect(handle).external_slot.slot_id
+                step = backend.step(AccessPlan(tuple(d.region for d in backend.contract.matrices)))
+                children[name] = step
+                step.add_reader(slot, tenant_id=tenant)
+                bindings[name] = SimpleNamespace(slot_id=slot)
+                samples.append(SimpleNamespace(request=SimpleNamespace(rid=name)))
+                reader = step._readers[slot]
+                obj = backend._slot(slot).handle
+                with obj.lease_page((0,), snapshot=reader.snapshot) as lease:
+                    lease.read()
+                assert missing_host_bytes(reader, 0) == 0
+            # Remove exactly Alice's pinned version's optional Host replica.
+            a = children["alice"]._readers[bindings["alice"].slot_id]
+            obj = backend._slot(a.object_id).handle
+            with matrix._metadata_lock:
+                version_id = obj._resolve_page_version((0,), a.snapshot).page_version_id
+            cache.discard_page_version(version_id, force=True)
+            stats = (cache.hit_count, cache.miss_count, tuple(cache._resident))
+            batch = SimpleNamespace(child=children.__getitem__)
+            assert choose_host_ready(samples, 0, batch, bindings) == (1, 0)
+            assert missing_host_bytes(a, 0) == 16
+            assert (cache.hit_count, cache.miss_count, tuple(cache._resident)) == stats
+            # Read repopulates the exact version: deterministic rotation wins ties.
+            with obj.lease_page((0,), snapshot=a.snapshot) as lease:
+                lease.read()
+            assert choose_host_ready(samples, 0, batch, bindings) == (0, 0)
+        finally:
+            for child in children.values():
+                child.close()
+            runtime.close()

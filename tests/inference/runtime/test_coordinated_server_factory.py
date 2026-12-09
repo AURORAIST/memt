@@ -85,3 +85,11 @@ def test_coordinated_factory_requires_per_tenant_window_floor():
     config = configuration(tenants=(("a", 16, 1024, None), ("b", 1024, 0, None)))
     with pytest.raises(ValueError, match="guaranteed HBM Head window"):
         create_state_runtime({0: (1, 1, 2, 2)}, config, "cuda:0")
+
+
+def test_host_vabp_is_explicit_and_requires_batch():
+    assert not configuration().coordinated_host_vabp
+    with pytest.raises(ValueError, match="Host VABP requires"):
+        configuration(coordinated_host_vabp=True)
+    assert configuration(coordinated_max_running_requests=2,
+                         coordinated_host_vabp=True).coordinated_host_vabp

@@ -119,6 +119,7 @@ def _create_coordinated_runtime(shapes, config, device):
             pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes, gmmr_native=True,
             backing_coordinator=coordinator, tenant_resolver=resolve,
             coordinated_batch=config.coordinated_max_running_requests > 1,
+            coordinated_host_vabp=config.coordinated_host_vabp,
         )
         runtime.coordinated_max_running_requests = config.coordinated_max_running_requests
     except BaseException:

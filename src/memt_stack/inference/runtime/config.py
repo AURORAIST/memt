@@ -105,6 +105,7 @@ class RuntimeConfig:
     coordinated_host_bytes: int = 0
     coordinated_ssd_bytes: int = 0
     coordinated_max_running_requests: int = 1
+    coordinated_host_vabp: bool = False
 
     @property
     def coordinated_native(self):
@@ -131,6 +132,10 @@ class RuntimeConfig:
         limit = self.coordinated_max_running_requests
         if type(limit) is not int or not 1 <= limit <= self.max_sessions_per_rank:
             raise ValueError("Coordinated running request limit must fit the logical session capacity")
+        if type(self.coordinated_host_vabp) is not bool:
+            raise ValueError("coordinated_host_vabp must be boolean")
+        if self.coordinated_host_vabp and (limit < 2 or not all(coordinated)):
+            raise ValueError("Host VABP requires coordinated batch execution")
         if limit > 1 and not all(coordinated):
             raise ValueError("Coordinated batching requires all three state budgets")
         if any(coordinated):

@@ -155,6 +155,10 @@ def prepare(argv):
         "coordinated-max-running-requests",
     ):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument(
+        "--coordinated-host-vabp", action="store_true", default=None,
+        help="Select ready coordinated samples by exact Host PageVersion residency",
+    )
     # SSD-backed host tier: inactive states spill to this directory's file.
     parser.add_argument("--host-state-backing", type=str)
     parser.add_argument(
@@ -222,6 +226,7 @@ def prepare(argv):
             "coordinated_host_bytes",
             "coordinated_ssd_bytes",
             "coordinated_max_running_requests",
+            "coordinated_host_vabp",
             "decision_log_directory",
         )
     }
@@ -404,6 +409,7 @@ def prepare(argv):
             mode=("coordinated_native_batch" if runtime["coordinated_max_running_requests"] > 1
                   else "coordinated_native_serial"),
             max_running_requests=runtime["coordinated_max_running_requests"],
+            host_vabp=runtime["coordinated_host_vabp"],
             gpu_bytes=runtime["coordinated_hbm_bytes"],
             host_bytes=runtime["coordinated_host_bytes"],
             ssd_bytes=runtime["coordinated_ssd_bytes"],
