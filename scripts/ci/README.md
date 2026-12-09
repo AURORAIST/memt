@@ -32,3 +32,44 @@ journalctl --user -u memt-gpu-runner -f
 Security: the GPU job only runs for trusted pushes to `main` /
 `integration/v3.4-unified` and manual `workflow_dispatch`. Do not enable it
 for fork pull requests.
+
+
+## U3 coordinated acceptance
+
+GPU CI additionally runs actual Qwen memory-block single/joint numerical
+comparison, protected windows, serial HTTP and joint HTTP with real
+cancellation. All three JSON reports must belong to the same commit and run;
+the release gate refuses stale or missing evidence.
+
+Optional runner environment:
+
+```bash
+MEMT_DEEPSEEK_MODEL_PATH=/path/to/MemT-1.0-Flash
+MEMT_CI_SOAK_ROUNDS=100
+```
+
+DeepSeek reads only the selected trained memory parameters, not the entire
+backbone. This is memory-layer conformance, not full Flash HTTP serving.
+Absent weights are reported as unverified. The default joint HTTP test is
+eight bounded rounds; 100 rounds is an extended competition regression,
+not a proof of long-duration reliability or starvation freedom.
+
+Reproduce on the GPU host from a clean checkout (with the existing
+`MEMT_CI_PYTHON` / `MEMT_MODEL_PATH` environment):
+
+```bash
+export GITHUB_SHA="$(git rev-parse HEAD)"
+export GITHUB_RUN_ID="local-$(date +%s)"
+export RUNNER_TEMP="$(mktemp -d)"
+export PYTHONPATH="$PWD:$PWD/src:$PWD/memt/inference:$PWD/components/matrix_memory"
+"$MEMT_CI_PYTHON" -m pytest tests/inference tests/snapshot_store -q
+"$MEMT_CI_PYTHON" tests/inference/integration/coordinated_checkpoint.py --checkpoint "$MEMT_MODEL_PATH" --output "$RUNNER_TEMP/u3-coordinated-checkpoint.json"
+MEMT_CI_MODE=coordinated bash scripts/ci/run_inference_smoke.sh
+MEMT_CI_MODE=joint MEMT_CI_SOAK_ROUNDS=100 bash scripts/ci/run_inference_smoke.sh
+# Set MEMT_DEEPSEEK_MODEL_PATH to a real Flash checkpoint before this command:
+"$MEMT_CI_PYTHON" tests/inference/integration/coordinated_checkpoint.py --checkpoint "$MEMT_DEEPSEEK_MODEL_PATH" --output "$RUNNER_TEMP/u3-deepseek-checkpoint.json"
+"$MEMT_CI_PYTHON" scripts/ci/check_u3_evidence.py --directory "$RUNNER_TEMP" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --output "$RUNNER_TEMP/u3-release-evidence.json" --require-full
+```
+
+The runner's standard CI does not require optional DeepSeek weights or
+100-round soak; `--require-full` is the explicit full evidence gate.

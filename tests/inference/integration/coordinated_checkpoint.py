@@ -7,6 +7,7 @@ This is a worker-level test, not HTTP/SGLang scheduling or a fairness claim.
 import argparse
 import gc
 import json
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,6 +47,7 @@ def forward(runtime, blocks, session, label, hidden, *, transaction=None):
     rid = (f"memt|{session}|commit:{count}|{label}" if transaction is not None
            else f"memt|{session}|query|{label}")
     sessions.prepare(rid, transaction)
+    runtime.prepare_coordinated_request(rid)
     runtime.begin(batch([rid], [count]))
     outputs = {}
     try:
@@ -73,6 +75,7 @@ def forward_batch(runtime, blocks, items):
         rid = (f"memt|{name}|commit:{length}|{label}" if transaction is not None
                else f"memt|{name}|query|{label}")
         sessions.prepare(rid, transaction)
+        runtime.prepare_coordinated_request(rid)
         rids.append(rid)
         lengths.append(length)
         tensors.append(hidden)
@@ -321,13 +324,16 @@ def main():
         config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes, batched=True,
     )
     batch_comparison = _compare(reference, batched, label="resident_vs_joint_forward", atol=args.atol)
-    result = {"checkpoint": str(args.checkpoint), "layers": list(blocks),
+    model_type = json.loads((args.checkpoint / "config.json").read_text())["model_type"]
+    result = {"checkpoint": str(args.checkpoint), "model_type": model_type,
+              "git_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
+              "layers": list(blocks),
               "device": torch.cuda.get_device_name(0), "tenants": ["a", "b"],
               "turns_per_tenant": 2, "pool_bytes": pool_bytes,
               "comparison": comparison, "metrics": metrics,
               "joint_forward": {"comparison": batch_comparison, "metrics": batch_metrics},
               "tensors": {key: _digest(value) for key, value in actual.items()},
-              "scope": "real Qwen memory blocks, serial windows with single and joint forwards; not HTTP serving or fairness"}
+              "scope": "real trained memory blocks, serial windows with single and joint forwards; not HTTP serving or fairness"}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "tensors"}, indent=2))

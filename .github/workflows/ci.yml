@@ -43,6 +43,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preflight
         run: |
+          rm -f "${RUNNER_TEMP}"/u3-coordinated-checkpoint.json \
+            "${RUNNER_TEMP}"/u35-coordinated-http.json \
+            "${RUNNER_TEMP}"/u36-coordinated-http.json \
+            "${RUNNER_TEMP}"/u3-deepseek-checkpoint.json \
+            "${RUNNER_TEMP}"/u3-release-evidence.json
           nvidia-smi
           test -x "${MEMT_CI_PYTHON:?runner .env must set MEMT_CI_PYTHON}"
           "${MEMT_CI_PYTHON}" -V
@@ -84,4 +89,25 @@ jobs:
         with:
           name: u36-coordinated-http
           path: ${{ runner.temp }}/u36-coordinated-http.json
+          if-no-files-found: warn
+
+      - name: U3 DeepSeek trained-memory checkpoint regression
+        run: |
+          if [ -z "${MEMT_DEEPSEEK_MODEL_PATH:-}" ]; then
+            echo "::notice::DeepSeek checkpoint not configured; cross-model acceptance remains unverified"
+          else
+            test -f "${MEMT_DEEPSEEK_MODEL_PATH}/config.json"
+            PYTHONPATH="${GITHUB_WORKSPACE}:${PYTHONPATH}" env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MEMT_DEEPSEEK_MODEL_PATH}" --output "${RUNNER_TEMP}/u3-deepseek-checkpoint.json"
+          fi
+      - name: U3 release evidence gate
+        run: |
+          "${MEMT_CI_PYTHON}" scripts/ci/check_u3_evidence.py --directory "${RUNNER_TEMP}" --sha "${GITHUB_SHA}" --run-id "${GITHUB_RUN_ID}" --output "${RUNNER_TEMP}/u3-release-evidence.json"
+      - name: Upload U3 release evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u3-release-evidence
+          path: |
+            ${{ runner.temp }}/u3-release-evidence.json
+            ${{ runner.temp }}/u3-deepseek-checkpoint.json
           if-no-files-found: warn

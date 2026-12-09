@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import math
 import threading
 import time
 import urllib.request
@@ -52,7 +53,11 @@ def assert_drained(snapshot, *, closed=False):
             assert used == 0, (tier, snapshot)
 
 
-def run(url, checkpoint, *, joint=False):
+def run(url, checkpoint, *, joint=False, rounds=None):
+    if rounds is None:
+        rounds = 8 if joint else 3
+    if type(rounds) is not int or rounds < 1:
+        raise ValueError("rounds must be positive")
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
     ids = tokenizer.encode("Please give a brief answer about the stored number.", add_special_tokens=False)
     names = ("a1", "a2", "b1")
@@ -101,7 +106,7 @@ def run(url, checkpoint, *, joint=False):
                         wall_ms=(time.monotonic() - t0) * 1000, output_ids=value)
 
         with ThreadPoolExecutor(max_workers=3) as executor:
-            for round_index in range(8 if joint else 3):
+            for round_index in range(rounds):
                 barrier = threading.Barrier(3)
                 pending = [executor.submit(job, name, round_index, barrier) for name in names]
                 for future in pending:
@@ -181,7 +186,18 @@ def run(url, checkpoint, *, joint=False):
             clients[name].close(name)
     final = metrics(url)
     assert_drained(final, closed=True)
+    latency = {}
+    for tenant in ("a", "b"):
+        values = sorted(row["wall_ms"] for row in rows if row["tenant"] == tenant)
+        latency[tenant] = {
+            "requests": len(values),
+            "p50_wall_ms": values[math.ceil(len(values) * 0.50) - 1],
+            "p95_wall_ms": values[math.ceil(len(values) * 0.95) - 1],
+            "p99_wall_ms": values[math.ceil(len(values) * 0.99) - 1],
+        }
     return {"scope": "real HTTP, joint worker" if joint else "real HTTP, serial worker",
+            "git_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
+            "rounds": rounds, "latency_by_tenant": latency,
             "sessions": 3, "tenants": 2, "joint_forward_required": joint,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,
@@ -195,8 +211,12 @@ def main():
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--joint", action="store_true")
+    p.add_argument("--rounds", type=int, default=None)
     args = p.parse_args()
-    report = run(args.url.rstrip("/"), args.checkpoint, joint=args.joint)
+    rounds = args.rounds
+    if rounds is None and args.joint and os.environ.get("MEMT_CI_SOAK_ROUNDS"):
+        rounds = int(os.environ["MEMT_CI_SOAK_ROUNDS"])
+    report = run(args.url.rstrip("/"), args.checkpoint, joint=args.joint, rounds=rounds)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
