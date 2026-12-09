@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from memt_stack.matrix_memory.errors import DeviceOutOfMemory
 
-from ..state_coordination import AllocationKey, Owner, PreparedReceipt, RetirementReceipt
+from ..state_coordination import AllocationKey, Operation, Owner, PreparedReceipt, RetirementReceipt
 
 
 @dataclass
@@ -64,7 +64,26 @@ class ResidencyAuthority:
             if not self.pool.has_allocation(key.extent, key.generation):
                 raise RuntimeError("resident extent missing")
             self.ledger.materialize(PreparedReceipt(claim, owner, key, buffer.byte_length))
-            buffer.write(payload)
+            # Separate upload service from later read service. Preparation
+            # allocated real bytes, but the transfer itself has not yet run.
+            cuda = self.pool.device.startswith("cuda")
+            size = buffer.byte_length
+            work = (0, size if cuda else 0, 0, 0 if cuda else size, 0, 0, 0, 0)
+            op = Operation(owner, f"upload:{claim}", vid, vid, work, claim)
+            coordinator = self.coordinator
+            coordinator.choose((op,))
+            grant = coordinator.authorize_resident(op, claim, version_id=vid, revalidated=True)
+            coordinator.start(grant)
+            try:
+                coordinator.submit(grant, 0, work)
+                buffer.write(payload)
+                coordinator.confirm(grant, 0, work)
+                coordinator.finish(grant, fenced=True)
+                coordinator.settle(grant)
+            except BaseException:
+                if coordinator.snapshot()["state"] in ("started", "retiring"):
+                    coordinator.unknown(grant)
+                raise
             self._resident[vid] = record
             del self._failed[vid]
             return buffer
@@ -72,6 +91,68 @@ class ResidencyAuthority:
             self.ledger.uncertain(claim)
             # Never refund unknown upload work or drop the only buffer owner.
             raise
+
+    def assert_tracked(self):
+        accounted = sum(record.buffer.byte_length for record in self._resident.values())
+        active = self.ledger.snapshot()["pools"]["hbm"]["active"]
+        if self._failed or accounted != active or accounted != self.pool.stats().allocated_bytes:
+            raise RuntimeError("untracked or uncertain resident HBM allocation")
+
+    def flush(self):
+        """Conservative transition back to the existing cold-update provider."""
+        self.assert_tracked()
+        manager = self.runtime.device_residency
+        for vid, _ in manager._lru_snapshot():
+            manager.evict(vid)
+        self.assert_tracked()
+        if self._resident:
+            raise RuntimeError("resident flush incomplete")
+
+    def read(self, op, version, callback, *, stream=None, revalidate):
+        """Use the real manager lease while one resident Grant is active."""
+        vid = version.page_version_id
+        record = self._resident[vid]
+        if (record.owner.tenant != op.owner.tenant
+                or not self.pool.has_allocation(record.key.extent, record.key.generation)):
+            raise RuntimeError("resident extent identity mismatch")
+        manager = self.runtime.device_residency
+        lease = manager.try_lease_valid(version, owner="coordinated-resident-query")
+        if lease is None:
+            raise RuntimeError("resident page disappeared before grant")
+        c = self.coordinator
+        grant = None
+        try:
+            c.choose((op,))
+            try:
+                grant = c.authorize_resident(op, record.claim, version_id=vid,
+                                             revalidated=revalidate(op))
+            except BaseException:
+                c.abandon(op)
+                raise
+            c.start(grant)
+            c.submit(grant, 0, op.upper)
+            with lease.use_on(stream):
+                callback(lease.view())
+            lease.close(wait=True)
+            manager.reap(wait=True)
+            if self.pool.has_lease(lease._device_lease.lease_id):
+                raise RuntimeError("resident read fence unconfirmed")
+            c.confirm(grant, 0, op.upper)
+            c.finish(grant, fenced=True)
+            return c.settle(grant)
+        except BaseException:
+            if grant is not None:
+                state = c.snapshot()["state"]
+                if state in ("started", "retiring"):
+                    c.unknown(grant)
+                elif state == "authorized":
+                    c.cancel(grant)
+                    c.settle(grant)
+            raise
+        finally:
+            # Manager retains any deferred physical lease on failed fencing.
+            lease.close(wait=True)
+            manager.reap(wait=True)
 
     def retire(self, version_id, buffer):
         record = self._resident[version_id]

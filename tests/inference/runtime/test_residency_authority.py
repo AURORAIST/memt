@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from memt_stack.inference.runtime.matrix.residency_authority import ResidencyAuthority
-from memt_stack.inference.runtime.state_coordination import CostProfile, StateCoordinator
+from memt_stack.inference.runtime.state_coordination import CostProfile, Operation, Owner, StateCoordinator
 from memt_stack.inference.runtime.tenancy import TenantQuota, TenantQuotaError
 from memt_stack.matrix_memory import MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import PageResidencyBusy
@@ -49,6 +49,25 @@ def test_resident_claim_survives_lease_and_retires_with_actual_extent(device):
             manager.reap(wait=True)
             assert rt.device_pool.stats().allocated_bytes == 16
             assert c.physical.snapshot()["pools"]["hbm"]["active"] == 16
+            # Repeated read grants use the same allocation without H2D.
+            old = manager.stats().upload_bytes
+            owner = Owner("a", "alice", "1", "query", rt.runtime_id,
+                          "native-query-resident", "state", "rid")
+            op = Operation(owner, "read", sa.manifest_id, first.page_version_id,
+                           (4, 0, 0, 0, 0, 0, 0, 0), 0)
+            outputs = []
+            def consume(view):
+                assert c.snapshot()["state"] == "started"
+                outputs.append(view.detach().cpu().numpy().copy()
+                               if device.startswith("cuda") else view.copy())
+            for _ in range(2):
+                receipt = authority.read(op, first, consume, revalidate=lambda candidate: candidate == op)
+                assert receipt.work == op.upper
+                assert c.snapshot()["state"] == "idle"
+                assert c.physical.snapshot()["pools"]["hbm"]["active"] == 16
+            assert manager.stats().upload_bytes == old
+            for result in outputs:
+                np.testing.assert_array_equal(result, np.arange(4, dtype=np.float32))
             with pytest.raises(TenantQuotaError):
                 manager.prefetch(second)
             assert not c.physical.frozen

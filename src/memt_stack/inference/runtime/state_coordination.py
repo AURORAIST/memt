@@ -334,6 +334,7 @@ class Grant:
     claims: tuple
     upper_credits: int
     profile_id: str
+    resident_claims: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -515,6 +516,43 @@ class StateCoordinator:
             self._cancelled = False
             return g
 
+    def authorize_resident(self, op, claim, *, version_id, revalidated):
+        """Borrow exactly one immutable resident extent for a fenced Grant.
+
+        Only the trusted residency adapter may attest the pinned version.
+        Upload is a separate operation owned by the replica itself. Query
+        grants can read only a same-tenant, same-worker immutable extent.
+        """
+        with self._lock:
+            self.validate_selection(op)
+            c = self.physical._claims[claim]
+            if (revalidated is not True or c.state != "active" or c.role != "resident"
+                    or c.pool != "hbm" or c.grant is not None or c.holders
+                    or c.owner.tenant != op.owner.tenant
+                    or c.owner.worker_epoch != op.owner.worker_epoch
+                    or c.owner.state_incarnation != version_id
+                    or c.owner.provider != "page-residency"
+                    or op.scope != version_id):
+                raise RuntimeError("invalid resident grant binding")
+            if op.owner.provider == "page-residency":
+                if (op.owner != c.owner or any(op.upper[i] for i in (0, 2, 4, 5, 6, 7))
+                        or op.upper[1] + op.upper[3] != c.nbytes):
+                    raise RuntimeError("invalid resident upload bound")
+            elif op.owner.provider == "native-query-resident":
+                if not op.upper[0] or any(op.upper[1:]):
+                    raise RuntimeError("resident query may charge only compute")
+            else:
+                raise RuntimeError("resident grant provider not supported")
+            self._next += 1
+            g = Grant(self._next, op, (claim,), self._service.profile.cost(op.upper),
+                      self._service.profile.profile_id, (claim,))
+            self._service.open(g)
+            c.grant = g.grant_id
+            self._grant = g
+            self._state = "authorized"
+            self._cancelled = False
+            return g
+
     def _check(self, g, *states):
         if g is not self._grant or self._state not in states:
             raise RuntimeError("stale grant or invalid transition")
@@ -580,7 +618,8 @@ class StateCoordinator:
         for key in g.claims:
             c = self.physical._claims[key]
             c.grant = None
-            self.physical.request_retirement(key)
+            if key not in g.resident_claims:
+                self.physical.request_retirement(key)
         self._state = "retiring"
         if receipt.over_bound:
             self.frozen = True
@@ -588,8 +627,13 @@ class StateCoordinator:
     def settle(self, g):
         with self._lock:
             self._check(g, "retiring")
-            if any(key in self.physical._claims for key in g.claims):
-                raise RuntimeError("window not actually retired")
+            for key in g.claims:
+                if key in g.resident_claims:
+                    c = self.physical._claims.get(key)
+                    if c is None or c.state != "active" or c.grant is not None:
+                        raise RuntimeError("resident grant not safely detached")
+                elif key in self.physical._claims:
+                    raise RuntimeError("window not actually retired")
             receipt = self._service.receipt(self._cancelled)
             self._service.settle(receipt)
             t = g.operation.owner.tenant

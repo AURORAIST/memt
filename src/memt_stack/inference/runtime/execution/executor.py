@@ -52,6 +52,7 @@ class MemoryRuntime:
         tenant_resolver=None,
         coordinated_batch=False,
         coordinated_host_vabp=False,
+        coordinated_resident_query=False,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -130,6 +131,11 @@ class MemoryRuntime:
         if type(coordinated_host_vabp) is not bool or (coordinated_host_vabp and not coordinated_batch):
             raise ValueError("Host VABP requires coordinated batch execution")
         self.coordinated_host_vabp = coordinated_host_vabp
+        if type(coordinated_resident_query) is not bool or (
+            coordinated_resident_query and not self.coordinated_native
+        ):
+            raise ValueError("Resident query requires coordinated native execution")
+        self.coordinated_resident_query = coordinated_resident_query
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -262,6 +268,14 @@ class MemoryRuntime:
                     {tenant: caps for tenant in backing_coordinator.physical.tenants},
                     authority=backing_coordinator.physical,
                 )
+                if self.coordinated_resident_query:
+                    from memt_stack.inference.runtime.matrix.residency_authority import (
+                        ResidencyAuthority,
+                    )
+
+                    gmmr_runtime.device_residency.configure_residency_authority(
+                        ResidencyAuthority(gmmr_runtime, backing_coordinator)
+                    )
             self._matrix_ledger = None
             pool.install_external_backend(self._matrix_bridge)
             return
@@ -388,7 +402,11 @@ class MemoryRuntime:
             c = self.backing_coordinator
             if c.frozen or c.physical.frozen or c.snapshot()["state"] != "idle":
                 raise SessionError("Coordinated native worker requires recovery")
-            if self._matrix_bridge.runtime.device_pool.stats().allocated_bytes:
+            rt = self._matrix_bridge.runtime
+            authority = rt.device_residency._residency_authority
+            if authority is not None:
+                authority.assert_tracked()
+            elif rt.device_pool.stats().allocated_bytes:
                 raise SessionError("Untracked native DevicePool allocation")
         if self.external_storage:
             if graph:

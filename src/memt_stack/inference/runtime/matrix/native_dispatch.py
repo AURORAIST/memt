@@ -68,6 +68,9 @@ class NativeDispatch:
     def authorize_update(self, writer, plan, coordinates):
         reader = self.step._readers[self.step._source]
         rt = self.step.pool.runtime
+        residency = rt.device_residency._residency_authority
+        if residency is not None:
+            residency.flush()
         cuda = rt.device_pool.device.startswith("cuda")
         counts = [0] * 8
         for coordinate in coordinates:
@@ -96,6 +99,35 @@ class NativeDispatch:
         elements = head.rows * head.columns
         nbytes = 4 * elements
         cuda = rt.device_pool.device.startswith("cuda")
+        residency = rt.device_residency._residency_authority
+        if residency is not None:
+            from dataclasses import replace
+
+            from memt_stack.inference.runtime.tenancy import TenantQuotaError
+            from memt_stack.matrix_memory.errors import DeviceOutOfMemory
+
+            if not self._revalidate(reader):
+                raise RuntimeError("Native request binding is stale")
+            handle = backend._slot(reader.object_id).handle
+            with rt._metadata_lock:
+                version = handle._resolve_page_version(coordinate, reader.snapshot)
+            try:
+                rt.device_residency.prefetch(version)
+            except (TenantQuotaError, DeviceOutOfMemory):
+                # Optional caching must not block an otherwise executable
+                # cold query. Return all cache rights before cold allocation.
+                residency.flush()
+            else:
+                op = self._operation(
+                    reader, (coordinate,), (elements, 0, 0, 0, 0, 0, 0, 0),
+                    provider="native-query-resident", transaction=f"query:{self.request.rid}",
+                )
+                op = replace(op, scope=version.page_version_id)
+                return residency.read(
+                    op, version, lambda view: callback(view.reshape(head.rows, head.columns)),
+                    stream=stream,
+                    revalidate=lambda candidate: candidate == op and self._revalidate(reader),
+                )
         if self.query_provider is None:
             self.query_provider = MatrixMemoryWindowProvider(
                 rt, self.coordinator, provider_id="native-query",
