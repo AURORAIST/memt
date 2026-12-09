@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from .constants import MAX_IDENTIFIER_LENGTH
+from .continuation import APPEND_KEYS, DIGEST_HEX_LENGTH
 
 _IDENTIFIER_PATTERN = rf"[A-Za-z0-9_.-]{{1,{MAX_IDENTIFIER_LENGTH}}}\Z"
 _IDENTIFIER = re.compile(_IDENTIFIER_PATTERN)
@@ -110,6 +111,21 @@ def validate_payload(
         request.operation != "query" or session_params != {"id": request.session}
     ):
         raise ValueError("Only server-owned append-only session_params are supported")
+    append = payload.get("memt_append")
+    if append is not None:
+        if request.operation != "query":
+            raise ValueError("Only queries accept memt_append")
+        if not isinstance(append, dict) or set(append) != APPEND_KEYS:
+            raise ValueError("memt_append requires exactly context_len and prefix_hash")
+        if type(append["context_len"]) is not int or append["context_len"] < 0:
+            raise ValueError("memt_append.context_len must be a nonnegative integer")
+        digest = append["prefix_hash"]
+        if (
+            not isinstance(digest, str)
+            or len(digest) != DIGEST_HEX_LENGTH
+            or any(character not in "0123456789abcdef" for character in digest)
+        ):
+            raise ValueError("memt_append.prefix_hash must be lowercase hex")
     if any(
         payload.get(key) is not None
         for key in ("image_data", "video_data", "audio_data")

@@ -35,6 +35,33 @@ def control_timeout_seconds():
     return value
 
 
+def kv_retain_max_tokens():
+    """Hard cap on the captured KV prefix; ``0`` disables the cap."""
+    raw = os.environ.get("MEMT_KV_RETAIN_MAX_TOKENS", "0") or "0"
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError("MEMT_KV_RETAIN_MAX_TOKENS must be an integer") from error
+    if value < 0:
+        raise ValueError("MEMT_KV_RETAIN_MAX_TOKENS must be nonnegative")
+    return value
+
+
+def kv_sync():
+    """``1`` writes the evicted KV file inline instead of on a writer thread."""
+    return os.environ.get("MEMT_KV_SYNC", "0") == "1"
+
+
+def state_directory():
+    """Server-owned directory for snapshots, KV copies and continuation data."""
+    return os.environ.get("MEMT_STATE_DIRECTORY") or None
+
+
+def state_backend():
+    """Optional snapshot backend; ``None`` keeps the default safetensors file."""
+    return os.environ.get("MEMT_STATE_BACKEND") or None
+
+
 def decision_log_directory(config):
     """Per-group journal directory; the environment overrides the HF value.
 

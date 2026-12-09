@@ -9,6 +9,13 @@ from .constants import (
     MAX_LEASE_SECONDS,
     SNAPSHOT_FORMAT,
 )
+from .continuation import (
+    APPEND_KEYS,
+    DIGEST_HEX_LENGTH,
+    DIGEST_SIZE,
+    PrefixDigest,
+    digest_tokens,
+)
 from .requests import (
     MemoryRequest,
     is_memt_rid,
@@ -32,6 +39,11 @@ __all__ = [
     "MAX_IDENTIFIER_LENGTH",
     "MAX_LEASE_SECONDS",
     "SNAPSHOT_FORMAT",
+    "APPEND_KEYS",
+    "DIGEST_HEX_LENGTH",
+    "DIGEST_SIZE",
+    "PrefixDigest",
+    "digest_tokens",
     "MemoryRequest",
     "is_memt_rid",
     "validate_boolean",

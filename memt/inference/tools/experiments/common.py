@@ -27,8 +27,9 @@ RESULTS_DIR = EXP_DIR / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Checkpoint locations are deployment-specific: point MEMT_MODEL_ROOT at the
-# directory holding them, or pass --model to a script.
-MODEL_ROOT = os.environ.get("MEMT_MODEL_ROOT", "models")
+# directory holding them, or pass --model to a script. The repository checkout
+# keeps checkpoints one level above the stack root.
+MODEL_ROOT = os.environ.get("MEMT_MODEL_ROOT", str(STACK_ROOT.parent / "models"))
 DEFAULT_MODEL = str(Path(MODEL_ROOT) / "MemT-Qwen2-0.5B-Initial")
 SECOND_MODEL = str(Path(MODEL_ROOT) / "MemT-Qwen3.5-0.8B-Initial")
 BASE_MODEL = str(Path(MODEL_ROOT) / "Qwen3.5-0.8B")
@@ -91,11 +92,6 @@ class Server:
 
     def command(self):
         if self.kind == "memt":
-            if self.backend != "file":
-                raise ValueError(
-                    "the current launcher has no --state-backend; only 'file' "
-                    "(native matrix) is supported"
-                )
             cmd = [
                 PYTHON,
                 "-m",
@@ -157,6 +153,10 @@ class Server:
         env["LD_LIBRARY_PATH"] = "/usr/lib/x86_64-linux-gnu:" + env.get(
             "LD_LIBRARY_PATH", ""
         )
+        # The launcher has no --state-backend: the snapshot backend is an
+        # environment choice. "file" is the default safetensors layout;
+        # memt_stack.matrix_memory adds the crash-safe per-rank copy.
+        env["MEMT_STATE_BACKEND"] = self.backend
         env.setdefault("MEMT_PREFETCH_SESSIONS", "2")
         env.update(self.env)
         return env

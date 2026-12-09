@@ -14,8 +14,8 @@ from memt_stack.inference.protocol import (
     HTTP_PROTOCOL,
     MAX_LEASE_SECONDS,
     SNAPSHOT_FORMAT,
-    CapacityError,
     MemoryRequest,
+    PrefixDigest,
     ReceiptStatus,
     SessionError,
     TransactionStatus,
@@ -29,8 +29,10 @@ from memt_stack.inference.runtime.config import (
     RETIRE_POLL_SECONDS,
     RETIRE_TIMEOUT_SECONDS,
     RuntimeConfig,
+    state_directory,
 )
 from memt_stack.inference.runtime.server.fairness import FairAdmission
+from memt_stack.inference.runtime.session import continuation
 from memt_stack.inference.runtime.state_agent import (
     NODE_ENV,
     AgentError,
@@ -56,6 +58,12 @@ class Session:
     retain_kv: bool = False
     memory_read: bool = True
     context_ids: list = field(default_factory=list)
+    # Rolling digest of ``context_ids``, so a delta request is validated in
+    # O(new tokens) rather than by re-hashing the prefix.
+    context_digest: PrefixDigest | None = None
+    # Whether the native session already holds ``context_ids``. A restored or
+    # just-created native session starts empty even when the prefix is known.
+    kv_primed: bool = False
     pending_input: list = field(default_factory=list)
     active_query: str | None = None
     active_internal: str | None = None
@@ -129,6 +137,7 @@ class SessionService:
             "protocol": HTTP_PROTOCOL,
             "epoch": self.epoch,
             "memory_snapshot": SNAPSHOT_FORMAT,
+            "continuation": "digest-v1",
             "chunk_tokens": self.chunk_tokens,
             "max_prefill_tokens": self.max_prefill_tokens,
             "snapshot_identity": self.snapshot_identity,
@@ -143,6 +152,54 @@ class SessionService:
     def _check_epoch(self, epoch):
         if epoch is not None and epoch != self.epoch:
             raise SessionError("Engine epoch changed; create a new session")
+
+    @staticmethod
+    def _digest_of(state):
+        if state.context_digest is None:
+            state.context_digest = PrefixDigest(state.context_ids)
+        return state.context_digest.hexdigest()
+
+    def _set_context(self, state, tokens, *, primed):
+        """Replace the acknowledged prefix and its running digest."""
+        state.context_ids = list(tokens)
+        state.context_digest = PrefixDigest(tokens) if tokens else None
+        state.kv_primed = bool(primed) and state.retain_kv
+
+    def _persist_context(self, session):
+        """Write a victim's acknowledged prefix before its mirror is dropped."""
+        state = self.sessions.get(session)
+        directory = state_directory()
+        if state is None or not directory or not state.context_ids:
+            return
+        continuation.save(directory, session, state.context_ids)
+
+    def _restore_context(self, session, state):
+        """Re-adopt a persisted prefix after a create restored this id."""
+        directory = state_directory()
+        if not directory:
+            return False
+        tokens = continuation.load(directory, session)
+        if not tokens:
+            return False
+        # The native session was reopened, so KV (if any) starts unprimed: the
+        # next query must carry or reconstruct the full prefix.
+        self._set_context(state, tokens, primed=False)
+        return True
+
+    def _discard_context(self, session):
+        directory = state_directory()
+        if directory:
+            continuation.remove(directory, session)
+
+    def _check_append(self, state, append):
+        """Validate a delta proof against the service's acknowledged prefix."""
+        if (
+            append["context_len"] != len(state.context_ids)
+            or append["prefix_hash"] != self._digest_of(state)
+        ):
+            raise SessionError(
+                "Continuation prefix mismatch; resend the full acknowledged history"
+            )
 
     async def _call(self, state, action, session, **payload):
         try:
@@ -221,6 +278,18 @@ class SessionService:
                 return await self._inspect(session, self._state(session))
             case "cancel":
                 return await self._cancel(payload, session, self._state(session))
+            case "evict":
+                # Administrative: the worker refuses a busy session, and the
+                # caller keeps the acknowledged prefix durable before the
+                # mirror is dropped so a re-create can continue without a full
+                # client replay.
+                state = self._state(session)
+                if state.busy:
+                    raise SessionError("Session has an active operation")
+                result = await self._call(state, "evict", session)
+                self._persist_context(session)
+                del self.sessions[session]
+                return result
             case (
                 "acquire"
                 | "renew"
@@ -339,7 +408,11 @@ class SessionService:
                     else []
                 )
             if not candidates:
-                raise CapacityError("Session capacity exhausted")
+                # The worker may evict an idle session to make room; the
+                # service still prefers the least loaded rank.
+                candidates = [
+                    min(range(self.dp_size), key=lambda rank: (counts[rank], rank))
+                ]
             retain_kv = payload.get("retain_kv", False)
             validate_boolean(retain_kv, "retain_kv")
             memory_read = payload.get("memory_read", True)
@@ -354,6 +427,15 @@ class SessionService:
             self.sessions[session] = state
             if source_state:
                 source_state.busy = True
+            # Sessions a client is still using must survive another create's
+            # eviction pass: the worker sees no request for a lease that was
+            # handed out but not yet exercised, so this table supplies names.
+            protected = [
+                name
+                for name, other in self.sessions.items()
+                if name != session
+                and (other.busy or (other.token and self.clock() < other.expires))
+            ]
             try:
                 result = await self._call(
                     state,
@@ -365,7 +447,23 @@ class SessionService:
                     else None,
                     retain_kv=retain_kv,
                     memory_read=memory_read,
+                    protect=protected,
                 )
+                for victim in result.pop("evicted", ()):
+                    self._persist_context(victim)
+                    self.sessions.pop(victim, None)
+                # The worker closes native KV when an eviction dropped it under
+                # the retention cap. Mirror that here so a memory-only session
+                # is not asked for a KV prefix it no longer has.
+                state.retain_kv = result.get("retain_kv", retain_kv)
+                if source_state is not None:
+                    # A copy carries memory, not native KV, so the new native
+                    # session starts empty; the prefix is still known.
+                    self._set_context(state, source_state.context_ids, primed=False)
+                elif result.get("restored") or result.get("restored_kv"):
+                    self._restore_context(session, state)
+                if type(result.get("memory_read")) is bool:
+                    state.memory_read = result["memory_read"]
                 return {"session": session, "epoch": self.epoch, **result}
             except (SessionError, ValueError):
                 del self.sessions[session]
@@ -596,6 +694,8 @@ class SessionService:
     def _clear_context(state):
         # Even a lost acknowledgement may follow native KV invalidation.
         state.context_ids.clear()
+        state.context_digest = None
+        state.kv_primed = False
         state.last_query = None
         state.cancelled_query = None
 
@@ -699,13 +799,16 @@ class SessionService:
         return await self._call(state, "status", session)
 
     async def _reset(self, session, state):
-        return await self._reset_native_context(
+        result = await self._reset_native_context(
             state, lambda: self._call(state, "reset", session)
         )
+        self._discard_context(session)
+        return result
 
     async def _close(self, session, state):
         result = await self._call(state, "close", session)
         del self.sessions[session]
+        self._discard_context(session)
         self._delete_control_session(session)
         state.control_lease = None
         return result
@@ -858,12 +961,33 @@ class SessionService:
         if payload.get("session_params") and not state.retain_kv:
             raise SessionError("Session was not created with retain_kv")
         ids = payload["input_ids"]
-        if request.operation == "query" and state.retain_kv:
+        append = payload.get("memt_append")
+        forwarded_ids = None
+        if request.operation == "query" and append is not None:
+            if not state.retain_kv:
+                raise SessionError("Delta continuation requires a retained-KV session")
+            self._check_append(state, append)
+            full = state.context_ids + list(ids)
+            if len(full) > self.max_prefill_tokens:
+                raise ValueError(
+                    "Continuation exceeds max_prefill_tokens when reconstructing "
+                    "the acknowledged prefix"
+                )
+            state.pending_input = full
+            # A primed native session holds the prefix, so only the tail is
+            # native work. A restored/reopened one must receive the whole
+            # prefix or its positions and restored KV would not line up.
+            forwarded_ids = list(ids) if state.kv_primed else full
+        elif request.operation == "query" and state.retain_kv:
             prefix = state.context_ids
             if ids[: len(prefix)] != prefix or len(ids) <= len(prefix):
                 raise SessionError(
                     "KV continuation requires the exact acknowledged token prefix"
                 )
+            state.pending_input = list(ids)
+            # After a restore the native session was reopened, so it must adopt
+            # the whole prefix even though the service already knows it.
+            forwarded_ids = list(ids[len(prefix) :]) if state.kv_primed else list(ids)
         permit = None
         if self.fairness is not None:
             permit = await self.fairness.acquire(
@@ -930,12 +1054,13 @@ class SessionService:
         forwarded.pop("memt_lease", None)
         forwarded.pop("memt_transaction", None)
         forwarded.pop("memt_epoch", None)
+        forwarded.pop("memt_append", None)
         forwarded.update(rid=internal.rid, routed_dp_rank=state.rank)
         if cache_key is not None:
             forwarded["extra_key"] = cache_key
+        if forwarded_ids is not None:
+            forwarded["input_ids"] = forwarded_ids
         if request.operation == "query" and state.retain_kv:
-            state.pending_input = list(ids)
-            forwarded["input_ids"] = ids[len(state.context_ids) :]
             forwarded["session_params"] = {"id": request.session}
         return request, internal, state, forwarded
 
@@ -972,13 +1097,15 @@ class SessionService:
                     ):
                         state.uncertain = True
                         raise SessionError("Missing authoritative output token IDs")
-                    state.context_ids = state.pending_input + output
+                    self._set_context(state, state.pending_input + output, primed=True)
                     result["memt_kv"] = observation["kv"]
                 else:
                     # Native abort drops KV and retains old token arrays. Reset
-                    # that internal cache context explicitly before full replay.
+                    # that internal cache context explicitly before full replay,
+                    # but keep the pre-turn prefix authoritative so a retry can
+                    # still use the delta form.
                     await self._call(state, "kv_reset", request.session)
-                    state.context_ids.clear()
+                    state.kv_primed = False
                 state.pending_input.clear()
             if request.operation == "query":
                 state.last_query = request.rid

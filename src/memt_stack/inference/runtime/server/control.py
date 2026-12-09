@@ -22,8 +22,13 @@ from memt_stack.inference.protocol import (
     UnknownSessionError,
     validate_boolean,
 )
-from memt_stack.inference.runtime.config import control_timeout_seconds
+from memt_stack.inference.runtime.config import (
+    control_timeout_seconds,
+    state_backend,
+    state_directory,
+)
 from memt_stack.inference.runtime.rank.publish import publish_transaction
+from memt_stack.inference.runtime.session import session_kv
 from memt_stack.inference.runtime.session.kv import close_kv, kv_status, open_kv, reset_kv
 from memt_stack.inference.runtime.state.registry import state_locked
 from memt_stack.inference.runtime.state.safetensors import snapshot_path
@@ -132,6 +137,9 @@ class WorkerControl:
 
     @state_locked
     def dispatch(self, envelope):
+        session = envelope.get("session")
+        if session is not None:
+            self.sessions.access(session)
         handlers = {
             "create": "_create",
             "begin": "_begin",
@@ -149,6 +157,7 @@ class WorkerControl:
             "export": "_export",
             "import": "_import",
             "snapshot_delete": "_snapshot_delete",
+            "evict": "_evict",
         }
         action = envelope["action"]
         if action not in handlers:
@@ -206,23 +215,70 @@ class WorkerControl:
 
     def _create(self, envelope):
         session = envelope["session"]
-        if envelope.get("source") is not None:
+        source = envelope.get("source")
+        if source is not None:
             self.sessions.validate_incarnation(
-                envelope["source"], envelope.get("source_incarnation")
+                source, envelope.get("source_incarnation")
             )
-        self.sessions.create(
-            session,
-            envelope.get("source"),
-            memory_read=envelope.get("memory_read", True),
-            incarnation=envelope.get("incarnation"),
-        )
-        if envelope.get("retain_kv"):
+        # Sessions a client is still using must survive another create's
+        # eviction pass: the service sees leases the worker cannot.
+        protected = set(envelope.get("protect") or ())
+        evicted = []
+        for _ in range(3):
+            try:
+                self.sessions.create(
+                    session,
+                    source,
+                    memory_read=envelope.get("memory_read", True),
+                    incarnation=envelope.get("incarnation"),
+                )
+                break
+            except CapacityError:
+                victim = self._eviction_victim(protected)
+                if victim is None:
+                    raise
+                self._evict_session(victim)
+                evicted.append(victim)
+        retain_kv = bool(envelope.get("retain_kv"))
+        if retain_kv:
             try:
                 open_kv(self.scheduler, session)
             except BaseException:
                 self.sessions.reset(session, close=True)
                 raise
             self.runtime.kv_sessions.add(session)
+        # A source copy already carries memory, so it is never overwritten by
+        # whatever this id left on disk.
+        restored = source is None and self._restore_snapshot(session)
+        restored_kv = False
+        degraded = False
+        if session in self.runtime.kv_sessions:
+            restored_kv = source is None and self._restore_kv(session)
+            if not restored_kv:
+                directory = state_directory()
+                rank = self.scheduler.ps.attn_tp_rank
+                # A create that did not install KV must not leave a stale copy
+                # for this id: the native session starts empty, so the next
+                # capture would append to a prefix this session never had.
+                session_kv.discard(session, directory=directory, rank=rank)
+                # A copy dropped by the retention cap or cost policy comes back
+                # as memory only. Native continuation is impossible without
+                # that prefix, so close the native session and report the
+                # downgrade: the service then stops requiring a KV prefix.
+                if restored and session_kv.dropped(session, directory, rank):
+                    close_kv(self.scheduler, session)
+                    self.runtime.kv_sessions.remove(session)
+                    session_kv.forget_dropped(session, directory, rank)
+                    degraded = True
+        return {
+            **self.sessions.status(session),
+            "memory_read": self.sessions.memory_read[session],
+            "restored": restored,
+            "restored_kv": restored_kv,
+            "retain_kv": session in self.runtime.kv_sessions,
+            "degraded": degraded,
+            "evicted": evicted,
+        }
 
     def _begin(self, envelope):
         session = envelope["session"]
@@ -328,6 +384,125 @@ class WorkerControl:
             close_kv(self.scheduler, session)
             self.runtime.kv_sessions.remove(session)
         self.sessions.reset(session, close=True)
+
+    def _persistence_options(self):
+        return {
+            "directory": state_directory(),
+            "identity": os.environ.get("MEMT_HF_SNAPSHOT_IDENTITY"),
+            "backend": state_backend(),
+        }
+
+    def _restore_snapshot(self, session):
+        """Load this rank's snapshot for ``session`` if one exists."""
+        options = self._persistence_options()
+        directory, identity = options["directory"], options["identity"]
+        if not directory or not identity:
+            return False
+        snapshot_id = f"{session}.safetensors"
+        if not os.path.isfile(os.path.join(directory, snapshot_id)):
+            return False
+        try:
+            import_state(
+                self.sessions.states,
+                self.sessions.sessions[session],
+                snapshot_id,
+                **options,
+            )
+        except (OSError, ValueError):
+            # The snapshot vanished or does not match this server; the session
+            # itself was created successfully, so serve it without memory.
+            return False
+        return True
+
+    def _restore_kv(self, session):
+        """Rebuild this rank's KV for ``session`` from an evicted copy."""
+        options = self._persistence_options()
+        if not options["directory"] or not options["identity"]:
+            return False
+        try:
+            return session_kv.restore(
+                self.scheduler,
+                session,
+                directory=options["directory"],
+                identity=options["identity"],
+                rank=self.scheduler.ps.attn_tp_rank,
+            )
+        except (OSError, ValueError):
+            # A corrupt or vanished copy is a cache miss: the session was
+            # created successfully and simply starts without KV.
+            return False
+
+    def _evictable(self, session):
+        return (
+            session in self.sessions.sessions
+            and not self.sessions.has_active_request(session)
+            and session not in self.sessions.transactions
+            and session not in self.sessions.closing
+        )
+
+    def _eviction_victim(self, protected):
+        """Least-recently-used idle session that the caller does not need."""
+        order = [
+            name
+            for name in self.sessions.access_order
+            if name in self.sessions.sessions
+        ]
+        order += [
+            name
+            for name in sorted(self.sessions.sessions)
+            if name not in self.sessions.access_order
+        ]
+        for name in order:
+            if name not in protected and self._evictable(name):
+                return name
+        return None
+
+    def _evict_session(self, session):
+        """Persist one idle session and release its slot."""
+        handle = self.sessions.sessions[session]
+        has_memory = self.sessions.states.resolve(handle).has_memory
+        options = self._persistence_options()
+        directory, identity = options["directory"], options["identity"]
+        if directory and identity and self.scheduler.ps.attn_tp_rank == 0:
+            export_state(
+                self.sessions.states,
+                handle,
+                f"{session}.safetensors",
+                overwrite=True,
+                **options,
+            )
+        if directory and identity:
+            session_kv.swap_out(
+                self.scheduler,
+                session,
+                directory=directory,
+                identity=identity,
+                rank=self.scheduler.ps.attn_tp_rank,
+            )
+        if session in self.runtime.kv_sessions:
+            close_kv(self.scheduler, session)
+            self.runtime.kv_sessions.remove(session)
+        self.sessions.reset(session, close=True)
+        self.sessions.access_order.pop(session, None)
+        return has_memory
+
+    def _evict(self, envelope):
+        """Persist one idle session and free its slot.
+
+        Unlike a capacity eviction this one is synchronous: the caller asked
+        for a durable copy, so the memory snapshot and KV copy are written
+        before the session is closed.
+        """
+        session = envelope["session"]
+        self.sessions.require(session)
+        if not self._evictable(session):
+            raise SessionError(f"Cannot evict busy session {session!r}")
+        has_memory = self._evict_session(session)
+        return {
+            "evicted": session,
+            "has_memory": has_memory,
+            "remaining": len(self.sessions.sessions),
+        }
 
     def _snapshot_handle(self, envelope, *, require_transaction):
         session = envelope["session"]

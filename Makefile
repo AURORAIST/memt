@@ -2,6 +2,13 @@ PYTHON ?= python3
 VENV ?= .venv
 PY := $(abspath $(VENV))/bin/python
 PIP := $(PY) -m pip
+# The live contract check needs the installed package plus the patched SGLang
+# runtime; the workspace venv lives one level above this stack.
+VERIFY_VENV ?= $(if $(wildcard ../.venv-memt/bin/python),../.venv-memt,$(VENV))
+VERIFY_PY := $(abspath $(VERIFY_VENV))/bin/python
+VERIFY_PYTHONPATH := $(abspath src):$(abspath ../.sglang-native-e28-hicache-graphs/patched/python):$(abspath memt/inference)
+VERIFY_MODEL ?= $(abspath ../models)/MemT-Qwen2-0.5B-Initial
+VERIFY_CONTEXT ?= 2048
 
 .PHONY: help venv install install-server install-client apply-patches \
 	test test-architecture test-matrix-memory test-snapshot-store test-inference test-training lint verify clean
@@ -13,7 +20,8 @@ help:
 	@echo "make apply-patches  对 third_party/sglang 应用 MemT 补丁"
 	@echo "make test           运行四个子包的单元测试"
 	@echo "make lint           ruff 检查"
-	@echo "make verify         打印端到端契约检查用法"
+	@echo "make verify         启动临时服务并执行端到端契约检查"
+	@echo "                    （VERIFY_MODEL=... VERIFY_CONTEXT=... 可覆盖）"
 
 venv:
 	$(PYTHON) -m venv $(VENV)
@@ -51,8 +59,9 @@ lint:
 	ruff check src/memt_stack memt/inference/tools memt/training
 
 verify:
-	@echo "启动 MemT 服务后执行："
-	@echo "  cd memt/inference && PYTHONPATH=. $(PY) -m tools.experiments.verify --context 2048"
+	@test -x $(VERIFY_PY) || { echo "missing python: $(VERIFY_PY)"; exit 1; }
+	cd memt/inference && PYTHONPATH=$(VERIFY_PYTHONPATH) $(VERIFY_PY) -m tools.experiments.verify \
+		--model $(VERIFY_MODEL) --context $(VERIFY_CONTEXT)
 
 clean:
 	rm -rf $(VENV)

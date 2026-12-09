@@ -8,6 +8,7 @@ the native scheduler. Published state is never a writer's destination: a commit
 writes its final state back into its transaction's private candidate slot.
 """
 
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -65,6 +66,16 @@ class WorkerSessions:
         self.requests = {}
         self.latest = {}
         self.memory_read = {}
+        # LRU order for capacity eviction; the worker control layer touches a
+        # session on every control action it observes.
+        self.access_order = OrderedDict()
+
+    def access(self, session):
+        """Mark ``session`` as recently used for capacity eviction."""
+        if session not in self.sessions:
+            return
+        self.access_order[session] = None
+        self.access_order.move_to_end(session)
 
     @state_locked
     def create(self, session, source=None, *, memory_read=True, incarnation=None):
