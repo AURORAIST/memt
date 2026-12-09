@@ -124,6 +124,8 @@ class TenantReadyScheduler:
             raise ValueError("max_candidates must be a positive integer")
         self.max_candidates = max_candidates
         self.last_tenant = None
+        self.rotation = deque()
+        self._known_tenants = set()
         self.scheduled = Counter()
 
     def select(self, requests, tenant_for):
@@ -136,13 +138,29 @@ class TenantReadyScheduler:
             tenant = tenant_for(request)
             if isinstance(tenant, str) and tenant:
                 grouped.setdefault(tenant, []).append(request)
+                if tenant not in self._known_tenants:
+                    self.rotation.append(tenant)
+                    self._known_tenants.add(tenant)
+        # Retain a bounded tenant ring across temporarily empty queues. Prune
+        # inactive identities first so an absent tenant cannot reset the turn.
+        while len(self.rotation) > self.max_candidates:
+            removable = next(
+                (tenant for tenant in self.rotation if tenant not in grouped),
+                self.rotation[0],
+            )
+            self.rotation.remove(removable)
+            self._known_tenants.remove(removable)
         if not grouped:
             return None
-        tenants = list(grouped)
-        if self.last_tenant in grouped:
-            tenant = tenants[(tenants.index(self.last_tenant) + 1) % len(tenants)]
+        if self.last_tenant in self._known_tenants:
+            start = self.rotation.index(self.last_tenant)
+            tenant = next(
+                self.rotation[(start + offset) % len(self.rotation)]
+                for offset in range(1, len(self.rotation) + 1)
+                if self.rotation[(start + offset) % len(self.rotation)] in grouped
+            )
         else:
-            tenant = tenants[0]
+            tenant = next(tenant for tenant in self.rotation if tenant in grouped)
         return tenant, grouped[tenant][0]
 
     def mark_scheduled(self, tenant):
