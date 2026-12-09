@@ -27,7 +27,7 @@ class NativeWindowAuthority:
         self.revalidate = revalidate
         self.pipeline_depth = pipeline_depth
         self.retain_output = retain_output
-        self._output = None
+        self._outputs = {}
         self.grant = self.receipt = None
         self._bound = self._done = False
         self._event = 0
@@ -171,20 +171,27 @@ class NativeWindowAuthority:
                     self.windows.pop()
                     fallback = "pinned staging entitlement/allocation"
         if self.retain_output:
-            # At most one optional page per Grant; no eviction for this
-            # speculative allocation. Required cold windows already exist.
+            # CompletionReservation returns an unordered frozenset. Reserve
+            # optional output extents in deterministic coordinate order.
+            # Required windows and staging already own their entitlements;
+            # never evict another page to retain a speculative output.
             import numpy as np
 
-            # CompletionReservation returns an unordered frozenset.
-            coordinate = min(tuple(q) for q in coordinates)
-            size = tx.descriptor.page_valid_region(coordinate).size * np.dtype(tx.descriptor.dtype).itemsize
-            self._output = self.residency.prepare_output(op, tx, coordinate, size, alignment)
-            # Even a declined optional allocation must install an explicit
-            # empty authorization set. Never fall back to unaccounted O.
+            ledger = c.physical
+            for coordinate in sorted(tuple(q) for q in coordinates):
+                # Leave claim slots for a subsequent two-window/two-staging
+                # grant; optional retention must not exhaust claim metadata.
+                if len(ledger._claims) >= ledger._max_claims - 4:
+                    break
+                size = tx.descriptor.page_valid_region(coordinate).size * np.dtype(tx.descriptor.dtype).itemsize
+                record = self.residency.prepare_output(op, tx, coordinate, size, alignment)
+                if record is not None:
+                    self._outputs[coordinate] = record
+            # An explicit map, even empty, prevents unaccounted allocation.
             for window in self.windows:
-                window.authorized_outputs = (
-                    {} if self._output is None else {coordinate: self._output.buffer}
-                )
+                window.authorized_outputs = {
+                    coordinate: record.buffer for coordinate, record in self._outputs.items()
+                }
         resident_inputs = ()
         if self.residency is not None:
             resident_inputs = tuple(
@@ -197,7 +204,7 @@ class NativeWindowAuthority:
             window.authorized_input_versions = versions
         self.grant = c.authorize(op, tuple(self._resources), revalidated=self.revalidate(op),
                                  resident_inputs=resident_inputs,
-                                 candidate_outputs=(() if self._output is None else (self._output.claim,)))
+                                 candidate_outputs=tuple(r.claim for r in self._outputs.values()))
         c.start(self.grant)
         return actual_depth, fallback
 
@@ -234,11 +241,27 @@ class NativeWindowAuthority:
             window.fence()
         self.coordinator.finish(self.grant, fenced=True)
 
+    def _release_outputs(self):
+        # Handoff removes the extent from ResidencyAuthority._outputs;
+        # release_output is then a no-op for that record. Continue draining
+        # independent unused outputs even if one cleanup fails.
+        errors = []
+        for coordinate, record in tuple(self._outputs.items()):
+            try:
+                self.residency.release_output(record)
+            except BaseException as exc:
+                if record.claim in self.coordinator.physical._claims:
+                    self.coordinator.physical.uncertain(record.claim)
+                errors.append(exc)
+            else:
+                del self._outputs[coordinate]
+        if errors:
+            raise BaseExceptionGroup("candidate output cleanup failed", errors)
+
     def retire(self):
         for claim in tuple(self._resources):
             self._retire_resource(claim)
-        if self._output is not None:
-            self.residency.release_output(self._output)
+        self._release_outputs()
         self.receipt = self.coordinator.settle(self.grant)
         self._done = True
 
@@ -254,14 +277,12 @@ class NativeWindowAuthority:
                     self.retire()
                 elif state in ("started", "retiring"):
                     c.unknown(self.grant)
-                    if self._output is not None:
-                        self.residency.release_output(self._output)
+                    self._release_outputs()
                 # Physical cleanup never implies retirement of unknown work.
             elif state == "selected" and not c.physical.frozen:
                 for claim in tuple(self._resources):
                     self._retire_resource(claim, selected=True)
-                if self._output is not None:
-                    self.residency.release_output(self._output)
+                self._release_outputs()
                 c.abandon(self.operation)
         except BaseException:
             for claim in tuple(self._resources):
