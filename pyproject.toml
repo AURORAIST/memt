@@ -1,0 +1,14 @@
+# Root tool configuration only; each component keeps its own distribution
+# metadata and is installed editable from its own pyproject.toml.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [
+  "third_party",
+  "memt/inference/memt_sglang/_vendor",
+  "memt/inference/tests/integration",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

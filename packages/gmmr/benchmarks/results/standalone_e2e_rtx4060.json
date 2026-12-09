@@ -1,0 +1,54 @@
+{
+  "checks": {
+    "commit_generation": 1,
+    "corner_read_is_one": true,
+    "device_bound": true,
+    "device_peak_allocated_bytes": 1073741824,
+    "gc_reclaimed_page_versions": 0,
+    "h2d_bytes": 4294967296,
+    "minimum_pool_bytes": 1048576,
+    "overlap_enabled": true,
+    "page_samples_all_one": true,
+    "peak_pool_allocated_bytes": 1073741824,
+    "peak_resident_page_bytes": 1073217536,
+    "pool_bound": true,
+    "reduction_matches_area": true,
+    "snapshot_generation": 1,
+    "snapshot_pins_one_root": true,
+    "snapshot_released": true,
+    "tiles_processed": 16384
+  },
+  "device": "cuda:0",
+  "environment": {
+    "cuda_available": true,
+    "device_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "gmmr": "2.0.0",
+    "numpy": "1.26.4",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "python": "3.10.20",
+    "torch": "2.0.1+cu118"
+  },
+  "failures": [],
+  "passed": true,
+  "schema": 1,
+  "timings": {
+    "create_seconds": 15.120195900002727,
+    "logical_bytes": 4294967296,
+    "map_seconds": 217.6363898999989,
+    "reduce_seconds": 183.8020869000029
+  },
+  "workload": {
+    "logical_bytes": 4294967296,
+    "name": "standalone_e2e",
+    "page_shape": [
+      256,
+      256
+    ],
+    "pool_mib": 1024,
+    "shape": [
+      32768,
+      32768
+    ],
+    "size_mib": 4096
+  }
+}

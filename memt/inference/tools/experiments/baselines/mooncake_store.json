@@ -1,0 +1,13 @@
+{
+  "local_hostname": "127.0.0.1",
+  "metadata_server": "P2PHANDSHAKE",
+  "global_segment_size": "4gb",
+  "protocol": "tcp",
+  "device_name": "",
+  "master_server_address": "127.0.0.1:50051",
+  "master_metrics_port": 9003,
+  "check_server": true,
+  "standalone_storage": true,
+  "client_server_address": "",
+  "enable_ssd_offload": false
+}

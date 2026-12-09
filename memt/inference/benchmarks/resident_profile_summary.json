@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "experiment": "A33 resident bottleneck diagnosis",
+  "code_branch": "integration/gmmr-r6.4-update",
+  "base_commit": "ad1973c7d55ea2c24745fb5b0c0c3df8b755f3fb",
+  "fixed_seed": 42,
+  "gpu": "RTX 5090",
+  "dependencies": {
+    "torch": "2.11.0",
+    "sglang": "0.5.16",
+    "transformers": "5.12.1"
+  },
+  "collection_completed": true,
+  "collection_source_and_weights_unchanged": true,
+  "active_requests": 1,
+  "configured_max_sessions": 16,
+  "configured_max_running_requests": 4,
+  "graph": false,
+  "offload": false,
+  "formal_performance_acceptance": false,
+  "shared_gpu": true,
+  "model_quality_not_evaluated": true,
+  "tests_passed": 8,
+  "raw_results_sha256": "8ef0cfbef1f8fa0b3218d9bd7ac2993fffa25b5806845b8d6ed9c821bc5dc484",
+  "analyzer_sha256": "4224f78d32939b610c76450aeb2b744bb755d095ee828d2bf69359254b13553c",
+  "cells": [
+    {
+      "label": "query_on_short",
+      "input_tokens": 40,
+      "output_tokens": [
+        21,
+        21,
+        21,
+        21,
+        21
+      ],
+      "median_http_ms": 590.0325980037451,
+      "query_state_unchanged": true,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "memory_gpu_work_fraction": 0.08170840981462192,
+      "state_read_gpu_work_fraction": 0.0050836544776421974,
+      "state_update_gpu_work_fraction": 0.0,
+      "management_gpu_work_fraction": 0.001237620674350179,
+      "trace_sha256": "1d81df5126eb26283a3b8119a1151122da77bf8a1e78002ef7acab0300151ea4",
+      "gpu_attribution_coverage": 1.0,
+      "cpu_stream_synchronization": {
+        "backbone_or_other": {
+          "operations": 60,
+          "cpu_us": 303.7169999999999
+        },
+        "execute": {
+          "operations": 252,
+          "cpu_us": 122152.37400000008
+        }
+      }
+    },
+    {
+      "label": "query_off_short",
+      "input_tokens": 40,
+      "output_tokens": [
+        21,
+        21,
+        21,
+        21,
+        21
+      ],
+      "median_http_ms": 445.7161349710077,
+      "query_state_unchanged": true,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727073280,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "memory_gpu_work_fraction": 0.0011887530814566497,
+      "state_read_gpu_work_fraction": 0.0,
+      "state_update_gpu_work_fraction": 0.0,
+      "management_gpu_work_fraction": 0.0005131269021346354,
+      "trace_sha256": "faf369369fc57da9cc60d6e4bedcb70cab45259a4263f8ccfd01920b97a6b0ce",
+      "gpu_attribution_coverage": 1.0,
+      "cpu_stream_synchronization": {
+        "backbone_or_other": {
+          "operations": 60,
+          "cpu_us": 3543.501000000001
+        }
+      }
+    },
+    {
+      "label": "query_on_long",
+      "input_tokens": 338,
+      "output_tokens": [
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "median_http_ms": 986.9533410528675,
+      "query_state_unchanged": true,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727077376,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776472576
+      },
+      "memory_gpu_work_fraction": 0.08065838361791146,
+      "state_read_gpu_work_fraction": 0.005015316561164002,
+      "state_update_gpu_work_fraction": 0.0,
+      "management_gpu_work_fraction": 0.0012187544923792785,
+      "trace_sha256": "bcbc958dbeb3417249905b865c0ae74bd800ceb066088c0413608f1e31839ceb",
+      "gpu_attribution_coverage": 1.0,
+      "cpu_stream_synchronization": {
+        "backbone_or_other": {
+          "operations": 82,
+          "cpu_us": 5832.639000000002
+        },
+        "execute": {
+          "operations": 384,
+          "cpu_us": 174870.73500000007
+        }
+      }
+    },
+    {
+      "label": "commit",
+      "input_tokens": 512,
+      "output_tokens": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "median_http_ms": 70.81410591490567,
+      "query_state_unchanged": null,
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2727018496,
+        "torch_reserved_bytes": 2843738112,
+        "torch_peak_allocated_bytes": 2776497664
+      },
+      "memory_gpu_work_fraction": 0.3068954974759512,
+      "state_read_gpu_work_fraction": 0.0,
+      "state_update_gpu_work_fraction": 0.2017341488162429,
+      "management_gpu_work_fraction": 0.005492725061350222,
+      "trace_sha256": "962bc47e3c9bbb124d1d370809713fda8ba0ede56f4ae52fea5fd41f729c7e66",
+      "gpu_attribution_coverage": 1.0,
+      "cpu_stream_synchronization": {
+        "backbone_or_other": {
+          "operations": 32,
+          "cpu_us": 1123.8980000000001
+        },
+        "management.begin": {
+          "operations": 2,
+          "cpu_us": 225.279
+        },
+        "layer": {
+          "operations": 4,
+          "cpu_us": 923.4330000000001
+        },
+        "execute": {
+          "operations": 24,
+          "cpu_us": 3972.4829999999993
+        },
+        "compute.state_update": {
+          "operations": 168,
+          "cpu_us": 30501.704000000005
+        },
+        "management.finish": {
+          "operations": 8,
+          "cpu_us": 10.194
+        }
+      }
+    }
+  ],
+  "limitations": [
+    "GPU fractions describe summed GPU operation durations, not HTTP latency or critical-path speedup limits",
+    "CPU synchronization durations are inclusive observations under a profiler; not additive with GPU work or HTTP time",
+    "Read-off changes semantics and is never a speedup baseline",
+    "Serial eager, shared GPU and small samples do not establish production Graph or multi-user performance",
+    "CPU CUDA call accounting was added after collection; raw traces and collection provenance remain unchanged"
+  ],
+  "local_evidence": "../../.trae/specs/sglang-native-memt-mainline/evidence/e33-resident-bottleneck",
+  "next_decision": "Treat paging/offload as infrastructure; verify an optimized resident baseline before researching state-update computation"
+}

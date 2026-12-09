@@ -1,0 +1,8 @@
+{
+  "repo": "MemTensor/MemT-1.0-Nano",
+  "revision": "4c08f5aa0a07972ea9c5525fafdcd2af05a326d0",
+  "files_sha256": {
+    "modeling_memt.py": "b7a989249d651c62908383bc9a18ece91700c3ef590305753d700612263a5c8e",
+    "configuration_memt.py": "1fa524a4896924df78627d617e78f44af6e92a5adf20e9fa9df6e5da7eff14dc"
+  }
+}

@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use GMMR in academic work, please cite this repository."
+title: "GMMR: Generic Matrix Memory Runtime"
+abstract: >-
+  GMMR is an algorithm-independent management and runtime layer for
+  matrix-shaped memory state. It separates logical matrix and Page semantics
+  from physical Host/HBM storage, immutable versions, transactions, residency
+  and bounded GPU execution, with an opt-in crash-durable storage mode,
+  multi-object group commit, bounded data streams and a conformance-tested
+  adapter SPI.
+type: software
+authors:
+  - name: "GMMR contributors"
+version: 2.0.0
+date-released: 2026-12-06
+license: Apache-2.0
+repository-code: "https://github.com/gmmr-project/gmmr"
+keywords:
+  - matrix memory
+  - bounded GPU streaming
+  - copy-on-write versions
+  - crash durability
+  - memory runtime

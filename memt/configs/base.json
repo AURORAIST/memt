@@ -1,0 +1,103 @@
+{
+  "python": "{workspace}/.venv-memt/bin/python",
+  "eval_python": "{workspace}/.venv-memt/bin/python",
+  "memt_repo": "{project}",
+  "eval_repo": "{workspace}/OmniMemEval",
+  "initial_checkpoint": "{workspace}/models/MemT-Qwen3.5-0.8B-Initial",
+  "trained_checkpoint": "{run_directory}/trained-checkpoint",
+  "adaptation": {
+    "base_checkpoint": "{workspace}/models/Qwen3.5-0.8B",
+    "disclosure": "Dense Qwen3.5 small-model loading adaptation; original MemT native API/runtime and unmodified published HF memory equations; not Nano weights"
+  },
+  "trainer": {
+    "argv": [
+      "{python}",
+      "{project}/training/train_native.py",
+      "--config",
+      "{run_directory}/config.json",
+      "--run-directory",
+      "{run_directory}"
+    ],
+    "implementation_source": "MemT-1.0/training/memt_training/train/native.py supervised CE loop; memory forward and initialization from unchanged pinned MemTensor/MemT-1.0-Nano HF source"
+  },
+  "training": {
+    "seed": 42,
+    "steps": 300,
+    "learning_rate": 0.0001,
+    "history_max_tokens": 128,
+    "max_training_records": 256,
+    "validation_records": 8,
+    "validate_every": 100,
+    "history_strategy": "evidence",
+    "query_max_tokens": 1536
+  },
+  "minimum_free_gib": 1.0,
+  "deployment": {
+    "enabled": true,
+    "unit_name": "memt-server.service",
+    "port": 30000
+  },
+  "server": {
+    "port": 31000,
+    "startup_timeout_seconds": 180,
+    "argv": [
+      "{python}",
+      "-m",
+      "memt_sglang.launch",
+      "--model-path",
+      "{checkpoint}",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}",
+      "--state-directory",
+      "{state_directory}",
+      "--random-seed",
+      "42",
+      "--tp-size",
+      "1",
+      "--ep",
+      "1",
+      "--dp-size",
+      "1",
+      "--max-sessions-per-rank",
+      "2",
+      "--max-inflight-commits-per-rank",
+      "1",
+      "--min-kv-tokens",
+      "256",
+      "--context-length",
+      "{context_length}",
+      "--max-prefill-tokens",
+      "{max_prefill_tokens}",
+      "--max-total-tokens",
+      "{max_total_tokens}",
+      "--max-running-requests",
+      "2",
+      "--mem-fraction-static",
+      "{mem_fraction_static}",
+      "--dtype",
+      "bfloat16",
+      "--attention-backend",
+      "triton",
+      "--linear-attn-backend",
+      "triton",
+      "--moe-runner-backend",
+      "triton",
+      "--sampling-backend",
+      "pytorch",
+      "--mamba-ssm-dtype",
+      "float32",
+      "--disable-custom-all-reduce"
+    ],
+    "context_length": 4096,
+    "max_prefill_tokens": 2048,
+    "max_total_tokens": 8192,
+    "mem_fraction_static": 0.2
+  },
+  "evaluation": {
+    "max_new_tokens": 128,
+    "alignment_user_limit": 1
+  },
+  "run_root": "{project}/outputs"
+}

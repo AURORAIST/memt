@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gmmr"
+dynamic = ["version"]
+description = "Generic Matrix Memory Runtime with bounded overlapped GPU streaming"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+authors = [{name = "GMMR contributors"}]
+dependencies = ["numpy>=1.24"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+cuda = ["torch>=2.0"]
+dev = [
+  "ruff>=0.6",
+  "pytest>=8.0",
+  "coverage>=7.5",
+  "build>=1.2",
+  "twine>=5.0",
+  "mkdocs-material>=9.5",
+  "mkdocstrings[python]>=0.25",
+]
+
+[project.scripts]
+gmmr = "gmmr.__main__:main"
+
+[project.entry-points."gmmr.adapters"]
+reference = "gmmr.adapters.reference:ReferenceAdapter"
+
+[project.urls]
+Homepage = "https://github.com/gmmr-project/gmmr"
+Documentation = "https://gmmr-project.github.io/gmmr/"
+Issues = "https://github.com/gmmr-project/gmmr/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+# Keep the runtime package scoped to `gmmr`; `gmmr_store` is a sibling
+# distribution with its own pyproject and must not be collected here.
+include = ["gmmr", "gmmr.*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "gmmr.__version__"}
+
+[tool.setuptools.package-data]
+gmmr = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = ["tests/*/examples", "benchmarks", ".uploads"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.coverage.run]
+source = ["gmmr"]
+omit = ["gmmr/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 85

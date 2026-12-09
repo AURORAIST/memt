@@ -1,0 +1,52 @@
+{
+  "extends": "base.json",
+  "run_root": "{project}/outputs",
+  "data": {
+    "name": "personamem_v2",
+    "directory": "{project}/data/personamem_v2",
+    "repo_id": "bowen-upenn/PersonaMem-v2",
+    "revision": "ed956dea41521fc4499acbc63f966e0fd3c053ba",
+    "history_variant": "32k",
+    "split_policy": "user_disjoint_subset",
+    "invalid_record_policy": "exclude",
+    "download_scope": "all",
+    "download_workers": 4,
+    "preference_types": null,
+    "splits": {
+      "train": {
+        "user_ids": null,
+        "max_users": 24,
+        "questions_per_user": 32
+      },
+      "validation": {
+        "user_ids": null,
+        "max_users": 8,
+        "questions_per_user": 32
+      },
+      "test": {
+        "user_ids": null,
+        "max_users": 2,
+        "questions_per_user": 4
+      }
+    }
+  },
+  "training": {
+    "steps": 100,
+    "validate_every": 50,
+    "max_training_records": 128,
+    "validation_records": 8,
+    "history_max_tokens": 256
+  },
+  "evaluation": {
+    "benchmark": "personamem_v2",
+    "scope": "PersonaMem-v2 text files with explicitly recorded user-disjoint subset policy; original multiple-choice prompt, option construction, answer extraction and accuracy"
+  },
+  "server": {
+    "context_length": 8192,
+    "max_prefill_tokens": 4096,
+    "max_total_tokens": 16384
+  },
+  "deployment": {
+    "enabled": false
+  }
+}

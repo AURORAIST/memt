@@ -1,0 +1,2357 @@
+{
+  "schema_version": 1,
+  "experiment": "A38 bounded immutable snapshot page resolution reuse",
+  "date": "2026-12-09",
+  "branch": "integration/gmmr-r6.4-update",
+  "completed": true,
+  "protocol": {
+    "order": [
+      "baseline",
+      "candidate",
+      "candidate",
+      "baseline"
+    ],
+    "native_mode": "memory_graph",
+    "workloads": [
+      "read_mostly",
+      "balanced",
+      "write_mostly"
+    ],
+    "concurrency": 4,
+    "execution_strategy": "independent",
+    "repeats": 2,
+    "seed": 42,
+    "shared_gpu": true,
+    "timing_acceptance": false
+  },
+  "comparisons": {
+    "1-baseline-vs-2-candidate": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false
+    },
+    "4-baseline-vs-3-candidate": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false
+    },
+    "1-baseline-vs-3-candidate": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false
+    },
+    "4-baseline-vs-2-candidate": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false
+    }
+  },
+  "native_and_weights_identical": true,
+  "source_unchanged_before_after": true,
+  "measured_production_and_diagnostic_code_matches_worktree": true,
+  "frozen_unit_test_ast_matches_worktree": true,
+  "production_changes": [
+    "<source>/inference/memt_sglang/runtime/matrix/execution.py",
+    "<source>/inference/memt_sglang/runtime/matrix/page_table.py",
+    "<source>/inference/memt_sglang/runtime/matrix/resolution.py",
+    "<source>/inference/memt_sglang/runtime/matrix/segments.py"
+  ],
+  "model": "MemT-Qwen3.5-0.8B-Initial",
+  "gpu": "RTX 5090",
+  "seed": 42,
+  "managed_operations": 1168,
+  "workload_operations": 784,
+  "ordinary_timed_operations": 480,
+  "cache_limits": {
+    "groups": 128,
+    "refs": 4096,
+    "estimated_retained_bytes": 262144
+  },
+  "cached_values": "PageRefs only, immutable PageTable weak keys and adapter tuple identities. All pins, reservations, and completion lifetimes are reacquired per use.",
+  "rows": [
+    {
+      "run": "1-baseline",
+      "arm": "baseline",
+      "workload": "read_mostly",
+      "rps": [
+        6.712720899566253,
+        6.713121972149175
+      ],
+      "wall_seconds": [
+        2.9794177799485624,
+        2.97923977591563
+      ],
+      "pooled_rps": 6.712921429867057,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 368,
+          "wall_us": 527966.7909999989,
+          "mean_wall_us_per_call": 1434.6923668478232
+        },
+        "management.finish": {
+          "calls": 368,
+          "wall_us": 91194.3250000002,
+          "mean_wall_us_per_call": 247.8106657608701
+        },
+        "native.prefill_replay": {
+          "calls": 22,
+          "wall_us": 459768.20099999977,
+          "mean_wall_us_per_call": 20898.55459090908
+        },
+        "management.graph_metadata": {
+          "calls": 342,
+          "wall_us": 511884.3579999999,
+          "mean_wall_us_per_call": 1496.7378888888886
+        },
+        "native.decode_replay": {
+          "calls": 342,
+          "wall_us": 7919.428000000025,
+          "mean_wall_us_per_call": 23.156222222222297
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811507712,
+        "actual_graph_replays": {
+          "prefill": 62,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1195,
+          "2": 74,
+          "3": 36,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 1594,
+            "wall_us": 1756676.6579999982
+          },
+          "management.finish": {
+            "calls": 1594,
+            "wall_us": 295426.8840000001
+          },
+          "native.prefill_replay": {
+            "calls": 62,
+            "wall_us": 1329774.2689999996
+          },
+          "management.graph_metadata": {
+            "calls": 1495,
+            "wall_us": 1191442.1470000015
+          },
+          "native.decode_replay": {
+            "calls": 1495,
+            "wall_us": 73320.38900000004
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 1495,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 1495,
+          "metadata_uploads": 81,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "2acc336572f93227db3b91bbabae071bbff7bf41b9014da2159f7c17343397d2"
+    },
+    {
+      "run": "1-baseline",
+      "arm": "baseline",
+      "workload": "balanced",
+      "rps": [
+        5.872575195071794,
+        8.248616086480677
+      ],
+      "wall_seconds": [
+        3.405660946969874,
+        2.4246491520898417
+      ],
+      "pooled_rps": 6.860698542681462,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 244,
+          "wall_us": 809070.631000001,
+          "mean_wall_us_per_call": 3315.8632418032826
+        },
+        "management.finish": {
+          "calls": 244,
+          "wall_us": 132407.18200000015,
+          "mean_wall_us_per_call": 542.6523852459022
+        },
+        "native.prefill_replay": {
+          "calls": 16,
+          "wall_us": 385627.71699999995,
+          "mean_wall_us_per_call": 24101.732312499997
+        },
+        "management.graph_metadata": {
+          "calls": 212,
+          "wall_us": 311221.95199999865,
+          "mean_wall_us_per_call": 1468.0280754716919
+        },
+        "native.decode_replay": {
+          "calls": 212,
+          "wall_us": 39700.5199999999,
+          "mean_wall_us_per_call": 187.26660377358445
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007424,
+        "actual_graph_replays": {
+          "prefill": 105,
+          "decode": 2544
+        },
+        "native_batch_steps": {
+          "1": 2138,
+          "2": 149,
+          "3": 46,
+          "4": 382
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2729,
+            "wall_us": 3601274.1199999973
+          },
+          "management.finish": {
+            "calls": 2729,
+            "wall_us": 630596.5379999997
+          },
+          "native.prefill_replay": {
+            "calls": 105,
+            "wall_us": 2345037.198
+          },
+          "management.graph_metadata": {
+            "calls": 2544,
+            "wall_us": 1968190.9879999973
+          },
+          "native.decode_replay": {
+            "calls": 2544,
+            "wall_us": 266339.2719999999
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2544,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2544,
+          "metadata_uploads": 130,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "82365accf7800ec02fb1480afd797b19b3c37b48b856e91a9c0f86bc0e3d7f15"
+    },
+    {
+      "run": "1-baseline",
+      "arm": "baseline",
+      "workload": "write_mostly",
+      "rps": [
+        7.341618026133567,
+        8.386672191027603
+      ],
+      "wall_seconds": [
+        2.7241951200412586,
+        2.384736108011566
+      ],
+      "pooled_rps": 7.829426197863553,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 189,
+          "wall_us": 671665.068,
+          "mean_wall_us_per_call": 3553.7834285714284
+        },
+        "management.finish": {
+          "calls": 189,
+          "wall_us": 151235.67299999925,
+          "mean_wall_us_per_call": 800.1887460317421
+        },
+        "native.prefill_replay": {
+          "calls": 9,
+          "wall_us": 220723.95100000035,
+          "mean_wall_us_per_call": 24524.883444444484
+        },
+        "management.graph_metadata": {
+          "calls": 157,
+          "wall_us": 189375.88299999712,
+          "mean_wall_us_per_call": 1206.215815286606
+        },
+        "native.decode_replay": {
+          "calls": 157,
+          "wall_us": 30919.658000000054,
+          "mean_wall_us_per_call": 196.94049681528696
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007936,
+        "actual_graph_replays": {
+          "prefill": 136,
+          "decode": 3383
+        },
+        "native_batch_steps": {
+          "1": 2984,
+          "2": 175,
+          "3": 72,
+          "4": 410
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 3655,
+            "wall_us": 5280864.045999999
+          },
+          "management.finish": {
+            "calls": 3655,
+            "wall_us": 992161.0739999994
+          },
+          "native.prefill_replay": {
+            "calls": 136,
+            "wall_us": 3085688.106
+          },
+          "management.graph_metadata": {
+            "calls": 3383,
+            "wall_us": 2541534.271999996
+          },
+          "native.decode_replay": {
+            "calls": 3383,
+            "wall_us": 422835.6210000001
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 3383,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 3383,
+          "metadata_uploads": 165,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "2ce5cdb3cd7628cad4228c5392a7a992cc4aacaeb655a36ed67bfbda6f41134c"
+    },
+    {
+      "run": "2-candidate",
+      "arm": "candidate",
+      "workload": "read_mostly",
+      "rps": [
+        7.042741771667997,
+        7.293619492850198
+      ],
+      "wall_seconds": [
+        2.8398031119722873,
+        2.7421227580634877
+      ],
+      "pooled_rps": 7.165985527454459,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 368,
+          "wall_us": 541479.8710000003,
+          "mean_wall_us_per_call": 1471.4126929347833
+        },
+        "management.finish": {
+          "calls": 368,
+          "wall_us": 88694.8179999999,
+          "mean_wall_us_per_call": 241.01852717391276
+        },
+        "native.prefill_replay": {
+          "calls": 22,
+          "wall_us": 440139.527,
+          "mean_wall_us_per_call": 20006.342136363637
+        },
+        "management.graph_metadata": {
+          "calls": 342,
+          "wall_us": 289731.29699999973,
+          "mean_wall_us_per_call": 847.1675350877185
+        },
+        "native.decode_replay": {
+          "calls": 342,
+          "wall_us": 8016.766000000003,
+          "mean_wall_us_per_call": 23.44083625730995
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811507712,
+        "actual_graph_replays": {
+          "prefill": 62,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1195,
+          "2": 74,
+          "3": 36,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 1594,
+            "wall_us": 1816086.5549999992
+          },
+          "management.finish": {
+            "calls": 1594,
+            "wall_us": 293423.74699999974
+          },
+          "native.prefill_replay": {
+            "calls": 62,
+            "wall_us": 1319615.17
+          },
+          "management.graph_metadata": {
+            "calls": 1495,
+            "wall_us": 719770.694999999
+          },
+          "native.decode_replay": {
+            "calls": 1495,
+            "wall_us": 77166.40500000003
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 24,
+          "refs": 192,
+          "estimated_retained_bytes": 117312,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 15072,
+          "misses": 234,
+          "evictions": 0,
+          "bypasses": 138
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 1495,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 1495,
+          "metadata_uploads": 81,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "7fa1ac99cfdf4593fc72c886ae0812c7279ed97d8dfa8023710a67a847046969"
+    },
+    {
+      "run": "2-candidate",
+      "arm": "candidate",
+      "workload": "balanced",
+      "rps": [
+        7.753357416932342,
+        9.071674711693674
+      ],
+      "wall_seconds": [
+        2.579527670983225,
+        2.2046645890222862
+      ],
+      "pooled_rps": 8.360868005742294,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 235,
+          "wall_us": 780577.1600000025,
+          "mean_wall_us_per_call": 3321.6049361702235
+        },
+        "management.finish": {
+          "calls": 235,
+          "wall_us": 127161.18600000045,
+          "mean_wall_us_per_call": 541.1114297872359
+        },
+        "native.prefill_replay": {
+          "calls": 16,
+          "wall_us": 358634.9490000005,
+          "mean_wall_us_per_call": 22414.68431250003
+        },
+        "management.graph_metadata": {
+          "calls": 205,
+          "wall_us": 157975.87100000062,
+          "mean_wall_us_per_call": 770.6140048780518
+        },
+        "native.decode_replay": {
+          "calls": 205,
+          "wall_us": 35992.260999999824,
+          "mean_wall_us_per_call": 175.57200487804792
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007424,
+        "actual_graph_replays": {
+          "prefill": 105,
+          "decode": 2537
+        },
+        "native_batch_steps": {
+          "1": 2120,
+          "2": 159,
+          "3": 44,
+          "4": 383
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2720,
+            "wall_us": 3641433.9129999974
+          },
+          "management.finish": {
+            "calls": 2720,
+            "wall_us": 620372.6720000005
+          },
+          "native.prefill_replay": {
+            "calls": 105,
+            "wall_us": 2318840.858
+          },
+          "management.graph_metadata": {
+            "calls": 2537,
+            "wall_us": 1156403.4380000008
+          },
+          "native.decode_replay": {
+            "calls": 2537,
+            "wall_us": 265528.46800000005
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 18,
+          "refs": 144,
+          "estimated_retained_bytes": 92080,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 24060,
+          "misses": 552,
+          "evictions": 0,
+          "bypasses": 420
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2537,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2537,
+          "metadata_uploads": 124,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "ca8ee534c1968c4392a1125a08e9bfc88cd88b62af7d8a52ca785a22e61b9146"
+    },
+    {
+      "run": "2-candidate",
+      "arm": "candidate",
+      "workload": "write_mostly",
+      "rps": [
+        10.022054553594568,
+        8.658665306942387
+      ],
+      "wall_seconds": [
+        1.9955987959401682,
+        2.309824816067703
+      ],
+      "pooled_rps": 9.29060729086903,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 188,
+          "wall_us": 666670.9499999983,
+          "mean_wall_us_per_call": 3546.1220744680763
+        },
+        "management.finish": {
+          "calls": 188,
+          "wall_us": 141906.23100000026,
+          "mean_wall_us_per_call": 754.8203776595759
+        },
+        "native.prefill_replay": {
+          "calls": 10,
+          "wall_us": 254612.2089999998,
+          "mean_wall_us_per_call": 25461.22089999998
+        },
+        "management.graph_metadata": {
+          "calls": 160,
+          "wall_us": 93563.6509999996,
+          "mean_wall_us_per_call": 584.7728187499976
+        },
+        "native.decode_replay": {
+          "calls": 160,
+          "wall_us": 30037.092000000295,
+          "mean_wall_us_per_call": 187.73182500000183
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007936,
+        "actual_graph_replays": {
+          "prefill": 137,
+          "decode": 3379
+        },
+        "native_batch_steps": {
+          "1": 2962,
+          "2": 188,
+          "3": 72,
+          "4": 409
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 3645,
+            "wall_us": 5335801.212999993
+          },
+          "management.finish": {
+            "calls": 3645,
+            "wall_us": 975098.328000001
+          },
+          "native.prefill_replay": {
+            "calls": 137,
+            "wall_us": 3112359.497999999
+          },
+          "management.graph_metadata": {
+            "calls": 3379,
+            "wall_us": 1483503.8740000022
+          },
+          "native.decode_replay": {
+            "calls": 3379,
+            "wall_us": 423297.32500000106
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 6,
+          "refs": 48,
+          "estimated_retained_bytes": 41616,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 30180,
+          "misses": 960,
+          "evictions": 0,
+          "bypasses": 804
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 3379,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 3379,
+          "metadata_uploads": 158,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "db8abc070e328a1b3f30de2097b863ad7b72b365b32bb83ada4ce86f41365cff"
+    },
+    {
+      "run": "3-candidate",
+      "arm": "candidate",
+      "workload": "read_mostly",
+      "rps": [
+        6.942025796807929,
+        6.93345491850667
+      ],
+      "wall_seconds": [
+        2.8810034110210836,
+        2.8845647999551147
+      ],
+      "pooled_rps": 6.9377377105434315,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 368,
+          "wall_us": 539342.0999999997,
+          "mean_wall_us_per_call": 1465.6035326086949
+        },
+        "management.finish": {
+          "calls": 368,
+          "wall_us": 95148.7420000001,
+          "mean_wall_us_per_call": 258.55636413043504
+        },
+        "native.prefill_replay": {
+          "calls": 22,
+          "wall_us": 475903.0449999999,
+          "mean_wall_us_per_call": 21631.95659090909
+        },
+        "management.graph_metadata": {
+          "calls": 342,
+          "wall_us": 295001.67799999996,
+          "mean_wall_us_per_call": 862.5780058479531
+        },
+        "native.decode_replay": {
+          "calls": 342,
+          "wall_us": 8343.051000000003,
+          "mean_wall_us_per_call": 24.39488596491229
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811507712,
+        "actual_graph_replays": {
+          "prefill": 62,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1195,
+          "2": 74,
+          "3": 36,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 1594,
+            "wall_us": 1781524.4969999988
+          },
+          "management.finish": {
+            "calls": 1594,
+            "wall_us": 297844.15799999976
+          },
+          "native.prefill_replay": {
+            "calls": 62,
+            "wall_us": 1348722.0489999999
+          },
+          "management.graph_metadata": {
+            "calls": 1495,
+            "wall_us": 714459.585
+          },
+          "native.decode_replay": {
+            "calls": 1495,
+            "wall_us": 75479.83199999997
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 24,
+          "refs": 192,
+          "estimated_retained_bytes": 117312,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 15072,
+          "misses": 234,
+          "evictions": 0,
+          "bypasses": 138
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 1495,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 1495,
+          "metadata_uploads": 81,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "573046bb3165e354e30471f91420910ed26a4a2ab5bacd948c594612684c7ee6"
+    },
+    {
+      "run": "3-candidate",
+      "arm": "candidate",
+      "workload": "balanced",
+      "rps": [
+        7.800682669845944,
+        6.46048335736526
+      ],
+      "wall_seconds": [
+        2.563878168934025,
+        3.0957435989985242
+      ],
+      "pooled_rps": 7.067610105438536,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 235,
+          "wall_us": 1118903.3900000034,
+          "mean_wall_us_per_call": 4761.29102127661
+        },
+        "management.finish": {
+          "calls": 235,
+          "wall_us": 126200.7079999994,
+          "mean_wall_us_per_call": 537.0242893616996
+        },
+        "native.prefill_replay": {
+          "calls": 15,
+          "wall_us": 348239.9540000004,
+          "mean_wall_us_per_call": 23215.996933333357
+        },
+        "management.graph_metadata": {
+          "calls": 207,
+          "wall_us": 160365.60299999907,
+          "mean_wall_us_per_call": 774.71305797101
+        },
+        "native.decode_replay": {
+          "calls": 207,
+          "wall_us": 36105.76199999993,
+          "mean_wall_us_per_call": 174.42397101449242
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007424,
+        "actual_graph_replays": {
+          "prefill": 104,
+          "decode": 2539
+        },
+        "native_batch_steps": {
+          "1": 2120,
+          "2": 159,
+          "3": 44,
+          "4": 383
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2720,
+            "wall_us": 3588646.692
+          },
+          "management.finish": {
+            "calls": 2720,
+            "wall_us": 620095.6969999989
+          },
+          "native.prefill_replay": {
+            "calls": 104,
+            "wall_us": 2320026.4280000003
+          },
+          "management.graph_metadata": {
+            "calls": 2539,
+            "wall_us": 1150910.141999998
+          },
+          "native.decode_replay": {
+            "calls": 2539,
+            "wall_us": 259807.19499999975
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 18,
+          "refs": 144,
+          "estimated_retained_bytes": 92080,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 24060,
+          "misses": 552,
+          "evictions": 0,
+          "bypasses": 420
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2539,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2539,
+          "metadata_uploads": 126,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "9e58dc4816b146a4031ba7ac5d5ab74570150d20896009571f06118a929debe0"
+    },
+    {
+      "run": "3-candidate",
+      "arm": "candidate",
+      "workload": "write_mostly",
+      "rps": [
+        10.626019354631504,
+        8.94655327744394
+      ],
+      "wall_seconds": [
+        1.882172366953455,
+        2.235497781075537
+      ],
+      "pooled_rps": 9.714231242914595,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 188,
+          "wall_us": 644615.7210000041,
+          "mean_wall_us_per_call": 3428.8070265957663
+        },
+        "management.finish": {
+          "calls": 188,
+          "wall_us": 140781.07299999928,
+          "mean_wall_us_per_call": 748.8354946808472
+        },
+        "native.prefill_replay": {
+          "calls": 10,
+          "wall_us": 239093.9870000002,
+          "mean_wall_us_per_call": 23909.39870000002
+        },
+        "management.graph_metadata": {
+          "calls": 160,
+          "wall_us": 92644.81199999992,
+          "mean_wall_us_per_call": 579.0300749999994
+        },
+        "native.decode_replay": {
+          "calls": 160,
+          "wall_us": 28941.981000000553,
+          "mean_wall_us_per_call": 180.88738125000344
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007936,
+        "actual_graph_replays": {
+          "prefill": 136,
+          "decode": 3381
+        },
+        "native_batch_steps": {
+          "1": 2962,
+          "2": 188,
+          "3": 72,
+          "4": 409
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 3645,
+            "wall_us": 4875934.842999996
+          },
+          "management.finish": {
+            "calls": 3645,
+            "wall_us": 975696.9449999966
+          },
+          "native.prefill_replay": {
+            "calls": 136,
+            "wall_us": 3083724.175
+          },
+          "management.graph_metadata": {
+            "calls": 3381,
+            "wall_us": 1475332.8719999972
+          },
+          "native.decode_replay": {
+            "calls": 3381,
+            "wall_us": 412778.93000000063
+          }
+        },
+        "page_resolution_cache": {
+          "groups": 6,
+          "refs": 48,
+          "estimated_retained_bytes": 41616,
+          "max_groups": 128,
+          "max_refs": 4096,
+          "max_bytes": 262144,
+          "hits": 30180,
+          "misses": 960,
+          "evictions": 0,
+          "bypasses": 804
+        },
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 3381,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 3381,
+          "metadata_uploads": 160,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "7625fed3df0075f39f8cb8352eb67447053d47552e47c845787f0484b4152b06"
+    },
+    {
+      "run": "4-baseline",
+      "arm": "baseline",
+      "workload": "read_mostly",
+      "rps": [
+        6.782165217445805,
+        6.692194226573069
+      ],
+      "wall_seconds": [
+        2.948910762090236,
+        2.9885564170544967
+      ],
+      "pooled_rps": 6.73687934486601,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 368,
+          "wall_us": 534248.0199999998,
+          "mean_wall_us_per_call": 1451.760923913043
+        },
+        "management.finish": {
+          "calls": 368,
+          "wall_us": 91663.53199999989,
+          "mean_wall_us_per_call": 249.0856847826084
+        },
+        "native.prefill_replay": {
+          "calls": 22,
+          "wall_us": 468939.9699999997,
+          "mean_wall_us_per_call": 21315.453181818168
+        },
+        "management.graph_metadata": {
+          "calls": 342,
+          "wall_us": 526181.5580000002,
+          "mean_wall_us_per_call": 1538.5425672514625
+        },
+        "native.decode_replay": {
+          "calls": 342,
+          "wall_us": 8295.069999999996,
+          "mean_wall_us_per_call": 24.25459064327484
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 99,
+        "preparations": 99,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761055744,
+        "torch_reserved_bytes": 2975858688,
+        "torch_peak_allocated_bytes": 2811507712,
+        "actual_graph_replays": {
+          "prefill": 62,
+          "decode": 1495
+        },
+        "native_batch_steps": {
+          "1": 1195,
+          "2": 74,
+          "3": 36,
+          "4": 275
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 1594,
+            "wall_us": 1772135.5289999992
+          },
+          "management.finish": {
+            "calls": 1594,
+            "wall_us": 294447.42799999967
+          },
+          "native.prefill_replay": {
+            "calls": 62,
+            "wall_us": 1322538.1599999997
+          },
+          "management.graph_metadata": {
+            "calls": 1495,
+            "wall_us": 1201872.168000002
+          },
+          "native.decode_replay": {
+            "calls": 1495,
+            "wall_us": 71890.67899999995
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 1495,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 1495,
+          "metadata_uploads": 81,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "ea9de2378f6762e7a92bf428af30cc0edf97b9c4fcc16b15dcb0753ff98bbc88"
+    },
+    {
+      "run": "4-baseline",
+      "arm": "baseline",
+      "workload": "balanced",
+      "rps": [
+        6.209251922017485,
+        8.204603935247045
+      ],
+      "wall_seconds": [
+        3.2209999290062115,
+        2.4376557549694553
+      ],
+      "pooled_rps": 7.068816735620278,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 232,
+          "wall_us": 776241.5530000003,
+          "mean_wall_us_per_call": 3345.8687629310357
+        },
+        "management.finish": {
+          "calls": 232,
+          "wall_us": 126196.16399999987,
+          "mean_wall_us_per_call": 543.9489827586201
+        },
+        "native.prefill_replay": {
+          "calls": 15,
+          "wall_us": 346037.9010000003,
+          "mean_wall_us_per_call": 23069.193400000022
+        },
+        "management.graph_metadata": {
+          "calls": 202,
+          "wall_us": 293117.97100000037,
+          "mean_wall_us_per_call": 1451.0790643564374
+        },
+        "native.decode_replay": {
+          "calls": 202,
+          "wall_us": 36197.865000000165,
+          "mean_wall_us_per_call": 179.19735148514934
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007424,
+        "actual_graph_replays": {
+          "prefill": 104,
+          "decode": 2534
+        },
+        "native_batch_steps": {
+          "1": 2115,
+          "2": 160,
+          "3": 45,
+          "4": 383
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 2717,
+            "wall_us": 3593437.6640000013
+          },
+          "management.finish": {
+            "calls": 2717,
+            "wall_us": 625473.9289999992
+          },
+          "native.prefill_replay": {
+            "calls": 104,
+            "wall_us": 2296826.669
+          },
+          "management.graph_metadata": {
+            "calls": 2534,
+            "wall_us": 1960343.3020000032
+          },
+          "native.decode_replay": {
+            "calls": 2534,
+            "wall_us": 260650.48800000042
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 2534,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 2534,
+          "metadata_uploads": 124,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "f188467c8c10ff4ca91df07c37cc864c3066bdca2d9c20829b0f8c4b5dd2d2c8"
+    },
+    {
+      "run": "4-baseline",
+      "arm": "baseline",
+      "workload": "write_mostly",
+      "rps": [
+        10.080144604147991,
+        6.5495340056963265
+      ],
+      "wall_seconds": [
+        1.9840985209448263,
+        3.0536523640621454
+      ],
+      "pooled_rps": 7.940051207979619,
+      "timed_host_call_wall": {
+        "management.begin": {
+          "calls": 189,
+          "wall_us": 658088.5040000016,
+          "mean_wall_us_per_call": 3481.949756613765
+        },
+        "management.finish": {
+          "calls": 189,
+          "wall_us": 142691.32400000037,
+          "mean_wall_us_per_call": 754.9805502645522
+        },
+        "native.prefill_replay": {
+          "calls": 9,
+          "wall_us": 217459.69700000016,
+          "mean_wall_us_per_call": 24162.188555555575
+        },
+        "management.graph_metadata": {
+          "calls": 157,
+          "wall_us": 179688.01400000043,
+          "mean_wall_us_per_call": 1144.5096433121046
+        },
+        "native.decode_replay": {
+          "calls": 157,
+          "wall_us": 29590.137999999977,
+          "mean_wall_us_per_call": 188.4722165605094
+        }
+      },
+      "native_batch_max": 4,
+      "profiled_memory_progress": {
+        "actual_replays": 31,
+        "preparations": 31,
+        "eager_decode_layers": 0
+      },
+      "allocation": {
+        "host_backed": false,
+        "external_storage": false,
+        "state_pool_bytes": 251665920,
+        "torch_allocated_bytes": 2761056256,
+        "torch_reserved_bytes": 3017801728,
+        "torch_peak_allocated_bytes": 2860007936,
+        "actual_graph_replays": {
+          "prefill": 135,
+          "decode": 3373
+        },
+        "native_batch_steps": {
+          "1": 2961,
+          "2": 186,
+          "3": 71,
+          "4": 411
+        },
+        "eager_memory_decode_layer_calls": 0,
+        "host_call_wall_us": {
+          "management.begin": {
+            "calls": 3643,
+            "wall_us": 5268425.448000002
+          },
+          "management.finish": {
+            "calls": 3643,
+            "wall_us": 985431.0360000009
+          },
+          "native.prefill_replay": {
+            "calls": 135,
+            "wall_us": 3039780.842000001
+          },
+          "management.graph_metadata": {
+            "calls": 3373,
+            "wall_us": 2533685.3430000055
+          },
+          "native.decode_replay": {
+            "calls": 3373,
+            "wall_us": 416235.8240000005
+          }
+        },
+        "page_resolution_cache": null,
+        "memory_graph": {
+          "enabled": true,
+          "actual_replays": 3373,
+          "prepared_layers": [
+            3,
+            7,
+            11,
+            15,
+            19,
+            23
+          ],
+          "capture_buckets": [
+            1,
+            4
+          ],
+          "replay_preparations": 3373,
+          "metadata_uploads": 159,
+          "host_metadata_buffers": 1,
+          "host_metadata_bytes": 1568,
+          "host_metadata_buffer_limit": 2,
+          "metadata_backpressure": 0
+        }
+      },
+      "trace_sha256": "cecd89d699e1d7d3fe92570b590cf7253fe8b7bd73f13422e825ef5c46a93c00"
+    }
+  ],
+  "shared_gpu": true,
+  "timing_acceptance": false,
+  "limitations": [
+    "Shared GPU, two timings per start and two starts per arm; exploratory only.",
+    "Host cache byte accounting is a conservative metadata estimate, not allocator RSS.",
+    "Cache benefits stable tuple keys and a working set within its bounds; mutable/oversized inputs fall back.",
+    "No memory-quality change: model and weights unchanged."
+  ],
+  "evidence_root": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution",
+  "cpu_diagnostic": {
+    "completed": true,
+    "acceptance": {
+      "query_tokens_exact": true,
+      "published_states_exact": true,
+      "write_graph_veto": true,
+      "actual_prefill_and_decode_replays": true,
+      "timing_acceptance": false
+    },
+    "managed_operations": 74,
+    "actual_decode_replays": 99,
+    "call_counts": {
+      "page_table_get": {
+        "baseline": 13392,
+        "candidate": 0
+      },
+      "pin": {
+        "baseline": 1674,
+        "candidate": 1674
+      },
+      "reservations": {
+        "baseline": 13392,
+        "candidate": 13392
+      }
+    },
+    "top": [
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:124:upload",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 1.2873920460000001,
+        "self_thread_cpu_s": 0.015544698000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:145:<genexpr>",
+        "calls": 19602,
+        "cumulative_thread_cpu_s": 1.132858546,
+        "self_thread_cpu_s": 0.015140677000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:173:_addresses",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.1172544420000001,
+        "self_thread_cpu_s": 0.00627911
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:502:enter_context",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.081960572,
+        "self_thread_cpu_s": 0.004255644
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:132:__enter__",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.068670341,
+        "self_thread_cpu_s": 0.00279027
+      },
+      {
+        "function": "<built-in method builtins.next>",
+        "calls": 1773,
+        "cumulative_thread_cpu_s": 1.065952386,
+        "self_thread_cpu_s": 0.0025749370000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:363:pinned_addresses",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.063377449,
+        "self_thread_cpu_s": 0.003085992
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:420:_pin",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 1.0602914570000002,
+        "self_thread_cpu_s": 0.07383489700000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:117:_record_reservation",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.743753791,
+        "self_thread_cpu_s": 0.043156938000000006
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:108:record_reservation",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.586702795,
+        "self_thread_cpu_s": 0.125956978
+      },
+      {
+        "function": "<method 'get' of 'dict' objects>",
+        "calls": 190098,
+        "cumulative_thread_cpu_s": 0.235490108,
+        "self_thread_cpu_s": 0.15537373100000001
+      },
+      {
+        "function": "<string>:2:__hash__",
+        "calls": 93744,
+        "cumulative_thread_cpu_s": 0.185625229,
+        "self_thread_cpu_s": 0.126869963
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:152:_record",
+        "calls": 26784,
+        "cumulative_thread_cpu_s": 0.16850484100000002,
+        "self_thread_cpu_s": 0.06046253100000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:313:_bump_concurrent",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.168069559,
+        "self_thread_cpu_s": 0.08788427400000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:284:_bump",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.131062752,
+        "self_thread_cpu_s": 0.049571556
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:147:nbytes_of",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.10491995900000001,
+        "self_thread_cpu_s": 0.021116522000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slots.py:110:pin",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.08852283000000001,
+        "self_thread_cpu_s": 0.019746253000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:220:replay_slots",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.070448814,
+        "self_thread_cpu_s": 0.002312839
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slot_guards.py:31:pin",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.068776577,
+        "self_thread_cpu_s": 0.041691347000000004
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:32:replay_bindings",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.066080686,
+        "self_thread_cpu_s": 0.001112158
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/paged.py:255:validate_slot",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.063775356,
+        "self_thread_cpu_s": 0.011971674000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/tests/integration/resident_profile_server.py:94:wrapped",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.062848428,
+        "self_thread_cpu_s": 0.000315534
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/tests/integration/resident_profile_server.py:29:profiled_call",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.062555758,
+        "self_thread_cpu_s": 0.001039474
+      },
+      {
+        "function": "<built-in method builtins.hash>",
+        "calls": 94302,
+        "cumulative_thread_cpu_s": 0.059131517,
+        "self_thread_cpu_s": 0.059131517
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:261:_cost",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.054455481,
+        "self_thread_cpu_s": 0.032176949
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:25:validate",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.052468322000000005,
+        "self_thread_cpu_s": 0.0005852100000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:8:retain_backend",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.051883112,
+        "self_thread_cpu_s": 0.008880966
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/page_pool.py:68:validate",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.04908478,
+        "self_thread_cpu_s": 0.019884992
+      },
+      {
+        "function": "<built-in method fromkeys>",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.039577117,
+        "self_thread_cpu_s": 0.012776722
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slots.py:57:validate_slot",
+        "calls": 13671,
+        "cumulative_thread_cpu_s": 0.029963936000000004,
+        "self_thread_cpu_s": 0.021591520000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:305:_dimensions",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.027770494000000003,
+        "self_thread_cpu_s": 0.019456096000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:12:<genexpr>",
+        "calls": 11979,
+        "cumulative_thread_cpu_s": 0.025470705000000003,
+        "self_thread_cpu_s": 0.016087704
+      },
+      {
+        "function": "<method 'data_ptr' of 'torch._C.TensorBase' objects>",
+        "calls": 25272,
+        "cumulative_thread_cpu_s": 0.021362159000000002,
+        "self_thread_cpu_s": 0.021362159000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:182:_resolve_refs",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.021354072,
+        "self_thread_cpu_s": 0.004206561
+      },
+      {
+        "function": "<method 'setdefault' of 'dict' objects>",
+        "calls": 26883,
+        "cumulative_thread_cpu_s": 0.018534711000000002,
+        "self_thread_cpu_s": 0.018534711000000002
+      },
+      {
+        "function": "<built-in method builtins.any>",
+        "calls": 216,
+        "cumulative_thread_cpu_s": 0.018507478,
+        "self_thread_cpu_s": 0.008098105000000001
+      },
+      {
+        "function": "<built-in method builtins.isinstance>",
+        "calls": 27900,
+        "cumulative_thread_cpu_s": 0.017592177,
+        "self_thread_cpu_s": 0.017592177
+      },
+      {
+        "function": "<built-in method time.monotonic>",
+        "calls": 26784,
+        "cumulative_thread_cpu_s": 0.017563582,
+        "self_thread_cpu_s": 0.017563582
+      },
+      {
+        "function": "<method 'append' of 'list' objects>",
+        "calls": 26784,
+        "cumulative_thread_cpu_s": 0.016815423,
+        "self_thread_cpu_s": 0.016815423
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/resolution.py:52:resolve",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.015872694,
+        "self_thread_cpu_s": 0.009604693000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/ledger.py:338:_empty_record",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.012817187,
+        "self_thread_cpu_s": 0.012817187
+      },
+      {
+        "function": "<method '__exit__' of '_thread.RLock' objects>",
+        "calls": 16740,
+        "cumulative_thread_cpu_s": 0.011500272,
+        "self_thread_cpu_s": 0.011500272
+      },
+      {
+        "function": "<built-in method builtins.max>",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.010082368000000001,
+        "self_thread_cpu_s": 0.010082368000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/slot_guards.py:22:check_read",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.00951245,
+        "self_thread_cpu_s": 0.00951245
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/graph_ownership.py:18:<genexpr>",
+        "calls": 11979,
+        "cumulative_thread_cpu_s": 0.009422923000000001,
+        "self_thread_cpu_s": 0.009422923000000001
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:534:_push_cm_exit",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.009034587,
+        "self_thread_cpu_s": 0.003908008
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pages.py:114:_attr",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.008974099000000001,
+        "self_thread_cpu_s": 0.008974099000000001
+      },
+      {
+        "function": "<method 'add' of 'set' objects>",
+        "calls": 13392,
+        "cumulative_thread_cpu_s": 0.008577763,
+        "self_thread_cpu_s": 0.008577763
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:299:helper",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.007660688000000001,
+        "self_thread_cpu_s": 0.003021344
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:1178:current_stream",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.004939429,
+        "self_thread_cpu_s": 0.0008043340000000001
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:104:__init__",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.004639344,
+        "self_thread_cpu_s": 0.0033958770000000003
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:194:_upload_metadata",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.003925797,
+        "self_thread_cpu_s": 0.0007117400000000001
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:539:_push_exit_callback",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.0036889630000000004,
+        "self_thread_cpu_s": 0.002566638
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/autograd/profiler.py:860:__exit__",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.003361957,
+        "self_thread_cpu_s": 0.000717313
+      },
+      {
+        "function": "<built-in method builtins.getattr>",
+        "calls": 3348,
+        "cumulative_thread_cpu_s": 0.002518284,
+        "self_thread_cpu_s": 0.002518284
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/_utils.py:517:_get_device_index",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.0024748870000000003,
+        "self_thread_cpu_s": 0.0009810040000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_ops.py:1079:__call__",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.002468093,
+        "self_thread_cpu_s": 0.000377072
+      },
+      {
+        "function": "<built-in method builtins.len>",
+        "calls": 2798,
+        "cumulative_thread_cpu_s": 0.001904939,
+        "self_thread_cpu_s": 0.001904939
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_ops.py:1144:_must_dispatch_in_python",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.00153535,
+        "self_thread_cpu_s": 0.000249642
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/autograd/profiler.py:854:__enter__",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.0014535000000000001,
+        "self_thread_cpu_s": 0.000313515
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/contextlib.py:462:_create_exit_wrapper",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.001437616,
+        "self_thread_cpu_s": 0.001437616
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:322:bindings",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.001341846,
+        "self_thread_cpu_s": 0.000370923
+      },
+      {
+        "function": "<method 'move_to_end' of 'collections.OrderedDict' objects>",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.0013290180000000002,
+        "self_thread_cpu_s": 0.0013290180000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/paged.py:18:__getitem__",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.001272207,
+        "self_thread_cpu_s": 0.0005363400000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/state/device.py:77:validate_slot",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.0012476520000000001,
+        "self_thread_cpu_s": 0.00048350400000000005
+      },
+      {
+        "function": "<built-in method builtins.id>",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.001204079,
+        "self_thread_cpu_s": 0.001204079
+      },
+      {
+        "function": "<string>:2:__hash__",
+        "calls": 558,
+        "cumulative_thread_cpu_s": 0.001202851,
+        "self_thread_cpu_s": 0.0008266
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_ops.py:1257:__call__",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.001139985,
+        "self_thread_cpu_s": 0.00025134800000000003
+      },
+      {
+        "function": "<method 'append' of 'collections.deque' objects>",
+        "calls": 1674,
+        "cumulative_thread_cpu_s": 0.001122325,
+        "self_thread_cpu_s": 0.001122325
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_utils.py:847:_get_device_index",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.0011041450000000002,
+        "self_thread_cpu_s": 0.00046049800000000005
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/streams.py:37:__new__",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.001000332,
+        "self_thread_cpu_s": 0.000539782
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_ops.py:1145:<genexpr>",
+        "calls": 234,
+        "cumulative_thread_cpu_s": 0.00098645,
+        "self_thread_cpu_s": 0.000283834
+      },
+      {
+        "function": "<built-in method torch._ops.profiler._record_function_enter_new>",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.0008886370000000001,
+        "self_thread_cpu_s": 0.0008886370000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/streams.py:199:record",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000868755,
+        "self_thread_cpu_s": 3.6716000000000006e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:323:<listcomp>",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.0008505050000000001,
+        "self_thread_cpu_s": 0.000491323
+      },
+      {
+        "function": "<method 'copy_' of 'torch._C.TensorBase' objects>",
+        "calls": 72,
+        "cumulative_thread_cpu_s": 0.000847905,
+        "self_thread_cpu_s": 0.000847905
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/pool.py:52:bundle",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.0007358670000000001,
+        "self_thread_cpu_s": 0.0005573350000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_ops.py:1130:_contains_fake_script_object",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.0007026160000000001,
+        "self_thread_cpu_s": 0.00044280500000000005
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/autograd/profiler.py:841:__init__",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.000640639,
+        "self_thread_cpu_s": 0.000435728
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:450:_lazy_init",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.00056921,
+        "self_thread_cpu_s": 0.00022976700000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/protocol/requests.py:45:rid",
+        "calls": 558,
+        "cumulative_thread_cpu_s": 0.0005564330000000001,
+        "self_thread_cpu_s": 0.0005564330000000001
+      },
+      {
+        "function": "<built-in method torch._ops.profiler.>",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.000555671,
+        "self_thread_cpu_s": 0.000555671
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/residency/pins.py:59:validate_active",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.000473992,
+        "self_thread_cpu_s": 0.00020909500000000002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_utils.py:821:_get_current_device_index",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.00042637100000000004,
+        "self_thread_cpu_s": 2.1153000000000002e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_utils.py:805:_get_device_attr",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.00040521800000000005,
+        "self_thread_cpu_s": 4.0964e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:45:_is_padding",
+        "calls": 396,
+        "cumulative_thread_cpu_s": 0.00035918200000000005,
+        "self_thread_cpu_s": 0.00035918200000000005
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:401:is_initialized",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.00033944300000000004,
+        "self_thread_cpu_s": 0.00022765600000000002
+      },
+      {
+        "function": "<built-in method __new__ of type object at 0x5d982a6c3890>",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.00032081700000000004,
+        "self_thread_cpu_s": 0.00032081700000000004
+      },
+      {
+        "function": "<string>:2:__eq__",
+        "calls": 279,
+        "cumulative_thread_cpu_s": 0.00028984000000000003,
+        "self_thread_cpu_s": 0.00028984000000000003
+      },
+      {
+        "function": "<method 'values' of 'dict' objects>",
+        "calls": 396,
+        "cumulative_thread_cpu_s": 0.00028619100000000004,
+        "self_thread_cpu_s": 0.00028619100000000004
+      },
+      {
+        "function": "<built-in method torch.tensor>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000278187,
+        "self_thread_cpu_s": 0.000278187
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/residency/pins.py:55:_require",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.000264897,
+        "self_thread_cpu_s": 0.000187628
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_utils.py:788:_get_available_device_type",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.00025784500000000004,
+        "self_thread_cpu_s": 1.8345e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:161:is_available",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.00023950000000000002,
+        "self_thread_cpu_s": 3.7810000000000006e-05
+      },
+      {
+        "function": "<method 'view_as' of 'torch._C.TensorBase' objects>",
+        "calls": 54,
+        "cumulative_thread_cpu_s": 0.000222002,
+        "self_thread_cpu_s": 0.000222002
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_jit_internal.py:103:is_scripting",
+        "calls": 234,
+        "cumulative_thread_cpu_s": 0.00017766600000000002,
+        "self_thread_cpu_s": 0.00017766600000000002
+      },
+      {
+        "function": "<built-in method builtins.sum>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000172146,
+        "self_thread_cpu_s": 5.5762000000000006e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:164:_metadata_buffer",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000167643,
+        "self_thread_cpu_s": 5.927000000000001e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:157:_nvml_based_avail",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.00016643900000000002,
+        "self_thread_cpu_s": 2.0600000000000003e-05
+      },
+      {
+        "function": "<method 'items' of 'dict' objects>",
+        "calls": 207,
+        "cumulative_thread_cpu_s": 0.00016335900000000002,
+        "self_thread_cpu_s": 0.00016335900000000002
+      },
+      {
+        "function": "<frozen os>:773:getenv",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000145839,
+        "self_thread_cpu_s": 2.1450000000000003e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/backends/cuda/__init__.py:39:is_built",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.000139733,
+        "self_thread_cpu_s": 0.000139733
+      },
+      {
+        "function": "<built-in method torch._C._autograd._profiler_enabled>",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.00013492200000000002,
+        "self_thread_cpu_s": 0.00013492200000000002
+      },
+      {
+        "function": "<frozen _collections_abc>:771:get",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 0.000124389,
+        "self_thread_cpu_s": 3.4206000000000004e-05
+      },
+      {
+        "function": "/home/ustc1958/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/typing.py:373:inner",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.000123418,
+        "self_thread_cpu_s": 0.000123418
+      },
+      {
+        "function": "<built-in method torch._C._cuda_getCurrentStream>",
+        "calls": 108,
+        "cumulative_thread_cpu_s": 0.000123235,
+        "self_thread_cpu_s": 0.000123235
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/matrix/execution.py:193:__init__",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.00012041800000000001,
+        "self_thread_cpu_s": 0.00012041800000000001
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/execution/memory_graph.py:195:<genexpr>",
+        "calls": 63,
+        "cumulative_thread_cpu_s": 0.000116384,
+        "self_thread_cpu_s": 8.170200000000001e-05
+      },
+      {
+        "function": "<method 'numel' of 'torch._C.TensorBase' objects>",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 0.00011325,
+        "self_thread_cpu_s": 0.00011325
+      },
+      {
+        "function": "<built-in method torch._C._cuda_isInBadFork>",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 0.000111787,
+        "self_thread_cpu_s": 0.000111787
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/_utils.py:823:<lambda>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 9.906800000000001e-05,
+        "self_thread_cpu_s": 2.5296000000000003e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/streams.py:225:query",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 9.561500000000001e-05,
+        "self_thread_cpu_s": 2.6441000000000003e-05
+      },
+      {
+        "function": "<method '__exit__' of 'torch._C.DisableTorchFunctionSubclass' objects>",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 9.453800000000001e-05,
+        "self_thread_cpu_s": 9.453800000000001e-05
+      },
+      {
+        "function": "<frozen os>:674:__getitem__",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 9.0183e-05,
+        "self_thread_cpu_s": 4.5985e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e38-snapshot-resolution/source-cpu-diagnostic/inference/memt_sglang/runtime/residency/manager.py:52:dynamic",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 8.968600000000001e-05,
+        "self_thread_cpu_s": 8.968600000000001e-05
+      },
+      {
+        "function": "<method 'disable' of '_lsprof.Profiler' objects>",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 8.624900000000001e-05,
+        "self_thread_cpu_s": 8.624900000000001e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/jit/__init__.py:129:annotate",
+        "calls": 117,
+        "cumulative_thread_cpu_s": 8.1493e-05,
+        "self_thread_cpu_s": 8.1493e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:1146:current_device",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 7.377200000000001e-05,
+        "self_thread_cpu_s": 2.6191e-05
+      },
+      {
+        "function": "<built-in method builtins.iter>",
+        "calls": 99,
+        "cumulative_thread_cpu_s": 7.3181e-05,
+        "self_thread_cpu_s": 7.3181e-05
+      },
+      {
+        "function": "<function Event.query at 0x7b2f91d9ff60>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 6.9174e-05,
+        "self_thread_cpu_s": 6.9174e-05
+      },
+      {
+        "function": "<method 'extend' of 'list' objects>",
+        "calls": 54,
+        "cumulative_thread_cpu_s": 5.4017e-05,
+        "self_thread_cpu_s": 5.4017e-05
+      },
+      {
+        "function": "<function Event.record at 0x7b2f91d9fe20>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 4.8962e-05,
+        "self_thread_cpu_s": 4.8962e-05
+      },
+      {
+        "function": "<frozen os>:756:encode",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 4.4198000000000006e-05,
+        "self_thread_cpu_s": 2.8944000000000003e-05
+      },
+      {
+        "function": "/home/ustc1958/lxy/RSI/.venv-memt/lib/python3.11/site-packages/torch/cuda/__init__.py:152:_is_compiled",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 2.5297000000000002e-05,
+        "self_thread_cpu_s": 1.6463e-05
+      },
+      {
+        "function": "<built-in method torch._C._cuda_getDevice>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 1.5012000000000001e-05,
+        "self_thread_cpu_s": 1.5012000000000001e-05
+      },
+      {
+        "function": "<built-in method torch._C._cuda_getDeviceCount>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 9.954e-06,
+        "self_thread_cpu_s": 9.954e-06
+      },
+      {
+        "function": "<method 'encode' of 'str' objects>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 8.843e-06,
+        "self_thread_cpu_s": 8.843e-06
+      },
+      {
+        "function": "<built-in method builtins.hasattr>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 8.834e-06,
+        "self_thread_cpu_s": 8.834e-06
+      },
+      {
+        "function": "<method 'lower' of 'str' objects>",
+        "calls": 9,
+        "cumulative_thread_cpu_s": 7.3410000000000005e-06,
+        "self_thread_cpu_s": 7.3410000000000005e-06
+      }
+    ],
+    "baseline_reference": "/home/ustc1958/lxy/RSI/.trae/specs/sglang-native-memt-mainline/evidence/e37-graph-abba/cpu-diagnostic/results.json",
+    "matching_baseline_and_candidate_production_native_and_weights": true,
+    "timing_included_in_abba": false,
+    "timer": "cProfile time.thread_time within metadata upload only while native profiler is active",
+    "limitation": "Call counts establish removed lookup work and retained pin/accounting. Profiler CPU times are perturbed and are not ordinary HTTP latency."
+  },
+  "aggregate_by_workload": [
+    {
+      "workload": "read_mostly",
+      "baseline": {
+        "pooled_rps": 6.724879049441135,
+        "metadata_call_wall_us": 1517.6402280701755
+      },
+      "candidate": {
+        "pooled_rps": 7.050014693011902,
+        "metadata_call_wall_us": 854.8727704678357
+      },
+      "observed_throughput_change_percent": 4.834817714644046,
+      "metadata_call_wall_reduction_percent": 43.67092050828884
+    },
+    {
+      "workload": "balanced",
+      "baseline": {
+        "pooled_rps": 6.963202912322019,
+        "metadata_call_wall_us": 1459.7582681159397
+      },
+      "candidate": {
+        "pooled_rps": 7.660036820455959,
+        "metadata_call_wall_us": 772.6734805825236
+      },
+      "observed_throughput_change_percent": 10.007376158762082,
+      "metadata_call_wall_reduction_percent": 47.068394989823425
+    },
+    {
+      "workload": "write_mostly",
+      "baseline": {
+        "pooled_rps": 7.884350678241115,
+        "metadata_call_wall_us": 1175.3627292993554
+      },
+      "candidate": {
+        "pooled_rps": 9.497697909948219,
+        "metadata_call_wall_us": 581.9014468749986
+      },
+      "observed_throughput_change_percent": 20.462651872646266,
+      "metadata_call_wall_reduction_percent": 50.491756087767435
+    }
+  ],
+  "tests": {
+    "passed": 480,
+    "subtests_passed": 125,
+    "skipped": 0,
+    "gmmr_dependency_revision": "fa4101d8c294612961d3e0fab36cdd8f18b3cfa7"
+  },
+  "new_tests": 15,
+  "gpu_allocated_reserved_and_peak_samples_equal_by_workload": true,
+  "validation_source_manifest_sha256": "e14495159de396526262b34af59dd46cb27972b7cde9bb37646be0ac95a10a72"
+}

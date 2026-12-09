@@ -1,0 +1,65 @@
+{
+  "extends": "base.json",
+  "run_root": "{project}/outputs",
+  "data": {
+    "name": "locomo",
+    "directory": "{project}/data/locomo",
+    "splits": {
+      "train": {
+        "user_ids": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "max_users": null,
+        "questions_per_user": null
+      },
+      "validation": {
+        "user_ids": [
+          1
+        ],
+        "max_users": null,
+        "questions_per_user": null
+      },
+      "test": {
+        "user_ids": [
+          0
+        ],
+        "max_users": null,
+        "questions_per_user": 8
+      }
+    }
+  },
+  "evaluation": {
+    "benchmark": "locomo",
+    "conversation_indices": [
+      0
+    ],
+    "max_questions_per_conversation": 8,
+    "scope": "Qwen3.5-0.8B dense adaptation, LoCoMo conversation-held-out subset; published scoring rules, local Qwen3.5 judge; not Nano reproduction",
+    "max_new_tokens": 128,
+    "query_template": "Question: {question}\nAnswer briefly. Do not explain your reasoning.",
+    "judge_provider": "ollama",
+    "judge_env_file": "{project}/outputs/ollama-judge.env",
+    "judge_model": "qwen3.5:9b",
+    "ollama_judge": {
+      "base_url": "http://127.0.0.1:11434",
+      "request_options": {
+        "reasoning_effort": "none"
+      }
+    },
+    "judge_runs": 1,
+    "judge_workers": 1,
+    "nlp_options": [
+      "lexical"
+    ]
+  },
+  "deployment": {
+    "enabled": false
+  }
+}

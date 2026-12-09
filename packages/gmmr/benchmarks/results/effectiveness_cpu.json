@@ -1,0 +1,211 @@
+{
+  "config": {
+    "device": "cpu",
+    "engines": [
+      "gmmr",
+      "numpy",
+      "memmap"
+    ],
+    "host_mib": 256,
+    "page_side": 256,
+    "pool_mib": 256,
+    "sizes_mib": [
+      1024,
+      2048,
+      4096
+    ],
+    "workload": "map"
+  },
+  "environment": {
+    "cuda_available": false,
+    "device_name": null,
+    "gmmr": "2.0.0",
+    "numpy": "1.26.4",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.7",
+    "torch": null
+  },
+  "experiment": "bounded_memory",
+  "runs": [
+    {
+      "detail": {
+        "create_seconds": 2.621,
+        "device_peak_bytes": 256.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 15.225,
+        "peak_pool_bytes": 256.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 4096
+      },
+      "engine": "gmmr",
+      "logical_mib": 1024.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": 256.0,
+      "peak_rss_mib": 440.1,
+      "seconds": 17.846,
+      "shape": [
+        16384,
+        16384
+      ],
+      "size_mib": 1024,
+      "status": "ok",
+      "wall_seconds": 18.765
+    },
+    {
+      "detail": {
+        "sum": 268435456.0
+      },
+      "engine": "numpy",
+      "logical_mib": 1024.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 1061.3,
+      "seconds": 0.459,
+      "shape": [
+        16384,
+        16384
+      ],
+      "size_mib": 1024,
+      "status": "ok",
+      "wall_seconds": 0.983
+    },
+    {
+      "detail": {
+        "note": "file-backed pages are reclaimable cache, not guaranteed-resident memory",
+        "sum": 268435456.0
+      },
+      "engine": "memmap",
+      "logical_mib": 1024.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 1317.9,
+      "seconds": 1.681,
+      "shape": [
+        16384,
+        16384
+      ],
+      "size_mib": 1024,
+      "status": "ok",
+      "wall_seconds": 2.119
+    },
+    {
+      "detail": {
+        "create_seconds": 5.177,
+        "device_peak_bytes": 256.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 33.212,
+        "peak_pool_bytes": 256.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 8100
+      },
+      "engine": "gmmr",
+      "logical_mib": 2025.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": 256.0,
+      "peak_rss_mib": 459.2,
+      "seconds": 38.389,
+      "shape": [
+        23040,
+        23040
+      ],
+      "size_mib": 2048,
+      "status": "ok",
+      "wall_seconds": 39.391
+    },
+    {
+      "detail": {
+        "sum": 530841600.0
+      },
+      "engine": "numpy",
+      "logical_mib": 2025.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 2062.1,
+      "seconds": 1.003,
+      "shape": [
+        23040,
+        23040
+      ],
+      "size_mib": 2048,
+      "status": "ok",
+      "wall_seconds": 2.739
+    },
+    {
+      "detail": {
+        "note": "file-backed pages are reclaimable cache, not guaranteed-resident memory",
+        "sum": 530841600.0
+      },
+      "engine": "memmap",
+      "logical_mib": 2025.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": null,
+      "peak_rss_mib": 2318.8,
+      "seconds": 4.285,
+      "shape": [
+        23040,
+        23040
+      ],
+      "size_mib": 2048,
+      "status": "ok",
+      "wall_seconds": 4.805
+    },
+    {
+      "detail": {
+        "create_seconds": 10.491,
+        "device_peak_bytes": 256.0,
+        "device_within_budget": true,
+        "host_peak_bytes": 124.0,
+        "map_seconds": 68.305,
+        "peak_pool_bytes": 256.0,
+        "sample_matches_expected": true,
+        "tiles_processed": 16384
+      },
+      "engine": "gmmr",
+      "logical_mib": 4096.0,
+      "peak_cuda_mib": null,
+      "peak_device_pool_mib": 256.0,
+      "peak_rss_mib": 495.6,
+      "seconds": 78.796,
+      "shape": [
+        32768,
+        32768
+      ],
+      "size_mib": 4096,
+      "status": "ok",
+      "wall_seconds": 79.92
+    },
+    {
+      "engine": "numpy",
+      "reason": "above --baseline-limit-mib 2048",
+      "size_mib": 4096,
+      "status": "skipped"
+    },
+    {
+      "engine": "memmap",
+      "reason": "above --baseline-limit-mib 2048",
+      "size_mib": 4096,
+      "status": "skipped"
+    }
+  ],
+  "schema": 1,
+  "summary": {
+    "gmmr_all_ok": true,
+    "gmmr_device_within_budget": true,
+    "gmmr_peak_rss_mib": {
+      "max": 495.6,
+      "min": 440.1
+    },
+    "memmap_peak_rss_mib": {
+      "1024": 1317.9,
+      "2048": 2318.8,
+      "4096": null
+    },
+    "numpy_status": {
+      "1024": "ok",
+      "2048": "ok",
+      "4096": "skipped"
+    }
+  }
+}

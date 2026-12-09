@@ -1,0 +1,107 @@
+"""Clients cannot forge native prefix namespaces or leave failed prepares live."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from memt_sglang.protocol import SessionError
+from memt_sglang.runtime.server.admission import MemoryRequestMiddleware
+from memt_sglang.runtime.server.service import Session, SessionService
+from memt_sglang.runtime.session.prefix_cache import cache_namespace
+
+
+@pytest.mark.parametrize(
+    "extra_key",
+    ["memt-query:forged", "memt-write:forged", ["ordinary", "memt-query:forged"]],
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_non_memory_requests_cannot_enter_reserved_namespaces(
+    monkeypatch, extra_key, enabled
+):
+    monkeypatch.setenv("MEMT_EXPERIMENT_NATIVE_RADIX_CACHE", str(int(enabled)))
+    forwarded = []
+    messages = []
+
+    async def app(scope, receive, send):
+        forwarded.append(True)
+
+    async def receive():
+        return dict(
+            type="http.request",
+            body=json.dumps(dict(input_ids=[1, 2], extra_key=extra_key)).encode(),
+        )
+
+    async def send(message):
+        messages.append(message)
+
+    middleware = MemoryRequestMiddleware(app, service=SimpleNamespace())
+    asyncio.run(
+        middleware(dict(type="http", path="/generate", method="POST"), receive, send)
+    )
+    assert bool(forwarded) != enabled
+    if enabled:
+        assert messages[0]["status"] == 400
+
+
+def service(identity):
+    calls = []
+
+    async def call(rank, action, **payload):
+        calls.append(action)
+        return dict(prefix_cache_identity=identity) if action == "prepare" else {}
+
+    svc = SessionService(
+        lambda: SimpleNamespace(call=call),
+        dict(
+            chunk_tokens=64,
+            max_prefill_tokens=72,
+            memt_runtime=dict(
+                max_sessions_per_rank=2,
+                max_inflight_commits_per_rank=1,
+                min_kv_tokens=1,
+            ),
+        ),
+        dp_size=1,
+    )
+    svc.sessions["a"] = Session(0, token="lease", expires=1e30)
+    return svc, calls
+
+
+def test_prepared_identity_is_scoped_by_server_owned_session(monkeypatch):
+    monkeypatch.setenv("MEMT_EXPERIMENT_NATIVE_RADIX_CACHE", "1")
+    identity = dict(origin=[1, 7], memory_read=True)
+    svc, calls = service(identity)
+    *_, payload = asyncio.run(
+        svc.prepare(
+            dict(
+                rid="memt|a|query|test",
+                input_ids=[1, 2],
+                sampling_params={"max_new_tokens": 1},
+                memt_lease="lease",
+            )
+        )
+    )
+    expected = cache_namespace(
+        svc.epoch, 0, identity, owner="session:a:" + svc.sessions["a"].incarnation
+    )
+    assert payload["extra_key"] == expected and calls == ["prepare"]
+
+
+def test_missing_worker_identity_fences_before_releasing_busy_state(monkeypatch):
+    monkeypatch.setenv("MEMT_EXPERIMENT_NATIVE_RADIX_CACHE", "1")
+    svc, calls = service(None)
+    with pytest.raises(SessionError, match="prefix-cache identity"):
+        asyncio.run(
+            svc.prepare(
+                dict(
+                    rid="memt|a|query|test",
+                    input_ids=[1, 2],
+                    sampling_params={"max_new_tokens": 1},
+                    memt_lease="lease",
+                )
+            )
+        )
+    assert calls == ["prepare", "fence"]
+    assert not svc.sessions["a"].busy and svc.sessions["a"].active_internal is None
