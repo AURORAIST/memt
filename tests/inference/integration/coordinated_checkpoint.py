@@ -29,8 +29,12 @@ def check_accounting(runtime, coordinator):
     store = runtime._matrix_bridge.runtime
     observed = store.backing_accounting()
     ledger = coordinator.physical.snapshot()
-    assert store.device_pool.stats().allocated_bytes == 0
-    assert ledger["pools"]["hbm"]["active"] == 0
+    if runtime.coordinated_resident_query:
+        store.device_residency._residency_authority.assert_tracked()
+        assert ledger["pools"]["hbm"]["active"] == store.device_pool.stats().allocated_bytes
+    else:
+        assert store.device_pool.stats().allocated_bytes == 0
+        assert ledger["pools"]["hbm"]["active"] == 0
     assert ledger["pools"]["hbm"]["reserved"] == 0
     assert ledger["pools"]["hbm"]["quarantine"] == 0
     assert coordinator.snapshot()["state"] == "idle"
@@ -165,7 +169,7 @@ def failure_probe(runtime, blocks, hidden):
             "unknown_work_quarantined": True, "new_forward_blocked": True}
 
 
-def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False):
+def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False, heads=False):
     geometry = {layer: config.state_shapes[layer] for layer in blocks}
     state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
                       for shape in geometry.values())
@@ -193,7 +197,8 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False):
         pool, gmmr_runtime=store, gmmr_page_bytes=page_bytes,
         gmmr_native=coordinated, backing_coordinator=c,
         tenant_resolver=(lambda name: name) if coordinated else None,
-        coordinated_batch=batched,
+        coordinated_batch=batched, coordinated_resident_query=heads,
+        coordinated_head_vabp=heads,
     )
     sessions = runtime.worker_sessions
     tensors = {}
@@ -283,7 +288,20 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False):
                 metrics["multi_sample_executions"] = counters["memt_coordinated_batch_samples_total"]
                 assert metrics["multi_sample_layers"] == 6 * len(blocks)
                 assert metrics["multi_sample_executions"] == 12 * len(blocks)
-            metrics["failure_probe"] = failure_probe(runtime, blocks, inputs["a", 0][1])
+            if heads:
+                metrics["joint_head_layers"] = counters["memt_u4_joint_head_layers_total"]
+                metrics["joint_head_choices"] = counters["memt_u4_head_joint_choices_total"]
+                metrics["head_executions"] = counters["memt_u4_head_executions_total"]
+                assert metrics["joint_head_layers"] == 6 * len(blocks)
+                assert metrics["joint_head_choices"] > 0
+                metrics["raw_work"] = c.snapshot()["raw"]
+                metrics["resident_upload_bytes"] = store.device_residency.stats().upload_bytes
+                # Keep U3's fault-injection arm unchanged; the resident arm
+                # needs a separate quarantined-replica recovery regression.
+                store.device_residency._residency_authority.flush()
+                check_accounting(runtime, c)
+            else:
+                metrics["failure_probe"] = failure_probe(runtime, blocks, inputs["a", 0][1])
         return tensors, metrics
     finally:
         if runtime.plan is not None:
@@ -303,6 +321,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--layer-count", type=int, default=2)
     parser.add_argument("--atol", type=float, default=0.0)
+    parser.add_argument("--head-vabp", action="store_true")
     args = parser.parse_args()
     if not torch.cuda.is_available():
         raise RuntimeError("U3 checkpoint regression requires real CUDA")
@@ -334,6 +353,15 @@ def main():
               "joint_forward": {"comparison": batch_comparison, "metrics": batch_metrics},
               "tensors": {key: _digest(value) for key, value in actual.items()},
               "scope": "real trained memory blocks, serial windows with single and joint forwards; not HTTP serving or fairness"}
+    if args.head_vabp:
+        joint_heads, head_metrics = run_arm(
+            config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes,
+            batched=True, heads=True,
+        )
+        result["joint_heads"] = {
+            "comparison": _compare(reference, joint_heads, label="resident_vs_joint_heads", atol=args.atol),
+            "metrics": head_metrics,
+        }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "tensors"}, indent=2))

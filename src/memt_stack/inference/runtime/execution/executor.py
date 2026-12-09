@@ -53,6 +53,7 @@ class MemoryRuntime:
         coordinated_batch=False,
         coordinated_host_vabp=False,
         coordinated_resident_query=False,
+        coordinated_head_vabp=False,
     ):
         self.pool = pool
         if not isinstance(pool, PagedStatePool):
@@ -136,6 +137,11 @@ class MemoryRuntime:
         ):
             raise ValueError("Resident query requires coordinated native execution")
         self.coordinated_resident_query = coordinated_resident_query
+        if type(coordinated_head_vabp) is not bool or (
+            coordinated_head_vabp and not (coordinated_batch and coordinated_resident_query)
+        ):
+            raise ValueError("Head VABP requires coordinated batch and resident execution")
+        self.coordinated_head_vabp = coordinated_head_vabp
         self.host_pool = host_pool
         # Optional per-tenant admission gate; ``None`` keeps single-tenant mode.
         self.tenancy = tenancy
@@ -852,6 +858,12 @@ class MemoryRuntime:
             if sample.request.operation == "commit"
             or self.worker_sessions.memory_read[sample.request.session]
         ]
+        # Bound extra live model projection operands. Outside this small
+        # experimental envelope keep the established serial-sample path.
+        if (self.coordinated_head_vabp and 1 < len(ready) <= 2
+                and sum(s.stop - s.start for s in ready) <= 256):
+            self._run_joint_heads(layer, hidden, output, compute, ready)
+            ready = []
         while ready:
             if self.coordinated_host_vabp:
                 from memt_stack.inference.runtime.matrix.host_ready import choose_host_ready
@@ -890,6 +902,43 @@ class MemoryRuntime:
             commits=sum(s.request.operation == "commit" for s in samples),
             samples=len(samples),
         )
+
+    def _run_joint_heads(self, layer, hidden, output, compute, samples):
+        from memt_stack.inference.models.common.matrix_adapter import NativeRequest
+        from memt_stack.inference.models.common.joint_heads import (
+            PreparedSample,
+            execute_ready_heads,
+        )
+
+        adapter = self.matrix_adapter(layer, compute)
+        prepared = []
+        try:
+            for sample in samples:
+                rid = sample.request.rid
+                binding = self._resolved_states[rid]
+                commit = sample.request.operation == "commit"
+                rows = hidden[sample.start:sample.stop]
+                child = self._matrix_step.child(rid)
+                bindings = child.bindings(
+                    (binding.slot_id,), (binding.write_slot_id,) if commit else None,
+                )
+                prepared.append(PreparedSample(
+                    adapter, bindings, NativeRequest(rows, (len(rows),), commit),
+                ))
+            execute_ready_heads(prepared, ready_window=self.gmmr_ready_window,
+                                metrics=self.metrics)
+            for sample, item in zip(samples, prepared, strict=True):
+                result = item.finish()
+                destination = output[sample.start:sample.stop]
+                if result.shape != destination.shape or result.dtype != destination.dtype:
+                    raise RuntimeError("Joint Head residual invariant violated")
+                destination.copy_(result)
+                self.metrics.increment("memt_coordinated_batch_samples_total")
+            self.metrics.increment("memt_u4_joint_head_layers_total")
+        except BaseException:
+            for item in prepared:
+                item.bindings.fail()
+            raise
 
     def matrix_adapter(self, layer, compute):
         from memt_stack.inference.models.common.matrix_adapter import (
