@@ -48,8 +48,6 @@ jobs:
           "${MEMT_CI_PYTHON}" -V
           "${MEMT_CI_PYTHON}" -c "import torch, sglang; print(torch.__version__, sglang.__version__)"
       - name: Inference regression
-        env:
-          MEMT_STATE_BACKEND: memt_stack.matrix_memory
         run: |
           "${MEMT_CI_PYTHON}" -m pytest tests/inference tests/snapshot_store -q
       - name: Live server smoke
