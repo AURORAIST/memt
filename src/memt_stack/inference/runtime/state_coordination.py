@@ -602,6 +602,30 @@ class StateCoordinator:
             self._cancelled = False
             return g
 
+    def candidate_is_authorized(self, claim_id, owner):
+        """Check exact live candidate ownership in the single or group path.
+
+        A started lane may drain previously submitted work after cancellation;
+        an authorized, retiring, settled or unknown lane may not hand off a
+        candidate. This check never changes physical ownership.
+        """
+        with self._lock:
+            claim = self.physical._claims.get(claim_id)
+            if (claim is None or claim.owner != owner or claim.pool != "hbm"
+                    or claim.role != "candidate" or claim.state != "active"
+                    or claim.grant is None):
+                return False
+            if self._state == "started":
+                grants = (self._grant,)
+            elif self._state == "group" and self._group is not None:
+                grants = tuple(lane.grant for lane in self._group._lanes.values()
+                               if lane.state == "started")
+            else:
+                return False
+            return any(g is not None and g.grant_id == claim.grant
+                       and g.operation.owner == owner and claim_id in g.candidate_claims
+                       for g in grants)
+
     def authorize_resident(self, op, claim, *, version_id, revalidated):
         """Borrow exactly one immutable resident extent for a fenced Grant.
 

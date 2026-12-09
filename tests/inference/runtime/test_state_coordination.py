@@ -571,3 +571,55 @@ def test_group_selection_respects_same_tenant_predebit_and_transaction_identity(
     assert group.operations == (a, b)
     assert c.snapshot()["effective"]["a"] == -4
     group.abandon()
+
+
+
+def test_group_candidate_authorization_is_exact_and_lane_local():
+    c = coordinator()
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    ax, axkey = prepared(c.physical, a.owner, role="candidate")
+    by, bykey = prepared(c.physical, b.owner, role="candidate")
+    ga, gb = group.authorize({a: ((x,), (), (ax,), True),
+                              b: ((y,), (), (by,), True)})
+    assert not c.candidate_is_authorized(ax, a.owner)
+    group.start()
+    assert c.candidate_is_authorized(ax, a.owner)
+    assert c.candidate_is_authorized(by, b.owner)
+    assert not c.candidate_is_authorized(ax, b.owner)
+    assert not c.candidate_is_authorized(x, a.owner)
+    group.submit(ga, 0, work(12))
+    group.confirm(ga, 0, work(12))
+    group.finish(ga, fenced=True)
+    assert not c.candidate_is_authorized(ax, a.owner)
+    assert c.candidate_is_authorized(by, b.owner)
+    c.physical.retire(RetirementReceipt(x, a.owner, xkey, True))
+    c.physical.request_retirement(ax)
+    c.physical.retire(RetirementReceipt(ax, a.owner, axkey, True))
+    group.settle(ga)
+    group.submit(gb, 0, work(12))
+    group.confirm(gb, 0, work(12))
+    group.finish(gb, fenced=True)
+    assert not c.candidate_is_authorized(by, b.owner)
+    c.physical.retire(RetirementReceipt(y, b.owner, ykey, True))
+    c.physical.request_retirement(by)
+    c.physical.retire(RetirementReceipt(by, b.owner, bykey, True))
+    group.settle(gb)
+    assert c.snapshot()["state"] == "idle"
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def test_group_candidate_authorization_rejects_unknown_lane():
+    c = coordinator()
+    a = group_op("a", "tx-a", 0)
+    group = c.choose_group((a,))
+    x, _ = prepared(c.physical, a.owner)
+    ax, _ = prepared(c.physical, a.owner, role="candidate")
+    (ga,) = group.authorize({a: ((x,), (), (ax,), True)})
+    group.start()
+    assert c.candidate_is_authorized(ax, a.owner)
+    group.submit(ga, 0, work(12))
+    group.unknown(ga)
+    assert not c.candidate_is_authorized(ax, a.owner)

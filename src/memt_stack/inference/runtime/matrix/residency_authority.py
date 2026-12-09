@@ -71,14 +71,9 @@ class ResidencyAuthority:
         if entry is None:
             return False
         coord, record = entry
-        claim = self.ledger._claims[record.claim]
-        grant = self.coordinator._grant
         return (record.buffer is buffer and coord == key.coordinate
                 and record.owner.transaction == key.transaction_id
-                and claim.state == "active" and claim.role == "candidate"
-                and grant is not None and claim.grant == grant.grant_id
-                and record.claim in grant.candidate_claims
-                and self.coordinator.snapshot()["state"] == "started")
+                and self.coordinator.candidate_is_authorized(record.claim, record.owner))
 
     def retained(self, key, buffer):
         coord, record = self._outputs.pop(buffer.allocation_id)

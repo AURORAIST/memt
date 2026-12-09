@@ -30,6 +30,7 @@ class NativeWindowAuthority:
         self._outputs = {}
         self.grant = self.receipt = None
         self._bound = self._done = False
+        self._prepared_inputs = None
         self._event = 0
         self._pending = {}
         self._resources = {}
@@ -131,6 +132,25 @@ class NativeWindowAuthority:
 
     def prepare_execution(self, tx, coordinates, nbytes, alignment, execution, *,
                           depth, max_input, max_inputs, max_output, stream):
+        """Legacy single-Grant path; prepare physical extents before authorization."""
+        result = self.prepare_resources(
+            tx, coordinates, nbytes, alignment, execution, depth=depth,
+            max_input=max_input, max_inputs=max_inputs, max_output=max_output, stream=stream,
+        )
+        windows, inputs, outputs, valid = self.authorization_binding()
+        c = self.coordinator
+        self.grant = c.authorize(self.operation, windows, revalidated=valid,
+                                 resident_inputs=inputs, candidate_outputs=outputs)
+        c.start(self.grant)
+        return result
+
+    def prepare_resources(self, tx, coordinates, nbytes, alignment, execution, *,
+                          depth, max_input, max_inputs, max_output, stream):
+        """Prepare actual physical resources, without granting or launching work.
+
+        Currently restricted to the existing single selection path. The caller
+        must compensate through abort on any preparation or authorization error.
+        """
         c, op = self.coordinator, self.operation
         c.validate_selection(op)
         pool = tx.runtime.device_pool
@@ -202,11 +222,21 @@ class NativeWindowAuthority:
         versions = frozenset(vid for vid, _ in resident_inputs)
         for window in self.windows:
             window.authorized_input_versions = versions
-        self.grant = c.authorize(op, tuple(self._resources), revalidated=self.revalidate(op),
-                                 resident_inputs=resident_inputs,
-                                 candidate_outputs=tuple(r.claim for r in self._outputs.values()))
-        c.start(self.grant)
+        self._prepared_inputs = resident_inputs
         return actual_depth, fallback
+
+    def authorization_binding(self):
+        """Return the real claim identities and freshly revalidate the source.
+
+        Shape matches GrantGroup.authorize bindings; this does not itself
+        authorize, start, or change ownership of any claim.
+        """
+        if self._prepared_inputs is None or self.grant is not None or self._done:
+            raise RuntimeError("native resources not awaiting authorization")
+        self.coordinator.validate_selection(self.operation)
+        return (tuple(self._resources), self._prepared_inputs,
+                tuple(r.claim for r in self._outputs.values()),
+                self.revalidate(self.operation))
 
     def before_tile(self, tile, window):
         if self.grant is None or window not in self.windows or window in self._pending:

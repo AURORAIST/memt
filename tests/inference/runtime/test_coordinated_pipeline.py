@@ -74,8 +74,21 @@ def test_coordinated_pipeline_actual_extents_and_failure(device, pinned, depth, 
                     0 if cuda else 128, 0, 64, 0, 0)
             op = Operation(owner, "update", old.manifest_id, native_scope(coords), work, 0)
             c.choose((op,))
-            authority = NativeWindowAuthority(c, op, revalidate=lambda x: x == op, pipeline_depth=2)
+            class ObservedAuthority(NativeWindowAuthority):
+                def authorization_binding(self):
+                    assert self.grant is None
+                    assert c.snapshot()["state"] == "selected"
+                    binding = super().authorization_binding()
+                    claims, inputs, outputs, valid = binding
+                    assert claims and valid and not inputs and not outputs
+                    assert all(c.physical._claims[key].grant is None for key in claims)
+                    assert c.physical.snapshot()["pools"]["hbm"]["active"] == rt.device_pool.stats().allocated_bytes
+                    return binding
+
+            authority = ObservedAuthority(c, op, revalidate=lambda x: x == op, pipeline_depth=2)
             authority.validate_source(tx, old, coords)
+            with pytest.raises(RuntimeError, match="not awaiting authorization"):
+                authority.authorization_binding()
             spec = UpdateSpec(desc, tuple(desc.page_valid_region(q) for q in coords))
             options = UpdateExecutionOptions(protected_window=True, pipeline_depth=2,
                                              window_authority=authority)
