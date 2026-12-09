@@ -994,6 +994,30 @@ class Runtime:
             compaction_bytes_reclaimed=self.disk_store.compaction_bytes_reclaimed,
         )
 
+    def backing_accounting(self):
+        """Observe the existing Host and SSD allocators at a control boundary.
+
+        These are global managed bytes, not per-tenant quotas or process RSS.
+        Host covers cached payload; transient pageable and pinned staging
+        remain governed by their own execution limits. Call only from the
+        owning worker; external mutations cannot be made atomic by this view.
+        """
+        with self._execution_lock, self._metadata_lock:
+            self._ensure_open()
+            cache = self.page_store.cache
+            with cache._lock:
+                host = self.host_store.used_bytes
+                resident = cache.used_bytes
+            return {
+                "host": {
+                    "used_bytes": host, "cached_bytes": resident,
+                    "cache_capacity_bytes": cache.capacity_bytes,
+                    "budget_bytes": self.budget.host_payload_bytes if self.budget is not None else None,
+                    "pinned_budget_bytes": self.budget.pinned_bytes if self.budget is not None else None,
+                },
+                "ssd": self.disk_store.payload_accounting(),
+            }
+
     def metrics(self) -> dict:
         """Return a flat, JSON-serialisable view with stable key names."""
         stats = self.stats()

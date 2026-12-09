@@ -244,6 +244,69 @@ class GMMRVABPTests(unittest.TestCase):
             rtol=0, atol=0,
         )
 
+    @unittest.skipUnless(torch.cuda.is_available(), "requires a real CUDA device")
+    def test_native_layer_grant_real_cuda(self):
+        from memt_stack.inference.runtime.matrix.native_window_authority import (
+            NativeWindowAuthority, native_scope,
+        )
+        from memt_stack.inference.runtime.state_coordination import (
+            CostProfile, Operation, Owner, StateCoordinator,
+        )
+        from memt_stack.inference.runtime.tenancy import TenantQuota
+
+        with gmmr.Runtime.open(device="cuda:0", budget=gmmr.ResourceBudget(device_bytes=4096)) as rt:
+            rt.retain_backed_outputs = False
+            backend = GMMRMemoryStatePool(
+                rt, self.contract, self.backend.groups, page_bytes=16
+            )
+            backend.create("source")
+            backend.create("candidate")
+            backend.set_version("source", 0)
+            backend.set_version("candidate", 0)
+            c = StateCoordinator(
+                {"hbm": 4096}, [TenantQuota("a", (("hbm", 4096),))],
+                CostProfile("cuda-native", (1,) * 8), quantum=128, max_cost=1024,
+            )
+            stream = torch.cuda.Stream(device=0)
+            with backend.step(AccessPlan(self.regions, self.regions)) as step:
+                step.add_writer("source", "candidate", UpdatePlan(self.regions))
+                writer = step.bindings(("source",), ("candidate",)).writers[0]
+                writer.reserve_native_update()
+                for layer in (0, 1):
+                    owner = Owner("a", "session", "inc", writer.transaction.transaction_id,
+                                  "worker", "native", "state", "request")
+                    op = Operation(
+                        owner, str(layer), step._readers["source"].snapshot.manifest_id,
+                        native_scope(((2 * layer,), (2 * layer + 1,))),
+                        (8, 32, 32, 0, 0, 32, 0, 0), layer,
+                    )
+                    self.assertEqual(c.choose((op,)), op)
+                    auth = NativeWindowAuthority(c, op, revalidate=lambda op: True)
+
+                    def launch(operands, source, output):
+                        self.assertTrue(source.is_cuda)
+                        self.assertEqual(c.snapshot()["state"], "started")
+                        self.assertEqual(c.physical.snapshot()["pools"]["hbm"]["active"],
+                                         rt.device_pool.stats().allocated_bytes)
+                        torch.add(source, 2, out=output)
+
+                    writer.write_native_heads(
+                        backend.groups[layer], lambda index: index, lambda index, state: None,
+                        launch_fn=launch, authority=auth, stream=stream,
+                    )
+                    self.assertEqual(auth.receipt.work, op.upper)
+                    self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
+                step.commit()
+                backend.set_version("candidate", 1)
+            with backend._snapshot("candidate") as snapshot:
+                for region in self.regions:
+                    torch.testing.assert_close(
+                        backend._read("candidate", snapshot, region), torch.full((2, 2), 2.0),
+                    )
+            backend.drop("source")
+            backend.drop("candidate")
+            backend.collect()
+
     def test_live_vabp_selects_warm_head_and_never_dispatches_other_layer(self):
         order, report = self._run()
         self.assertEqual(order, [1, 0])

@@ -472,3 +472,47 @@ def test_protected_subset_duplicate_rejected_before_kernel():
         assert rt.device_pool.stats().allocated_bytes == 0
         assert rt.disk_store.reserved_payload_bytes == rt._planning_metadata_entries == 0
         np.testing.assert_array_equal(h.read(), DATA)
+
+
+def test_backing_accounting_tracks_reservation_commit_and_old_snapshot_gc():
+    with runtime(storage_bytes=3 * DATA.nbytes) as rt:
+        h = rt.create_matrix(DESC, DATA)
+        baseline = rt.backing_accounting()["ssd"]["used_bytes"]
+        with h.snapshot() as old, h.begin_transaction() as tx:
+            tx.reserve_update_pages(COORDS)
+            before = rt.backing_accounting()["ssd"]
+            assert before["reserved_bytes"] == DATA.nbytes
+            assert before["used_bytes"] == baseline
+            stage(tx)
+            staged = rt.backing_accounting()["ssd"]
+            assert staged["reserved_bytes"] == 0
+            assert staged["candidate_bytes"] == DATA.nbytes
+            assert staged["used_bytes"] == baseline + DATA.nbytes
+            assert tx.commit().committed
+            rt.collect_garbage()
+            published = rt.backing_accounting()["ssd"]
+            assert published["candidate_bytes"] == 0
+            assert published["used_bytes"] == baseline + DATA.nbytes
+            np.testing.assert_array_equal(h.read(snapshot=old), DATA)
+        rt.collect_garbage()
+        observed = rt.backing_accounting()
+        disk = observed["ssd"]
+        assert disk["used_bytes"] == DATA.nbytes
+        assert disk["used_bytes"] == sum(disk[k] for k in (
+            "candidate_bytes", "published_pack_bytes", "retained_pack_bytes", "standalone_bytes",
+        ))
+        assert observed["host"]["used_bytes"] == rt.host_store.used_bytes
+        assert disk["capacity_known"]
+
+
+def test_backing_accounting_rolls_back_candidate_and_unused_reservation():
+    with runtime() as rt:
+        h = rt.create_matrix(DESC, DATA)
+        baseline = rt.backing_accounting()["ssd"]["used_bytes"]
+        with h.begin_transaction() as tx:
+            tx.reserve_update_pages(COORDS)
+            stage(tx, COORDS[:1])
+            assert rt.backing_accounting()["ssd"]["candidate_bytes"] > 0
+        actual = rt.backing_accounting()["ssd"]
+        assert actual["candidate_bytes"] == actual["reserved_bytes"] == 0
+        assert actual["used_bytes"] == baseline

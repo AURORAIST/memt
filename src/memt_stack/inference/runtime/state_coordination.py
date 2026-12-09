@@ -558,6 +558,20 @@ class StateCoordinator:
             self._state = "idle"
             return receipt
 
+    def backing_snapshot(self, runtime):
+        """Compare real backing occupancy to coordination commitments.
+
+        Keep provider I/O outside the coordinator lock. Global observations
+        are diagnostic, not invented tenant allocations or admission tickets.
+        """
+        actual = runtime.backing_accounting()
+        accounting = self.physical.snapshot()
+        return {
+            "observed": actual,
+            "entitlements": accounting,
+            "tenant_backing_enforced": False,
+        }
+
     def snapshot(self):
         with self._lock:
             effective = dict(self.deficit)

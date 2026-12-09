@@ -1153,6 +1153,29 @@ class DiskStore:
         self.compaction_bytes_reclaimed += reclaimed
         return compacted, reclaimed, skipped
 
+    def payload_accounting(self):
+        """Authoritative managed bytes, including unreclaimed pack fragments.
+
+        A published extent shares its pack allocation: never count both as
+        separate physical charges. Reservation measures only unwritten bytes.
+        Owned packs remain candidate allocations until the transaction closes.
+        """
+        with self._pack_lock:
+            owned = sum(p.size for p in self._packs.values() if p.owned)
+            sealed = self._pack_bytes - owned
+            published = sum(e.length for e in self._extents.values() if not e.pack.owned)
+            standalone = sum(path.stat().st_size for path in self._paths.values() if path.exists())
+            retained = sealed - published
+            used = self._pack_bytes + standalone
+            reserved = self._reserved_payload_bytes
+            return dict(
+                capacity_bytes=self._capacity_bytes, used_bytes=used,
+                reserved_bytes=reserved, candidate_bytes=owned,
+                published_pack_bytes=published, retained_pack_bytes=retained,
+                standalone_bytes=standalone,
+                capacity_known=not self._closed and not self._capacity_uncertain and retained >= 0,
+            )
+
     @property
     def used_bytes(self) -> int:
         with self._pack_lock:

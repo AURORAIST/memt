@@ -50,5 +50,9 @@ jobs:
       - name: Inference regression
         run: |
           "${MEMT_CI_PYTHON}" -m pytest tests/inference tests/snapshot_store -q
+      - name: U3 protected CUDA regression
+        run: |
+          "${MEMT_CI_PYTHON}" -c "import torch; assert torch.cuda.is_available(), 'real CUDA required'"
+          "${MEMT_CI_PYTHON}" -m pytest tests/matrix_memory/planning/test_completion_reservation.py tests/inference/runtime/test_matrix_memory_window_provider.py tests/inference/matrix/test_matrix_memory_vabp.py -q -rs
       - name: Live server smoke
         run: bash scripts/ci/run_inference_smoke.sh
