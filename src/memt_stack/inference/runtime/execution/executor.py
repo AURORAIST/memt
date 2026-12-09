@@ -409,11 +409,15 @@ class MemoryRuntime:
                     ",".join(sample.request.rid for sample in plan.samples) or None
                 )
                 if self.coordinated_batch and len(plan.samples) > 1:
-                    from memt_stack.inference.runtime.matrix.coordinated_batch import CoordinatedBatch
+                    from memt_stack.inference.runtime.matrix.coordinated_batch import (
+                        CoordinatedBatch,
+                    )
 
                     # Retain the batch owner before any child setup may fail.
                     matrix_step = CoordinatedBatch()
-                    from memt_stack.inference.runtime.matrix.native_dispatch import NativeDispatch
+                    from memt_stack.inference.runtime.matrix.native_dispatch import (
+                        NativeDispatch,
+                    )
 
                     for sample in plan.samples:
                         rid = sample.request.rid
@@ -469,7 +473,9 @@ class MemoryRuntime:
                                 tenant_id=tenant_id,
                             )
                     if self.coordinated_native:
-                        from memt_stack.inference.runtime.matrix.native_dispatch import NativeDispatch
+                        from memt_stack.inference.runtime.matrix.native_dispatch import (
+                            NativeDispatch,
+                        )
 
                         sample = plan.samples[0]
                         binding = resolved[sample.request.rid]
