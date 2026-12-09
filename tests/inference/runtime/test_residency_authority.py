@@ -74,6 +74,17 @@ def test_resident_claim_survives_lease_and_retires_with_actual_extent(device):
             manager.prefetch(peer)
             assert rt.device_pool.stats().allocated_bytes == 32
             assert c.physical.snapshot()["pools"]["hbm"]["active"] == 32
+            authority.assert_tracked()
+            # Same-size extents cannot mask a wrong allocation identity.
+            record = authority._resident[first.page_version_id]
+            key = record.key
+            record.key = authority._resident[peer.page_version_id].key
+            try:
+                with pytest.raises(RuntimeError, match="untracked or uncertain"):
+                    authority.assert_tracked()
+            finally:
+                record.key = key
+            authority.assert_tracked()
             assert authority.reclaim_one("a", own_only=True)
             assert manager.get_replica(first.page_version_id) is None
             assert manager.get_replica(peer.page_version_id) is not None

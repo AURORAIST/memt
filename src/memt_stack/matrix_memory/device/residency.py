@@ -590,6 +590,10 @@ class PageResidencyManager:
             try:
                 return self.pool.allocate(size, owner=owner, alignment=alignment)
             except DeviceOutOfMemory:
+                # Coordinated execution owns reclamation at a pre-launch
+                # boundary, after compensating the attempted allocation.
+                if self._residency_authority is not None:
+                    raise
                 if self._reclaim_one_backed_locked():
                     continue
                 if not self._evict_one_locked():
@@ -620,7 +624,7 @@ class PageResidencyManager:
             )
 
         while self._resident_bytes + size > self.capacity_bytes:
-            if not self._evict_one_locked():
+            if self._residency_authority is not None or not self._evict_one_locked():
                 pool_stats = self.pool.stats()
                 raise DeviceOutOfMemory(
                     size,

@@ -189,11 +189,54 @@ class ResidencyAuthority:
             raise
 
     def assert_tracked(self):
-        accounted = sum(record.buffer.byte_length for record in self._resident.values())
-        accounted += sum(record.buffer.byte_length for record in self._candidates.values())
-        active = self.ledger.snapshot()["pools"]["hbm"]["active"]
-        if self._failed or self._outputs or accounted != active or accounted != self.pool.stats().allocated_bytes:
-            raise RuntimeError("untracked or uncertain resident HBM allocation")
+        """At a quiescent boundary, match identities, not just total bytes.
+
+        No concurrent allocations are permitted by the worker's execution
+        lock. Acquire manager, physical ledger and allocator locks in order.
+        """
+        manager = self.runtime.device_residency
+        with manager._lock, self.ledger._lock, self.pool._lock:
+            def fail():
+                raise RuntimeError("untracked or uncertain resident HBM allocation")
+
+            if self._failed or self._outputs or self.ledger.frozen:
+                fail()
+            if (set(self._resident) != set(manager._records)
+                    or set(self._candidates) != set(manager._backed_candidates)):
+                fail()
+            expected = {}
+            claims = set()
+            for role, records, physical in (
+                ("resident", self._resident, manager._records),
+                ("candidate", self._candidates, manager._backed_candidates),
+            ):
+                for identity, record in records.items():
+                    buffer = record.buffer
+                    claim = self.ledger._claims.get(record.claim)
+                    allocation = self.pool._allocations.get(record.key.extent)
+                    if (physical[identity].buffer is not buffer
+                            or buffer.closed or buffer.pool_id != self.pool.pool_id
+                            or record.key.pool != "hbm" or record.key.epoch != self.pool.pool_id
+                            or record.key.extent != buffer.allocation_id
+                            or record.key.generation != buffer.generation
+                            or allocation is None or allocation.generation != buffer.generation
+                            or allocation.length != buffer.byte_length
+                            or allocation.offset != buffer.offset
+                            or claim is None or claim.owner != record.owner
+                            or claim.role != role or claim.pool != "hbm"
+                            or claim.state != "active" or claim.grant is not None
+                            or claim.holders or claim.nbytes != buffer.byte_length
+                            or claim.allocation != record.key
+                            or self.ledger._allocations.get(record.key) != record.claim
+                            or record.claim in claims or record.key.extent in expected):
+                        fail()
+                    claims.add(record.claim)
+                    expected[record.key.extent] = buffer.byte_length
+            if (set(expected) != set(self.pool._allocations)
+                    or claims != {key for key, claim in self.ledger._claims.items()
+                                  if claim.pool == "hbm"}
+                    or sum(expected.values()) != self.pool.stats().allocated_bytes):
+                fail()
 
     def reclaim_one(self, tenant, *, protect=(), own_only=True):
         """Retire one unleased extent before launch; prefer unrelated inputs."""
@@ -230,7 +273,7 @@ class ResidencyAuthority:
             if key is None:
                 manager.evict(vid)
             else:
-                manager._discard_backed_candidate(key, wait=True)
+                manager._release_candidate_locked(key, wait=True, reclaimed=True)
         self.assert_tracked()
         return True
 
