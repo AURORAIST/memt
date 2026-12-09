@@ -197,6 +197,6 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
             # Preflight errors occur before the preparation context exists.
             if (group.coordinator._group is group
                     and not group.coordinator.physical.frozen
-                    and all(l.state == "selected" for l in group._lanes.values())):
+                    and all(lane.state == "selected" for lane in group._lanes.values())):
                 group.abandon()
             raise
