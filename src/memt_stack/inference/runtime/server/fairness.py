@@ -7,9 +7,10 @@ work without consuming a permit. The worker never blocks on this queue.
 
 import asyncio
 from collections import Counter, deque
+from functools import wraps
 from time import monotonic
 
-from memt_stack.inference.protocol import CapacityError
+from memt_stack.inference.protocol import CapacityError, SessionError, is_memt_rid
 
 
 class FairAdmission:
@@ -109,3 +110,141 @@ class FairAdmission:
             timeouts=dict(self.timeouts),
             waits=list(self.waits),
         )
+
+
+class TenantReadyScheduler:
+    """FIFO within each tenant, round-robin across tenants at SGLang admission.
+
+    A tenant turn advances only after SGLang actually schedules the selected
+    request. A blocked or preempted candidate therefore keeps its place.
+    """
+
+    def __init__(self, *, max_candidates=4096):
+        if type(max_candidates) is not int or max_candidates < 1:
+            raise ValueError("max_candidates must be a positive integer")
+        self.max_candidates = max_candidates
+        self.last_tenant = None
+        self.scheduled = Counter()
+
+    def select(self, requests, tenant_for):
+        if not callable(tenant_for):
+            raise TypeError("tenant_for must be callable")
+        grouped = {}
+        for request in list(requests)[: self.max_candidates]:
+            if not is_memt_rid(getattr(request, "rid", None)):
+                continue
+            tenant = tenant_for(request)
+            if isinstance(tenant, str) and tenant:
+                grouped.setdefault(tenant, []).append(request)
+        if not grouped:
+            return None
+        tenants = list(grouped)
+        if self.last_tenant in grouped:
+            tenant = tenants[(tenants.index(self.last_tenant) + 1) % len(tenants)]
+        else:
+            tenant = tenants[0]
+        return tenant, grouped[tenant][0]
+
+    def mark_scheduled(self, tenant):
+        if not isinstance(tenant, str) or not tenant:
+            raise ValueError("scheduled tenant identity is required")
+        self.last_tenant = tenant
+        self.scheduled[tenant] += 1
+
+    def snapshot(self):
+        return {
+            "last_tenant": self.last_tenant,
+            "scheduled": dict(self.scheduled),
+        }
+
+
+def install_tenant_ready_scheduler(scheduler_class):
+    """Wrap SGLang's pinned prefill admission boundary for coordinated mode.
+
+    The coordinated native path intentionally executes one MemT sample per
+    forward. Multiple requests may wait in SGLang, but only one MemT request is
+    admitted to the running batch. This preserves the current native writer
+    transaction contract while making ready-request choice tenant-fair.
+    """
+    original = scheduler_class.get_new_batch_prefill
+    if getattr(original, "_memt_tenant_ready", False):
+        return
+
+    @wraps(original)
+    def get_new_batch_prefill(self, running_batch):
+        worker = getattr(self, "tp_worker", None)
+        runner = getattr(worker, "model_runner", None)
+        model = getattr(runner, "model", None)
+        runtime = getattr(model, "memt_runtime", None)
+        if runtime is None or not getattr(runtime, "coordinated_native", False):
+            return original(self, running_batch)
+
+        ready = getattr(self, "_memt_tenant_ready_scheduler", None)
+        if ready is None:
+            ready = TenantReadyScheduler()
+            self._memt_tenant_ready_scheduler = ready
+        runtime._tenant_ready_scheduler = ready
+
+        waiting = list(self.waiting_queue)
+        memt = [req for req in waiting if is_memt_rid(getattr(req, "rid", None))]
+        if not memt:
+            return original(self, running_batch)
+        non_memt = [req for req in waiting if not is_memt_rid(getattr(req, "rid", None))]
+
+        def restore(deferred):
+            current = list(self.waiting_queue)
+            self.waiting_queue = current + [req for req in deferred if req not in current]
+
+        def has_running_memory_request():
+            for req in getattr(running_batch, "reqs", ()):
+                if not is_memt_rid(getattr(req, "rid", None)):
+                    continue
+                finished = getattr(req, "finished", False)
+                if not (finished() if callable(finished) else bool(finished)):
+                    return True
+            return False
+
+        # A running MemT request owns the single native state execution window.
+        # Keep later MemT requests queued even if SGLang's other policies change.
+        if has_running_memory_request():
+            self.waiting_queue = non_memt
+            try:
+                return original(self, running_batch)
+            finally:
+                restore(memt)
+
+        def tenant_for(req):
+            prepared = runtime.worker_sessions.requests.get(req.rid)
+            if prepared is None or prepared.complete:
+                return None
+            try:
+                record = runtime.worker_sessions.states.inspect(prepared.state_handle)
+            except (KeyError, SessionError, ValueError):
+                return None
+            return record.tenant_id
+
+        selected = ready.select(memt, tenant_for)
+        if selected is None:
+            # Unknown/stale MemT identities must not bypass the tenant selector.
+            self.waiting_queue = non_memt
+            try:
+                return original(self, running_batch)
+            finally:
+                restore(memt)
+
+        tenant, selected_req = selected
+        deferred = [req for req in memt if req is not selected_req]
+        self.waiting_queue = non_memt + [selected_req]
+        try:
+            result = original(self, running_batch)
+        finally:
+            restore(deferred)
+
+        batch = getattr(result, "batch_to_run", None)
+        if batch is not None and any(req is selected_req for req in getattr(batch, "reqs", ())):
+            ready.mark_scheduled(tenant)
+            runtime.metrics.increment("memt_ready_selected_total", tenant=tenant)
+        return result
+
+    get_new_batch_prefill._memt_tenant_ready = True
+    scheduler_class.get_new_batch_prefill = get_new_batch_prefill

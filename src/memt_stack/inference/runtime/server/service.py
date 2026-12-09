@@ -106,7 +106,13 @@ class SessionService:
         self.epoch = uuid4().hex
         self.snapshot_identity = identity.get("snapshot_identity")
         self.memory_encoding = identity.get("memory_encoding")
-        self.fairness = FairAdmission() if config.tenants else None
+        self.fairness = (
+            FairAdmission(
+                capacity=config.max_sessions_per_rank if config.coordinated_native else 1
+            )
+            if config.tenants
+            else None
+        )
         self._tenant_sessions = dict(config.tenant_sessions)
         self._default_tenant = config.tenant_default_id
         self._admission_permits = {}

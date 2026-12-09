@@ -89,3 +89,169 @@ def test_large_tenant_cannot_consume_other_tenants_queue_slots():
         assert not queue.queues and not queue.active
 
     asyncio.run(scenario())
+
+
+
+def test_coordinated_ready_scheduler_is_fifo_per_tenant_and_round_robin():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    requests = [
+        SimpleNamespace(rid="memt|a1|query|n1"),
+        SimpleNamespace(rid="memt|a2|query|n2"),
+        SimpleNamespace(rid="memt|b1|query|n3"),
+        SimpleNamespace(rid="memt|c1|query|n4"),
+    ]
+    owners = {
+        "memt|a1|query|n1": "a",
+        "memt|a2|query|n2": "a",
+        "memt|b1|query|n3": "b",
+        "memt|c1|query|n4": "c",
+    }
+    order = []
+    pending = list(requests)
+    for _ in range(4):
+        selected = ready.select(pending, lambda req: owners[req.rid])
+        assert selected is not None
+        tenant, request = selected
+        order.append(request.rid)
+        pending.remove(request)
+        ready.mark_scheduled(tenant)
+    assert order == [
+        "memt|a1|query|n1",
+        "memt|b1|query|n3",
+        "memt|c1|query|n4",
+        "memt|a2|query|n2",
+    ]
+    assert ready.snapshot()["scheduled"] == {"a": 2, "b": 1, "c": 1}
+
+
+def test_coordinated_ready_scheduler_advances_only_after_actual_schedule():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import (
+        TenantReadyScheduler,
+        install_tenant_ready_scheduler,
+    )
+
+    class Request:
+        def __init__(self, rid):
+            self.rid = rid
+
+        def finished(self):
+            return False
+
+    class Metrics:
+        def __init__(self):
+            self.events = []
+
+        def increment(self, name, value=1, **labels):
+            self.events.append((name, value, labels))
+
+    class States:
+        def inspect(self, handle):
+            return SimpleNamespace(tenant_id=handle)
+
+    class Sessions:
+        def __init__(self, requests):
+            self.requests = requests
+            self.states = States()
+
+    class FakeScheduler:
+        def get_new_batch_prefill(self, running_batch):
+            if not self.waiting_queue:
+                return SimpleNamespace(batch_to_run=None, running_batch=running_batch)
+            selected = self.waiting_queue.pop(0)
+            return SimpleNamespace(
+                batch_to_run=SimpleNamespace(reqs=[selected]),
+                running_batch=running_batch,
+            )
+
+    a1, a2, b1 = (
+        Request("memt|a1|query|n1"),
+        Request("memt|a2|query|n2"),
+        Request("memt|b1|query|n3"),
+    )
+    prepared = {
+        req.rid: SimpleNamespace(complete=False, state_handle=tenant)
+        for req, tenant in ((a1, "a"), (a2, "a"), (b1, "b"))
+    }
+    runtime = SimpleNamespace(
+        coordinated_native=True,
+        worker_sessions=Sessions(prepared),
+        metrics=Metrics(),
+    )
+    model = SimpleNamespace(memt_runtime=runtime)
+    runner = SimpleNamespace(model=model)
+    worker = SimpleNamespace(model_runner=runner)
+    scheduler = FakeScheduler()
+    scheduler.tp_worker = worker
+    scheduler.waiting_queue = [a1, a2, b1]
+    install_tenant_ready_scheduler(FakeScheduler)
+    empty = SimpleNamespace(reqs=[])
+
+    order = []
+    for _ in range(3):
+        result = scheduler.get_new_batch_prefill(empty)
+        order.append(result.batch_to_run.reqs[0].rid)
+    assert order == [a1.rid, b1.rid, a2.rid]
+    assert scheduler.waiting_queue == []
+    assert [event[2]["tenant"] for event in runtime.metrics.events] == ["a", "b", "a"]
+
+
+def test_coordinated_ready_scheduler_defers_memory_requests_while_one_is_running():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import install_tenant_ready_scheduler
+
+    class Request:
+        def __init__(self, rid):
+            self.rid = rid
+
+        def finished(self):
+            return False
+
+    class FakeScheduler:
+        def get_new_batch_prefill(self, running_batch):
+            if not self.waiting_queue:
+                return SimpleNamespace(batch_to_run=None, running_batch=running_batch)
+            selected = self.waiting_queue.pop(0)
+            return SimpleNamespace(batch_to_run=SimpleNamespace(reqs=[selected]), running_batch=running_batch)
+
+    class States:
+        def inspect(self, handle):
+            return SimpleNamespace(tenant_id=handle)
+
+    waiting = Request("memt|waiting|query|n1")
+    normal = Request("ordinary-request")
+    running = Request("memt|running|query|n2")
+    runtime = SimpleNamespace(
+        coordinated_native=True,
+        worker_sessions=SimpleNamespace(
+            requests={waiting.rid: SimpleNamespace(complete=False, state_handle="tenant")},
+            states=States(),
+        ),
+        metrics=SimpleNamespace(increment=lambda *args, **kwargs: None),
+    )
+    scheduler = FakeScheduler()
+    scheduler.tp_worker = SimpleNamespace(model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime)))
+    scheduler.waiting_queue = [waiting, normal]
+    install_tenant_ready_scheduler(FakeScheduler)
+    result = scheduler.get_new_batch_prefill(SimpleNamespace(reqs=[running]))
+    assert result.batch_to_run.reqs == [normal]
+    assert scheduler.waiting_queue == [waiting]
+
+
+def test_fair_admission_can_buffer_multiple_ready_sessions():
+    async def scenario():
+        queue = FairAdmission(capacity=2, timeout=1)
+        first = await queue.acquire("tenant-a")
+        second = await queue.acquire("tenant-b")
+        assert queue.snapshot()["active"] == 2
+        queue.release(first)
+        queue.release(second)
+        assert queue.snapshot()["active"] == 0
+
+    asyncio.run(scenario())

@@ -375,4 +375,7 @@ def install_scheduler_hooks():
 
     Scheduler.get_internal_state = control
     Scheduler.handle_generate_request = generate
+    from memt_stack.inference.runtime.server.fairness import install_tenant_ready_scheduler
+
+    install_tenant_ready_scheduler(Scheduler)
     Scheduler._memt_control_installed = True

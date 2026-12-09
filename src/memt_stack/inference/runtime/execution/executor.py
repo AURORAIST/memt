@@ -569,6 +569,9 @@ class MemoryRuntime:
             }
         if matrix_ledger_snapshot is not None:
             snapshot["matrix_ledger"] = matrix_ledger_snapshot
+        ready_scheduler = getattr(self, "_tenant_ready_scheduler", None)
+        if ready_scheduler is not None:
+            snapshot["tenant_ready_scheduler"] = ready_scheduler.snapshot()
         return snapshot
 
     def _admission_requests(self, sample):
