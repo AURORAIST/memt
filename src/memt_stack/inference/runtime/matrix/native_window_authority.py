@@ -16,8 +16,12 @@ def native_scope(coordinates):
 
 class NativeWindowAuthority:
     def __init__(self, coordinator, operation, *, revalidate, residency=None, input_versions=(),
-                 pipeline_depth=1, retain_output=False):
-        coordinator.validate_selection(operation)
+                 pipeline_depth=1, retain_output=False, group=None):
+        if group is not None and group.coordinator is not coordinator:
+            raise ValueError("foreign native grant group")
+        self.group = group
+        self.authorization = coordinator if group is None else group
+        self.authorization.validate_selection(operation)
         if not callable(revalidate):
             raise TypeError("snapshot revalidation callback required")
         if type(pipeline_depth) is not int or pipeline_depth not in (1, 2):
@@ -133,6 +137,8 @@ class NativeWindowAuthority:
     def prepare_execution(self, tx, coordinates, nbytes, alignment, execution, *,
                           depth, max_input, max_inputs, max_output, stream):
         """Legacy single-Grant path; prepare physical extents before authorization."""
+        if self.group is not None:
+            raise RuntimeError("group windows require joint preparation")
         result = self.prepare_resources(
             tx, coordinates, nbytes, alignment, execution, depth=depth,
             max_input=max_input, max_inputs=max_inputs, max_output=max_output, stream=stream,
@@ -152,6 +158,8 @@ class NativeWindowAuthority:
         must compensate through abort on any preparation or authorization error.
         """
         c, op = self.coordinator, self.operation
+        if self.group is not None:
+            raise RuntimeError("group windows require joint preparation")
         c.validate_selection(op)
         pool = tx.runtime.device_pool
         if (not self._bound or self._done or op.owner.transaction != tx.transaction_id
@@ -225,6 +233,47 @@ class NativeWindowAuthority:
         self._prepared_inputs = resident_inputs
         return actual_depth, fallback
 
+    def prepare_group_window(self, tx, coordinates, nbytes, alignment):
+        """One required cold window; the group caller audits the entire pool.
+
+        No reclaim, speculative output or shared resident lease in this first
+        group path. Both required windows must fit before either can launch.
+        """
+        if self.group is None:
+            raise RuntimeError("native group selection required")
+        op = self.operation
+        self.group.validate_selection(op)
+        pool = tx.runtime.device_pool
+        if (not self._bound or self._done or self.windows
+                or self._prepared_inputs is not None
+                or op.owner.transaction != tx.transaction_id
+                or op.owner.worker_epoch != tx.runtime.runtime_id
+                or op.scope != native_scope(coordinates)
+                or self.residency is not tx.runtime.device_residency._residency_authority
+                or self.coordinator.physical.budgets.get("hbm") != pool.capacity_bytes):
+            raise ValueError("group native window binding mismatch")
+        _, window = self._allocate_window(tx, nbytes, alignment)
+        window.authorized_input_versions = frozenset()
+        window.authorized_outputs = {}
+        self._prepared_inputs = ()
+        return window
+
+    def compensate_prepared(self):
+        """Compensate pre-launch resources without abandoning other lanes."""
+        errors = []
+        for claim in tuple(self._resources):
+            try:
+                if self.coordinator.physical._claims[claim].state == "quarantine":
+                    self._resources[claim][1].close()
+                else:
+                    self._retire_resource(claim, selected=True)
+            except BaseException as exc:
+                self.coordinator.physical.uncertain(claim)
+                errors.append(exc)
+        if errors:
+            raise BaseExceptionGroup("native preparation compensation failed", errors)
+        self._done = True
+
     def authorization_binding(self):
         """Return the real claim identities and freshly revalidate the source.
 
@@ -233,7 +282,7 @@ class NativeWindowAuthority:
         """
         if self._prepared_inputs is None or self.grant is not None or self._done:
             raise RuntimeError("native resources not awaiting authorization")
-        self.coordinator.validate_selection(self.operation)
+        self.authorization.validate_selection(self.operation)
         return (tuple(self._resources), self._prepared_inputs,
                 tuple(r.claim for r in self._outputs.values()),
                 self.revalidate(self.operation))
@@ -247,7 +296,7 @@ class NativeWindowAuthority:
         work = (tile.output.size, inputs if cuda else 0, output if cuda else 0,
                 0 if cuda else inputs + output, 0, output, 0, 0)
         seq = self._event
-        if not self.coordinator.submit(self.grant, seq, work):
+        if not self.authorization.submit(self.grant, seq, work):
             raise RuntimeError("duplicate native event")
         self._event += 1
         self._pending[window] = (seq, tile.coordinate, work, window.hot_input_bytes, inputs)
@@ -261,7 +310,7 @@ class NativeWindowAuthority:
             raise RuntimeError("invalid resident input traffic")
         actual = list(work)
         actual[1 if window.pool.device.startswith("cuda") else 3] -= hot
-        self.coordinator.confirm(self.grant, seq, tuple(actual))
+        self.authorization.confirm(self.grant, seq, tuple(actual))
         del self._pending[window]
 
     def finish(self):
@@ -269,7 +318,7 @@ class NativeWindowAuthority:
             raise RuntimeError("native tile still in flight")
         for window in self.windows:
             window.fence()
-        self.coordinator.finish(self.grant, fenced=True)
+        self.authorization.finish(self.grant, fenced=True)
 
     def _release_outputs(self):
         # Handoff removes the extent from ResidencyAuthority._outputs;
@@ -292,10 +341,12 @@ class NativeWindowAuthority:
         for claim in tuple(self._resources):
             self._retire_resource(claim)
         self._release_outputs()
-        self.receipt = self.coordinator.settle(self.grant)
+        self.receipt = self.authorization.settle(self.grant)
         self._done = True
 
     def abort(self):
+        if self.group is not None:
+            raise RuntimeError("group abort requires joint cleanup")
         if self._done:
             return
         c = self.coordinator

@@ -20,6 +20,46 @@ class _Resident:
     key: AllocationKey
 
 
+def audit_prepared_windows(runtime, ledger, prepared_windows, expected, claims):
+    """Extend a quiescent residency inventory with exact prepared windows.
+
+    Caller holds the manager, ledger and allocator locks. Only unbound,
+    unleased HBM windows are accepted; never infer identity from byte totals.
+    """
+    pool = runtime.device_pool
+    for claim_id, key, window, owner in prepared_windows:
+        buffer = window.buffer
+        claim = ledger._claims.get(claim_id)
+        allocation = pool._allocations.get(key.extent)
+        if (window.runtime is not runtime or window.pool is not pool
+                or window.tile is not None or window.lease is not None
+                or buffer.closed or buffer.pool_id != pool.pool_id
+                or key.pool != "hbm" or key.epoch != pool.pool_id
+                or key.extent != buffer.allocation_id
+                or key.generation != buffer.generation
+                or allocation is None or allocation.generation != buffer.generation
+                or allocation.length != buffer.byte_length
+                or allocation.offset != buffer.offset
+                or claim is None or claim.owner != owner or claim.role != "window"
+                or claim.pool != "hbm" or claim.state != "active"
+                or claim.grant is not None or claim.holders
+                or claim.nbytes != buffer.byte_length or claim.allocation != key
+                or ledger._allocations.get(key) != claim_id
+                or claim_id in claims or key.extent in expected):
+            raise RuntimeError("untracked or uncertain prepared HBM allocation")
+        claims.add(claim_id)
+        expected[key.extent] = buffer.byte_length
+
+
+def assert_hbm_inventory(runtime, ledger, expected, claims):
+    pool = runtime.device_pool
+    if (set(expected) != set(pool._allocations)
+            or claims != {key for key, claim in ledger._claims.items()
+                          if claim.pool == "hbm"}
+            or sum(expected.values()) != pool.stats().allocated_bytes):
+        raise RuntimeError("untracked or uncertain resident HBM allocation")
+
+
 class ResidencyAuthority:
     def __init__(self, runtime, coordinator):
         self.runtime = runtime
@@ -183,8 +223,8 @@ class ResidencyAuthority:
             # Never refund unknown upload work or drop the only buffer owner.
             raise
 
-    def assert_tracked(self):
-        """At a quiescent boundary, match identities, not just total bytes.
+    def assert_tracked(self, *, prepared_windows=()):
+        """At a pre-launch boundary, match identities, not just total bytes.
 
         No concurrent allocations are permitted by the worker's execution
         lock. Acquire manager, physical ledger and allocator locks in order.
@@ -227,11 +267,8 @@ class ResidencyAuthority:
                         fail()
                     claims.add(record.claim)
                     expected[record.key.extent] = buffer.byte_length
-            if (set(expected) != set(self.pool._allocations)
-                    or claims != {key for key, claim in self.ledger._claims.items()
-                                  if claim.pool == "hbm"}
-                    or sum(expected.values()) != self.pool.stats().allocated_bytes):
-                fail()
+            audit_prepared_windows(self.runtime, self.ledger, prepared_windows, expected, claims)
+            assert_hbm_inventory(self.runtime, self.ledger, expected, claims)
 
     def reclaim_one(self, tenant, *, protect=(), own_only=True):
         """Retire one unleased extent before launch; prefer unrelated inputs."""
