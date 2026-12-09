@@ -391,3 +391,35 @@ def test_frozen_backing_refuses_new_cache_ticket_without_blocking_read_fallback(
     with pytest.raises(RuntimeError, match="backing admission blocked"):
         p.admit_backing("a", "ssd", 8)
     assert not any(p.snapshot()["backing_commitments"].values())
+
+
+def test_resident_query_grant_keeps_claim_and_rejects_foreign_tenant():
+    c = coordinator()
+    p = c.physical
+    backing = Owner("a", "residency", "1", "immutable-page", "worker",
+                    "page-residency", "pv", "pv")
+    claim, key = prepared(p, backing, role="resident")
+    for tenant in ("b", "a"):
+        reader = Owner(tenant, "session", "1", "query", "worker",
+                       "native-query-resident", "state", "request")
+        request = Operation(reader, tenant, "manifest", "pv", work(4), 0)
+        c.choose((request,))
+        if tenant == "b":
+            with pytest.raises(RuntimeError, match="resident grant binding"):
+                c.authorize_resident(request, claim, version_id="pv", revalidated=True)
+            c.abandon(request)
+            continue
+        with pytest.raises(RuntimeError, match="resident grant binding"):
+            c.authorize_resident(request, claim, version_id="wrong", revalidated=True)
+        g = c.authorize_resident(request, claim, version_id="pv", revalidated=True)
+        with pytest.raises(RuntimeError, match="still in use"):
+            p.request_retirement(claim)
+        c.start(g)
+        c.submit(g, 0, work(4))
+        c.confirm(g, 0, work(4))
+        c.finish(g, fenced=True)
+        assert c.settle(g).work == work(4)
+    assert p.snapshot()["roles"][("hbm", "resident")] == 20
+    p.request_retirement(claim)
+    p.retire(RetirementReceipt(claim, backing, key, True))
+    assert p.snapshot()["pools"]["hbm"]["active"] == 0

@@ -70,8 +70,8 @@ def test_worker_sessions_preserve_trusted_tenant_across_state_lifetimes():
         assert not any(c.physical.snapshot()["backing_commitments"].values())
 
 
-@pytest.mark.parametrize("batched", [False, True])
-def test_native_service_automatically_grants_query_and_update_cuda(batched):
+@pytest.mark.parametrize("batched,resident", [(False, False), (True, False), (False, True)])
+def test_native_service_automatically_grants_query_and_update_cuda(batched, resident):
     import torch
 
     from tests.inference.fixtures.state_fixtures import batch
@@ -95,7 +95,7 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
         runtime = MemoryRuntime(
             pool, gmmr_runtime=matrix, gmmr_page_bytes=16, gmmr_native=True,
             backing_coordinator=c, tenant_resolver={"alice": "a", "bob": "b"}.get,
-            coordinated_batch=batched,
+            coordinated_batch=batched, coordinated_resident_query=resident,
         )
         sessions = runtime.worker_sessions
 
@@ -146,7 +146,11 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
                     for layer in (0, 1):
                         runtime.run_layer(layer, hidden, out, object())
                         assert c.snapshot()["state"] == "idle"
-                        assert matrix.device_pool.stats().allocated_bytes == 0
+                        if resident and "|query|" in rid:
+                            assert matrix.device_pool.stats().allocated_bytes > 0
+                            matrix.device_residency._residency_authority.assert_tracked()
+                        else:
+                            assert matrix.device_pool.stats().allocated_bytes == 0
                 runtime.finish(True)
             except BaseException:
                 if runtime.plan is not None:
@@ -164,6 +168,15 @@ def test_native_service_automatically_grants_query_and_update_cuda(batched):
                 sessions.publish(session, "t")
                 forward(f"memt|{session}|query|after")
                 torch.testing.assert_close(out, torch.ones_like(out))
+                if resident:
+                    tenant = "a" if session == "alice" else "b"
+                    upload = matrix.device_residency.stats().upload_bytes
+                    h2d = c.snapshot()["raw"][tenant][1]
+                    assert upload > 0 and h2d > 0
+                    forward(f"memt|{session}|query|warm")
+                    torch.testing.assert_close(out, torch.ones_like(out))
+                    assert matrix.device_residency.stats().upload_bytes == upload
+                    assert c.snapshot()["raw"][tenant][1] == h2d
             if batched:
                 def multi(rids, txns, values, *, fail=False):
                     for rid, txn in zip(rids, txns, strict=True):
