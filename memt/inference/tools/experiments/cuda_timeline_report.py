@@ -161,6 +161,26 @@ def analyze_nsys_sqlite(
             table: _read_activity(connection, table, strings)
             for table in _API_TABLES if table in available
         }
+        nvtx_rows = []
+        if "NVTX_EVENTS" in available:
+            nvtx_columns = _columns(connection, "NVTX_EVENTS")
+            if "start" in nvtx_columns and ({"end", "duration"} & nvtx_columns):
+                for row in connection.execute('SELECT * FROM "NVTX_EVENTS"'):
+                    interval = _duration(row, nvtx_columns)
+                    if interval is None:
+                        continue
+                    start, end, duration = interval
+                    label = None
+                    if "text" in nvtx_columns and row["text"]:
+                        label = str(row["text"])
+                    elif "textId" in nvtx_columns and row["textId"] is not None:
+                        label = strings.get(int(row["textId"]), f"textId:{row['textId']}")
+                    nvtx_rows.append({
+                        "start_ns": start,
+                        "end_ns": end,
+                        "duration_ns": duration,
+                        "label": label or "unnamed",
+                    })
 
     if not kernel_rows and not memcpy_rows:
         raise ValueError(
@@ -243,6 +263,13 @@ def analyze_nsys_sqlite(
             ) / max(1, _union_duration(activity_intervals)),
         },
         "cuda_api_activity": api_summary,
+        "nvtx_ranges": {
+            "count": len(nvtx_rows),
+            "u53_ranges": [
+                item for item in nvtx_rows
+                if item["label"].startswith("u53:")
+            ],
+        },
         "interpretation_notes": [
             "Kernel durations come from GPU activity records, not host launch API durations.",
             "GPU busy union is the union of observed kernel and memcpy intervals; overlapping activities are counted once.",
