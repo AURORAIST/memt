@@ -175,9 +175,38 @@ class HostStore:
     This keeps raw allocation and residency policy separate.
     """
 
-    def __init__(self, catalog: Optional[ReplicaCatalog] = None):
+    def __init__(self, catalog: Optional[ReplicaCatalog] = None, *, resource_ledger=None):
         self.catalog = catalog or ReplicaCatalog()
         self._arrays: Dict[str, np.ndarray] = {}
+        self._resource_ledger = resource_ledger
+        self._resource_ledger_errors = 0
+
+    def _record_resource_event(self, event_type, **fields):
+        if self._resource_ledger is None:
+            return
+        try:
+            self._resource_ledger.record(event_type, **fields)
+        except Exception:
+            self._resource_ledger_errors += 1
+
+    def set_resource_ledger(self, ledger) -> None:
+        if ledger is None or not callable(getattr(ledger, "record", None)):
+            raise TypeError("ledger must provide record(event_type, **fields)")
+        if self._resource_ledger is ledger:
+            return
+        if self._resource_ledger is not None:
+            raise ValueError("a different resource ledger is already attached")
+        self._resource_ledger = ledger
+        for replica in self.catalog.all():
+            if replica.replica_id in self._arrays:
+                self._record_resource_event(
+                    "allocate",
+                    resource_id=replica.allocation_id,
+                    resource_tier="host",
+                    page_id=replica.page_version_id,
+                    bytes=replica.byte_length,
+                    metadata={"replica_id": replica.replica_id, "baseline": True},
+                )
 
     def create_host_replica(self, page_version: PageVersion, data) -> Replica:
         return self._create_host_replica(page_version, data, verify=True)
@@ -214,6 +243,14 @@ class HostStore:
         )
         self._arrays[replica.replica_id] = array
         self.catalog.add(replica)
+        self._record_resource_event(
+            "allocate",
+            resource_id=replica.allocation_id,
+            resource_tier="host",
+            page_id=page_version.page_version_id,
+            bytes=replica.byte_length,
+            metadata={"replica_id": replica.replica_id},
+        )
         return replica
 
     def read_page(
@@ -263,12 +300,26 @@ class HostStore:
         self.catalog.set_validity(replica_id, "INVALID")
 
     def release_replica(self, replica_id: str) -> None:
-        self._arrays.pop(replica_id, None)
+        replica = self.catalog.get(replica_id)
+        array = self._arrays.pop(replica_id, None)
         self.catalog.set_validity(replica_id, "RELEASED")
+        if array is not None:
+            self._record_resource_event(
+                "release", resource_id=replica.allocation_id, resource_tier="host",
+                page_id=replica.page_version_id, bytes=replica.byte_length,
+                metadata={"replica_id": replica.replica_id},
+            )
 
     def discard_replica(self, replica_id: str) -> None:
-        self._arrays.pop(replica_id, None)
+        replica = self.catalog.get(replica_id)
+        array = self._arrays.pop(replica_id, None)
         self.catalog.remove(replica_id)
+        if array is not None:
+            self._record_resource_event(
+                "release", resource_id=replica.allocation_id, resource_tier="host",
+                page_id=replica.page_version_id, bytes=replica.byte_length,
+                metadata={"replica_id": replica.replica_id, "discarded": True},
+            )
 
     def discard_page_version(self, page_version_id: str) -> None:
         for replica in tuple(self.catalog.all()):
@@ -289,8 +340,14 @@ class HostStore:
         return len(self._arrays)
 
     def clear(self) -> None:
-        self._arrays.clear()
         for replica in tuple(self.catalog.all()):
+            if replica.replica_id in self._arrays:
+                self._record_resource_event(
+                    "release", resource_id=replica.allocation_id, resource_tier="host",
+                    page_id=replica.page_version_id, bytes=replica.byte_length,
+                    metadata={"replica_id": replica.replica_id, "cleared": True},
+                )
+            self._arrays.pop(replica.replica_id, None)
             self.catalog.remove(replica.replica_id)
 
 
@@ -1549,9 +1606,12 @@ class PageStore:
         begin_eviction=None,
         end_eviction=None,
         verification_capacity: int = 4096,
+        resource_ledger=None,
     ):
         self.host_store = host_store
         self.disk_store = disk_store
+        self._resource_ledger = resource_ledger
+        self._resource_ledger_errors = 0
         self.verification = VerificationCache(verification_capacity)
         self.cache = PageCache(
             host_store,
@@ -1563,8 +1623,42 @@ class PageStore:
         self.cache_recovery_count = 0
         self._closed = False
 
+    def set_resource_ledger(self, ledger) -> None:
+        if ledger is None or not callable(getattr(ledger, "record", None)):
+            raise TypeError("ledger must provide record(event_type, **fields)")
+        if self._resource_ledger is not None and self._resource_ledger is not ledger:
+            raise ValueError("a different resource ledger is already attached")
+        self._resource_ledger = ledger
+
+    def _record_resource_event(self, event_type, **fields):
+        if self._resource_ledger is None:
+            return
+        try:
+            self._resource_ledger.record(event_type, **fields)
+        except Exception:
+            self._resource_ledger_errors += 1
+
     def create_page(self, page_version: PageVersion, payload) -> None:
-        self.disk_store.create_disk_replica(page_version, payload)
+        write_started_ns = monotonic_ns()
+        replica = self.disk_store.create_disk_replica(page_version, payload)
+        write_ended_ns = monotonic_ns()
+        self._record_resource_event(
+            "ssd_write",
+            resource_id=replica.allocation_id,
+            page_id=page_version.page_version_id,
+            source_tier="host",
+            destination_tier="ssd",
+            bytes=int(np.asarray(payload).nbytes),
+            start_ns=write_started_ns,
+            end_ns=write_ended_ns,
+            status="completed",
+            metadata={
+                "replica_id": replica.replica_id,
+                "storage_mode": "pack_or_standalone",
+                "byte_semantics": "logical_page_payload",
+                "timing_scope": "host_wall_including_storage_write",
+            },
+        )
         try:
             self.cache.insert(page_version, payload)
         except Exception:
@@ -1588,7 +1682,26 @@ class PageStore:
         if resident_payload is not None:
             return resident_payload
 
+        read_started_ns = monotonic_ns()
         payload = self.disk_store.read_page(page_version, verification=self.verification)
+        read_ended_ns = monotonic_ns()
+        replica = self.disk_store.catalog.find_valid_disk_replica(page_version.page_version_id)
+        self._record_resource_event(
+            "ssd_read",
+            resource_id=None if replica is None else replica.allocation_id,
+            page_id=page_version.page_version_id,
+            source_tier="ssd",
+            destination_tier="host",
+            bytes=int(payload.nbytes),
+            start_ns=read_started_ns,
+            end_ns=read_ended_ns,
+            status="completed",
+            metadata={
+                "replica_id": None if replica is None else replica.replica_id,
+                "byte_semantics": "logical_page_payload",
+                "timing_scope": "host_wall_including_storage_read_and_verify",
+            },
+        )
         # The backing copy is authoritative and was just checksum-verified.
         try:
             self.cache.insert(page_version, payload, trusted=True)
