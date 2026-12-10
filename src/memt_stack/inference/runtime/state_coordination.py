@@ -457,7 +457,67 @@ class StateCoordinator:
         self._state = "idle"
         self._cancelled = False
         self._group = None
+        self._batch = None
+        self._reserved_credits = dict.fromkeys(self.physical.tenants, 0)
         self.frozen = False
+
+    def choose_batch(self, operations, *, limit=8):
+        """Select independent operations and reserve their upper-bound credits."""
+        with self._lock:
+            if self._state != "idle" or self.frozen or self.physical.frozen:
+                raise RuntimeError("coordinator blocked")
+            limit = integer(limit, 1)
+            if limit > 8:
+                raise ValueError("batch limit exceeds hard maximum")
+            ops = []
+            for op in operations:
+                if len(ops) >= self.max_candidates:
+                    raise RuntimeError("candidate budget exhausted")
+                if not isinstance(op, Operation) or op.owner.tenant not in self.deficit:
+                    raise ValueError("unknown or invalid operation")
+                cost = self._service.profile.cost(op.upper)
+                if not 1 <= cost <= self.max_cost:
+                    raise ValueError("invalid operation work bound")
+                ops.append(op)
+            if len({op.operation_id for op in ops}) != len(ops):
+                raise ValueError("duplicate batch operation")
+            if len({op.owner for op in ops}) != len(ops):
+                raise ValueError("duplicate batch owner")
+            active = {op.owner.tenant for op in ops}
+            for tenant in self.active - active:
+                self.deficit[tenant] = min(0, self.deficit[tenant])
+            self.active = active
+            if not active:
+                return None
+            effective = {
+                tenant: self.deficit[tenant] - self._reserved_credits[tenant]
+                for tenant in active
+            }
+            maximum = max(effective.values())
+            if maximum <= 0:
+                quanta = 1 + (-maximum) // self.quantum
+                for tenant in active:
+                    self.deficit[tenant] += quanta * self.quantum
+            selected, remaining = [], list(ops)
+            while remaining and len(selected) < limit:
+                eligible = [
+                    op for op in remaining
+                    if self.deficit[op.owner.tenant] - self._reserved_credits[op.owner.tenant]
+                    >= self._service.profile.cost(op.upper)
+                ]
+                if not eligible:
+                    break
+                op = min(eligible, key=lambda item: (
+                    item.sequence, item.owner.tenant, item.operation_id
+                ))
+                self._reserved_credits[op.owner.tenant] += self._service.profile.cost(op.upper)
+                selected.append(op)
+                remaining.remove(op)
+            if not selected:
+                return None
+            self._batch = GrantBatch(self, selected)
+            self._state = "batch"
+            return self._batch
 
     def choose_group(self, operations):
         """Explicit opt-in: at most two independent native-update selections.
@@ -786,7 +846,10 @@ class StateCoordinator:
 
     def snapshot(self):
         with self._lock:
-            effective = dict(self.deficit)
+            effective = {
+                tenant: value - self._reserved_credits[tenant]
+                for tenant, value in self.deficit.items()
+            }
             if self._grant is not None:
                 effective[self._grant.operation.owner.tenant] -= self._grant.upper_credits
             groups = {}
@@ -804,7 +867,210 @@ class StateCoordinator:
                         service=dict(self._service.totals), raw=dict(self._service.raw),
                         pending_events=dict(self._service.events), unknown=unknown,
                         state=self._state, frozen=self.frozen or self.physical.frozen,
+                        reserved_credits=dict(self._reserved_credits),
+                        batch={} if self._batch is None else self._batch.snapshot(),
                         group=groups)
+
+
+class GrantBatch:
+    """Bounded independent DRR lanes with per-grant service accounting."""
+
+    def __init__(self, coordinator, operations):
+        self.coordinator = coordinator
+        self.operations = tuple(operations)
+        self._lanes = {}
+        for op in self.operations:
+            service = ServiceLedger(coordinator._service.profile,
+                                    max_events=coordinator._service.max_events)
+            service.totals = coordinator._service.totals
+            service.raw = coordinator._service.raw
+            self._lanes[op] = _GrantLane(service)
+
+    def _check_batch(self):
+        if self.coordinator._batch is not self:
+            raise RuntimeError("stale grant batch")
+
+    def _lane(self, grant, *states):
+        self._check_batch()
+        lane = self._lanes.get(grant.operation)
+        if lane is None or lane.grant is not grant or lane.state not in states:
+            raise RuntimeError("stale batch grant or invalid transition")
+        return lane
+
+    def validate_selection(self, op):
+        with self.coordinator._lock:
+            self._check_batch()
+            if (self.coordinator.frozen or self.coordinator.physical.frozen
+                    or op not in self._lanes or self._lanes[op].state != "selected"):
+                raise RuntimeError("operation is not a usable batch selection")
+
+    def authorize(self, bindings):
+        c = self.coordinator
+        with c._lock:
+            self._check_batch()
+            if set(bindings) != set(self._lanes):
+                raise ValueError("batch authorization requires every selected operation")
+            plans, used = {}, set()
+            for op, lane in self._lanes.items():
+                self.validate_selection(op)
+                windows, inputs, outputs, revalidated = bindings[op]
+                if revalidated is not True or lane.grant is not None:
+                    raise RuntimeError("selection not valid")
+                claims, residents, candidates = c._validate_prepared(op, windows, inputs, outputs)
+                if used.intersection(claims):
+                    raise RuntimeError("batch lanes cannot share a physical claim")
+                used.update(claims)
+                plans[op] = (claims, residents, candidates)
+            owners = {op.owner for op in self._lanes}
+            if any(claim.owner in owners and claim.role in ("window", "candidate")
+                   and key not in used for key, claim in c.physical._claims.items()):
+                raise RuntimeError("unbound batch prepared claim")
+            grants = []
+            for op, lane in self._lanes.items():
+                claims, residents, candidates = plans[op]
+                c._next += 1
+                grant = Grant(c._next, op, claims, lane.service.profile.cost(op.upper),
+                              lane.service.profile.profile_id, residents, candidates)
+                lane.service.open(grant)
+                for key in claims:
+                    c.physical._claims[key].grant = grant.grant_id
+                lane.grant, lane.state = grant, "authorized"
+                grants.append(grant)
+            return tuple(grants)
+
+    def abandon(self):
+        c = self.coordinator
+        with c._lock:
+            self._check_batch()
+            if any(lane.state != "selected" for lane in self._lanes.values()):
+                raise RuntimeError("batch already authorized")
+            owners = {op.owner for op in self._lanes}
+            if any(claim.owner in owners and claim.role in ("window", "candidate")
+                   for claim in c.physical._claims.values()):
+                raise RuntimeError("compensate batch prepared claims before abandoning")
+            for op in self._lanes:
+                tenant = op.owner.tenant
+                c._reserved_credits[tenant] -= c._service.profile.cost(op.upper)
+                c._zero[tenant] += 1
+                if c._zero[tenant] >= c.max_zero:
+                    c.frozen = True
+            self._lanes.clear()
+            self._close_if_empty()
+
+    def start(self, grant):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "authorized")
+            if c.frozen or c.physical.frozen:
+                raise RuntimeError("coordinator blocked")
+            lane.state = "started"
+
+    def cancel(self, grant):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "authorized", "started")
+            lane.cancelled = True
+            if lane.state == "authorized":
+                self._finish(grant, lane)
+                return True
+            return False
+
+    def submit(self, grant, seq, upper, *, cleanup=False):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "started")
+            if c.physical.frozen or lane.service.unknown or (
+                (lane.cancelled or c.frozen) and cleanup is not True
+            ):
+                raise RuntimeError("no further ordinary batch work")
+            return lane.service.submit(seq, upper)
+
+    def confirm(self, grant, seq, actual):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "started")
+            try:
+                lane.service.confirm(seq, actual)
+                bound, confirmed = lane.service.events[seq]
+                if any(a > b for a, b in zip(confirmed, bound)):
+                    c.frozen = True
+            except BaseException:
+                lane.service.unknown = True
+                c.frozen = True
+                raise
+
+    def _finish(self, grant, lane):
+        c = self.coordinator
+        receipt = lane.service.receipt(lane.cancelled)
+        for key in grant.claims:
+            claim = c.physical._claims[key]
+            if claim.state != "active" or claim.holders or claim.grant != grant.grant_id:
+                raise RuntimeError("batch claim cannot retire")
+        for key in grant.claims:
+            claim = c.physical._claims[key]
+            claim.grant = None
+            if key not in grant.resident_claims and key not in grant.candidate_claims:
+                c.physical.request_retirement(key)
+        lane.state = "retiring"
+        if receipt.over_bound:
+            c.frozen = True
+
+    def finish(self, grant, *, fenced):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "started")
+            if fenced is not True:
+                lane.service.unknown = True
+                c.frozen = True
+                for key in grant.claims:
+                    if key in c.physical._claims:
+                        c.physical.uncertain(key)
+                lane.state = "unknown"
+                raise RuntimeError("batch completion not confirmed")
+            self._finish(grant, lane)
+
+    def settle(self, grant):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "retiring")
+            for key in grant.claims:
+                claim = c.physical._claims.get(key)
+                if key in grant.resident_claims:
+                    if claim is None or claim.state != "active" or claim.grant is not None:
+                        raise RuntimeError("batch resident claim not detached")
+                elif key in grant.candidate_claims:
+                    if claim is not None and (claim.state != "active" or claim.role != "candidate"
+                                              or claim.grant is not None):
+                        raise RuntimeError("batch candidate claim not detached")
+                elif claim is not None:
+                    raise RuntimeError("batch window not retired")
+            receipt = lane.service.receipt(lane.cancelled)
+            lane.service.settle(receipt)
+            tenant = grant.operation.owner.tenant
+            c._reserved_credits[tenant] -= grant.upper_credits
+            c.deficit[tenant] -= receipt.credits
+            c._zero[tenant] = 0 if receipt.credits else c._zero[tenant] + 1
+            if receipt.over_bound or c._zero[tenant] >= c.max_zero:
+                c.frozen = True
+            lane.state = "settled"
+            del self._lanes[grant.operation]
+            self._close_if_empty()
+            return receipt
+
+    def _close_if_empty(self):
+        if not self._lanes:
+            self.coordinator._batch = None
+            self.coordinator._state = "idle"
+
+    def snapshot(self):
+        with self.coordinator._lock:
+            self._check_batch()
+            return {op.operation_id: {
+                "grant_id": None if lane.grant is None else lane.grant.grant_id,
+                "state": lane.state,
+                "pending_events": dict(lane.service.events),
+                "cancelled": lane.cancelled,
+            } for op, lane in self._lanes.items()}
 
 
 @dataclass
