@@ -28,6 +28,8 @@ def test_workload_patch_replay_invokes_inference_invalidation_and_rebuild(tmp_pa
     )
 
     assert report["status"] == "passed"
+    assert report["nvtx_requested"] is False
+    assert report["nvtx_ranges_recorded"] == 0
     assert report["patch_invalidation_markers"] == 2
     assert report["inference_invalidation_count"] == 2
     assert report["inference_rebuild_count"] == 2
