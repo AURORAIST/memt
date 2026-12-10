@@ -3,7 +3,7 @@
 from threading import RLock
 
 from .group import GrantGroup
-from .identifiers import integer
+from .identifiers import ReaderLease, integer
 from .physical_ledger import PhysicalLedger
 from .service_ledger import Grant, ServiceLedger
 
@@ -32,6 +32,7 @@ class StateCoordinator:
         self._zero = dict.fromkeys(self.physical.tenants, 0)
         self._selected = None
         self._grant = None
+        self._reader_leases = {}
         self._next = 0
         self._state = "idle"
         self._cancelled = False
@@ -306,7 +307,18 @@ class StateCoordinator:
                 (claim,),
             )
             self._service.open(g)
-            c.grant = g.grant_id
+            if op.owner.provider == "native-query-resident":
+                lease = ReaderLease(
+                    f"grant-reader-{g.grant_id}",
+                    claim,
+                    g.grant_id,
+                    op.owner,
+                    version_id,
+                )
+                self.physical.register_readers((lease,))
+                self._reader_leases[g.grant_id] = lease.lease_id
+            else:
+                c.grant = g.grant_id
             self._grant = g
             self._state = "authorized"
             self._cancelled = False
@@ -321,6 +333,9 @@ class StateCoordinator:
             self._check(g, "authorized")
             if self.frozen or self.physical.frozen:
                 raise RuntimeError("coordinator blocked")
+            lease_id = self._reader_leases.get(g.grant_id)
+            if lease_id is not None:
+                self.physical.activate_reader(lease_id)
             self._state = "started"
 
     def cancel(self, g):
@@ -328,7 +343,7 @@ class StateCoordinator:
             self._check(g, "authorized", "started")
             self._cancelled = True
             if self._state == "authorized":
-                self._finish(g)
+                self._finish(g, before_start=True)
                 return True  # no work could have started
             return False  # caller must still fence all submitted work
 
@@ -356,8 +371,11 @@ class StateCoordinator:
             self._check(g, "started", "retiring")
             self._service.unknown = True
             self.frozen = True
+            reader_id = self._reader_leases.get(g.grant_id)
+            if reader_id is not None:
+                self.physical.mark_reader_unknown(reader_id)
             for key in g.claims:
-                if key in self.physical._claims:
+                if key in self.physical._claims and key not in g.resident_claims:
                     self.physical.uncertain(key)
 
     def finish(self, g, *, fenced):
@@ -366,17 +384,32 @@ class StateCoordinator:
             if fenced is not True:
                 self.unknown(g)
                 raise RuntimeError("completion not confirmed")
-            self._finish(g)
+            self._finish(g, fence_confirmed=True)
 
-    def _finish(self, g):
+    def _finish(self, g, *, before_start=False, fence_confirmed=False):
         receipt = self._service.receipt(self._cancelled)
+        reader_id = self._reader_leases.get(g.grant_id)
         for key in g.claims:
             c = self.physical._claims[key]
-            if c.state != "active" or c.holders or c.grant != g.grant_id:
-                raise RuntimeError("window cannot retire")
+            is_reader_claim = reader_id is not None and key in g.resident_claims
+            if (
+                c.state != "active"
+                or c.holders
+                or (is_reader_claim and c.grant is not None)
+                or (not is_reader_claim and c.grant != g.grant_id)
+            ):
+                raise RuntimeError("grant claim cannot safely detach")
+        if reader_id is not None:
+            self.physical.release_reader(
+                reader_id,
+                before_start=before_start,
+                fence_confirmed=fence_confirmed,
+            )
+            del self._reader_leases[g.grant_id]
         for key in g.claims:
             c = self.physical._claims[key]
-            c.grant = None
+            if c.grant == g.grant_id:
+                c.grant = None
             if key not in g.resident_claims and key not in g.candidate_claims:
                 self.physical.request_retirement(key)
         self._state = "retiring"
@@ -386,6 +419,8 @@ class StateCoordinator:
     def settle(self, g):
         with self._lock:
             self._check(g, "retiring")
+            if g.grant_id in self._reader_leases:
+                raise RuntimeError("resident reader lease not safely released")
             for key in g.claims:
                 if key in g.resident_claims:
                     c = self.physical._claims.get(key)
