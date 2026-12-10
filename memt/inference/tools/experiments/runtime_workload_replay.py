@@ -239,7 +239,6 @@ def replay_runtime_workload(
             "p99": float(np.percentile(operation_latencies, 99)),
         },
         "ledger_event_count": len(ledger),
-        "ledger_errors": ledger.errors,
         "runtime_measurement_note": (
             "CPU replay timings are Runtime host-side measurements; they are not "
             "GPU kernel timings. Patch invalidation is a workload marker followed "
