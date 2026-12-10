@@ -434,17 +434,6 @@ def _run_memt_existing(
     output_dir: Path,
 ) -> dict[str, Any]:
     ledger = _new_ledger(workload_id, "memt-existing", "paged-state-pool")
-    torch, unavailable_reason = _torch_environment(device)
-    if torch is None:
-        report = {
-            "status": "unavailable",
-            "measurement_kind": "measured_runtime",
-            "timing_comparable": False,
-            "reason": unavailable_reason,
-            "budget_bytes": pool_bytes,
-        }
-        return _write_arm_artifacts(output_dir, ledger, report)
-
     planned_bytes = estimate_memt_paged_pool_bytes(
         tenants, pages_per_object, page_side
     )
@@ -456,6 +445,18 @@ def _run_memt_existing(
             "budget_bytes": pool_bytes,
             "planned_preallocation_bytes": planned_bytes,
             "reason": "MemT PagedStatePool preallocation exceeds the shared budget",
+        }
+        return _write_arm_artifacts(output_dir, ledger, report)
+
+    torch, unavailable_reason = _torch_environment(device)
+    if torch is None:
+        report = {
+            "status": "unavailable",
+            "measurement_kind": "measured_runtime",
+            "timing_comparable": False,
+            "reason": unavailable_reason,
+            "budget_bytes": pool_bytes,
+            "planned_preallocation_bytes": planned_bytes,
         }
         return _write_arm_artifacts(output_dir, ledger, report)
 
