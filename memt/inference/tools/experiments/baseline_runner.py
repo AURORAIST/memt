@@ -365,6 +365,17 @@ def _run_reference_arm(
             "access_latency_ns": _percentiles(latencies),
         }
     else:
+        if pool_bytes < page_bytes:
+            report = {
+                "status": "budget_exceeded",
+                "measurement_kind": "reference_model",
+                "timing_comparable": False,
+                "reason": "shared cache cannot hold one page",
+                "budget_bytes": pool_bytes,
+                "page_bytes": page_bytes,
+            }
+            _sample_all(ledger, source="reference_end")
+            return _write_arm_artifacts(output_dir, ledger, report)
         cache = _ReferenceCache(
             capacity_bytes=pool_bytes,
             page_bytes=page_bytes,
@@ -472,10 +483,6 @@ def _run_memt_existing(
             device=torch_device,
         )
         allocation_bytes = int(pool.nbytes)
-        if allocation_bytes > pool_bytes:
-            raise MemoryError(
-                f"actual MemT allocation {allocation_bytes} exceeds budget {pool_bytes}"
-            )
         allocation_ended = monotonic_ns()
         ledger.record(
             "allocate",
@@ -490,6 +497,10 @@ def _run_memt_existing(
                 "planned_preallocation_bytes": planned_bytes,
             },
         )
+        if allocation_bytes > pool_bytes:
+            raise MemoryError(
+                f"actual MemT allocation {allocation_bytes} exceeds budget {pool_bytes}"
+            )
         for tenant in range(tenants):
             lease = pool.take_slot()
             leases.append(lease)
