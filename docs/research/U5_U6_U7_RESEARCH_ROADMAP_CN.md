@@ -734,3 +734,12 @@ U7 完整实验、消融与论文
 - 明确为 serial control-path replay，不报告并发公平性、队列等待或 GPU 吞吐。
 - 增加跨租户 owner 映射，避免 steady trace 只命中请求者自己的页。
 - 下一步 U6.7.3：并发到达、Admission/DRR 事件时间线与真实等待统计；之后才开展 2/4/8/16 租户的并发公平性矩阵。
+
+
+### U6.7.3：DRR 到达竞争（已实现，等待 CI）
+
+- Workload trace 新增确定性 `arrival_ns`，steady 模式按租户数成批同时到达，burst 模式按 8 个请求成批到达。
+- Replay 将待选请求全集交给真实 `StateCoordinator.choose()`，由真实 deficit 状态决定下一个 Grant。
+- `ResidencyAuthority.read(preselected=True)` 复用已选 Grant，不重复调用单请求 choose。
+- 逐请求输出 queue_wait_ns，并分别汇总各租户等待分布。
+- 限制：Coordinator 当前仍是 single-outstanding-grant；这是并发到达竞争，不是并发执行。U6.7.4 需扩展 Coordinator 的多 Grant 状态机，再测执行重叠。
