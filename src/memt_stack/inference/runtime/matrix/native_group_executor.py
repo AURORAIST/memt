@@ -253,20 +253,36 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
 
                     def remember_compute_and_d2h(lane_id, window, stream):
                         slot = slot_for(lane_id, window)
-                        compute_stream = stream
-                        record_slot_event(slot, "compute", compute_stream)
+                        if window._graph_arena is not None:
+                            compute_done = getattr(window, "_pipe_compute_event", None)
+                            d2h_done = getattr(window, "_pipe_done", None)
+                            if compute_done is not None:
+                                slot.events["compute"] = NativeSlotEvent(
+                                    phase="compute", event=compute_done,
+                                    stream_id=id(stream),
+                                )
+                            if d2h_done is not None:
+                                slot.events["d2h"] = NativeSlotEvent(
+                                    phase="d2h", event=d2h_done,
+                                    stream_id=id(stream),
+                                )
+                            pending = getattr(window, "_graph_pending", None)
+                            if pending is not None and len(pending) > 1:
+                                if pending[0] in ("event", "batch"):
+                                    slot.events["graph_completion"] = NativeSlotEvent(
+                                        phase="graph_completion", event=pending[1],
+                                        stream_id=id(stream),
+                                    )
+                            return
+                        record_slot_event(slot, "compute", stream)
                         transfer = lanes[lane_id].transfer
-                        d2h_stream = (
-                            transfer.d2h
-                            if transfer is not None and window._graph_arena is None
-                            else compute_stream
-                        )
+                        d2h_stream = transfer.d2h if transfer is not None else stream
                         record_slot_event(slot, "d2h", d2h_stream)
 
                     def make_fence_receipt(slot):
                         ordered = tuple(
                             slot.events[name]
-                            for name in ("h2d", "compute", "d2h")
+                            for name in ("h2d", "compute", "d2h", "graph_completion")
                             if name in slot.events
                         )
                         return NativeSlotFenceReceipt(
@@ -376,7 +392,8 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             with torch.cuda.stream(stream):
                                 pendings = windows[0]._graph_arena.submit_batch(
                                     [entry[:5] for entry in entries])
-                            for window in windows:
+                            for window, pending in zip(windows, pendings, strict=True):
+                                window._graph_pending = pending
                                 slot = slot_for(i, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=stream)
@@ -490,7 +507,9 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             with torch.cuda.stream(origin):
                                 pendings = items[0][1]._graph_arena.batch_cache.submit_batch(
                                     [entry[:6] for entry in entries])
-                            for lane_id, window, _ in items:
+                            for (lane_id, window, _), pending in zip(
+                                    items, pendings, strict=True):
+                                window._graph_pending = pending
                                 slot = slot_for(lane_id, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=origin)
