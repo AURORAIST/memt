@@ -167,7 +167,7 @@ class PhysicalLedger:
         identity(role)
         with self._lock:
             c = self._claims[claim]
-            if c.state != "active" or c.grant is not None or c.role == "window":
+            if c.state != "active" or c.grant is not None or c.readers or c.role == "window":
                 raise RuntimeError("protected or nonactive allocation")
             c.role = role
 
