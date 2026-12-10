@@ -18,7 +18,6 @@ import subprocess
 from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
-from statistics import median
 from time import monotonic_ns, perf_counter_ns
 from typing import Any
 
@@ -189,7 +188,6 @@ class _ReferenceCache:
         page_bytes: int,
         policy: str,
         ledger: ResourceCostLedger,
-        tenant_scope: int | None = None,
     ):
         if policy not in ("fifo", "lru"):
             raise ValueError("reference cache policy must be fifo or lru")
@@ -197,7 +195,6 @@ class _ReferenceCache:
         self.page_bytes = page_bytes
         self.policy = policy
         self.ledger = ledger
-        self.tenant_scope = tenant_scope
         self.entries: OrderedDict[tuple[int, int], str] = OrderedDict()
         self.generations: dict[tuple[int, int], int] = {}
         self.resident_bytes = 0
@@ -332,7 +329,6 @@ def _run_reference_arm(
                 page_bytes=page_bytes,
                 policy="lru",
                 ledger=ledger,
-                tenant_scope=tenant,
             )
             for tenant in range(tenants)
         ]
@@ -475,7 +471,6 @@ def _run_memt_existing(
     correct_accesses = 0
     allocation_bytes = 0
     allocation_started = monotonic_ns()
-    started = perf_counter_ns()
     try:
         pool = PagedStatePool(
             {0: (1, pages_per_object, page_side, page_side)},
@@ -734,7 +729,13 @@ def _run_gmmr_managed(
         runtime_metrics = runtime.metrics()
         if runtime.device_residency is not None:
             residency_stats = asdict(runtime.device_residency.stats())
-        ledger_errors = runtime.resource_ledger_errors
+        ledger_errors = (
+            runtime.resource_ledger_errors
+            + getattr(runtime.device_pool, "resource_ledger_errors", 0)
+            + getattr(runtime.host_store, "_resource_ledger_errors", 0)
+            + getattr(runtime.page_store, "_resource_ledger_errors", 0)
+            + getattr(runtime.disk_store, "_resource_ledger_errors", 0)
+        )
     except Exception as exc:
         status = "failed"
         error = f"{type(exc).__name__}: {exc}"
@@ -744,7 +745,13 @@ def _run_gmmr_managed(
                 runtime_metrics = runtime.metrics()
                 if runtime.device_residency is not None:
                     residency_stats = asdict(runtime.device_residency.stats())
-                ledger_errors = runtime.resource_ledger_errors
+                ledger_errors = (
+            runtime.resource_ledger_errors
+            + getattr(runtime.device_pool, "resource_ledger_errors", 0)
+            + getattr(runtime.host_store, "_resource_ledger_errors", 0)
+            + getattr(runtime.page_store, "_resource_ledger_errors", 0)
+            + getattr(runtime.disk_store, "_resource_ledger_errors", 0)
+        )
             except Exception:
                 pass
     finally:
