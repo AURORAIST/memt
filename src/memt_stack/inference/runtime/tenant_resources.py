@@ -26,6 +26,7 @@ class TenantPage:
     object_id: str | None = None
     page_id: str | None = None
     page_version_id: str | None = None
+    physical_generation: int | None = None
     logical_version: int | None = None
     residency: str = "resident"
     active: bool = False
@@ -61,6 +62,10 @@ class TenantPage:
             raise ValueError("nbytes must be a positive integer")
         if self.residency not in _RESIDENCIES:
             raise ValueError(f"residency must be one of {sorted(_RESIDENCIES)}")
+        if self.physical_generation is not None and (
+            type(self.physical_generation) is not int or self.physical_generation < 1
+        ):
+            raise ValueError("physical_generation must be a positive integer or None")
         if self.logical_version is not None and (
             type(self.logical_version) is not int or self.logical_version < 0
         ):
