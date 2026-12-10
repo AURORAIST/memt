@@ -565,7 +565,6 @@ def _run_memt_existing(
                 error = error or "MemT slot cleanup failed"
         leases.clear()
         del pool
-        pool = None
         gc.collect()
         if tier == "hbm":
             torch.cuda.synchronize(torch_device)
