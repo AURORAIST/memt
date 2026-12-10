@@ -720,3 +720,42 @@ def test_grant_batch_enforces_event_budget_and_does_not_double_settle():
     with pytest.raises(RuntimeError):
         batch.settle(g)
     assert c.snapshot()["service"] == {"a": 4}
+
+
+def test_grant_batch_unknown_completion_quarantines_only_bound_claim_and_freezes():
+    c = coordinator()
+    a, b = group_op("a", "unknown-a", 0), group_op("b", "unknown-b", 1)
+    batch = c.choose_batch((a, b), limit=2)
+    x, _ = prepared(c.physical, a.owner)
+    y, _ = prepared(c.physical, b.owner)
+    ga, gb = batch.authorize({
+        a: ((x,), (), (), True),
+        b: ((y,), (), (), True),
+    })
+    batch.start(ga)
+    batch.start(gb)
+    batch.submit(ga, 0, work(12))
+    with pytest.raises(RuntimeError, match="completion not confirmed"):
+        batch.finish(ga, fenced=False)
+    snapshot = c.snapshot()
+    assert snapshot["unknown"] and snapshot["frozen"]
+    assert snapshot["batch"]["unknown-a"]["state"] == "unknown"
+    assert snapshot["batch"]["unknown-b"]["state"] == "started"
+    assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] == 20
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 20
+    with pytest.raises(RuntimeError):
+        batch.submit(gb, 1, work(1))
+
+
+def test_grant_batch_cancel_before_start_releases_reservation_after_settlement():
+    c = coordinator()
+    a = group_op("a", "cancel-a", 0)
+    batch = c.choose_batch((a,), limit=1)
+    x, xkey = prepared(c.physical, a.owner)
+    (g,) = batch.authorize({a: ((x,), (), (), True)})
+    assert batch.cancel(g) is True
+    c.physical.retire(RetirementReceipt(x, a.owner, xkey, True))
+    receipt = batch.settle(g)
+    assert receipt.cancelled and receipt.credits == 0
+    assert c.snapshot()["reserved_credits"]["a"] == 0
+    assert c.snapshot()["state"] == "idle"
