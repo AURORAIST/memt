@@ -428,6 +428,7 @@ class PageGraphSlot:
             launch(source, state["dst"])
             kernel_done = torch.cuda.Event()
             kernel_done.record(compute_stream)
+            state["compute_done"] = kernel_done
         d2h = self._pipe_stream("d2h", slot_id, device)
         with torch.cuda.stream(d2h):
             d2h.wait_event(kernel_done)
