@@ -1,9 +1,8 @@
-"""Replay tenant-tagged U6.7 traces through one shared GMMR runtime.
+"""Replay tenant-tagged traces through one shared GMMR runtime and DRR queue.
 
-This first replay is deliberately serial and correctness-oriented. Every request
-uses the same DevicePool, PhysicalLedger, ResidencyAuthority, tenant registry,
-and lease manager. It records outcomes from actual runtime calls; input traces
-never contain measured outcomes.
+Deterministic simultaneous-arrival batches contend in the real StateCoordinator.
+Its single-outstanding-grant contract serializes selected reads, while queue
+wait, DRR selection, and runtime outcomes are measured independently.
 """
 
 from __future__ import annotations
@@ -59,6 +58,7 @@ def validate_trace(events: list[dict]) -> None:
         raise ValueError("trace must contain at least one event")
     tenant_ids = set()
     page_ids = set()
+    previous_arrival_ns = -1
     for seq, event in enumerate(events):
         if event.get("seq") != seq:
             raise ValueError(f"trace sequence must be contiguous; expected {seq}")
@@ -81,6 +81,9 @@ def validate_trace(events: list[dict]) -> None:
                        or type(value) is not int or value < 1
                        for key, value in event["tenant_weights"].items())):
             raise ValueError(f"tenant_weights at seq {seq} must map tenant IDs to positive integers")
+        if event["arrival_ns"] < previous_arrival_ns:
+            raise ValueError(f"arrival_ns must be nondecreasing at seq {seq}")
+        previous_arrival_ns = event["arrival_ns"]
         tenant_ids.add(event["tenant_id"])
         tenant_ids.add(event["page_owner_tenant_id"])
         page_ids.add(event["page_id"])
