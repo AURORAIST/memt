@@ -863,6 +863,8 @@ class StateCoordinator:
                 effective[self._grant.operation.owner.tenant] -= self._grant.upper_credits
             groups = {}
             unknown = self._service.unknown
+            if self._batch is not None:
+                unknown |= any(lane.service.unknown for lane in self._batch._lanes.values())
             if self._group is not None:
                 for op, lane in self._group._lanes.items():
                     effective[op.owner.tenant] -= self._service.profile.cost(op.upper)
