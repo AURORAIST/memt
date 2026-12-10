@@ -275,9 +275,14 @@ def replay_runtime_workload(
         "ledger_event_count": len(ledger),
         "runtime_measurement_note": (
             "CPU replay timings are Runtime host-side measurements; they are not "
-            "GPU kernel timings. Patch boundaries invoke the inference-layer "
-            "InvalidationCoordinator and rebuild through SegmentManager; the "
-            "separate generic Runtime also performs its own full-matrix rebuild transaction."
+            "GPU kernel timings. "
+            + (
+                "Patch boundaries invoke the inference-layer InvalidationCoordinator "
+                "and rebuild through SegmentManager; the separate generic Runtime "
+                "also performs its own full-matrix rebuild transaction."
+                if inference_patch is not None
+                else "This trace contains no patch boundaries, so inference patch replay was not initialized."
+            )
         ),
     }
     (output_dir / "runtime_replay_report.json").write_text(
