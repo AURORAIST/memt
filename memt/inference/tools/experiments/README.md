@@ -339,6 +339,8 @@ python -m tools.experiments.cuda_timeline_report \
 
 The analyzer reports kernel execution duration and busy-time union separately
 from CUDA Runtime/Driver API duration, memcpy volume and NVTX replay ranges.
+Busy time is computed per device before aggregation, so simultaneous activity
+on different GPUs is not incorrectly collapsed into one wall-clock interval.
 It uses SQLite schema introspection because Nsight export columns vary by
 version. Kernel execution values come only from GPU activity records; host
 launch API duration is never presented as kernel time. The inference replay is
