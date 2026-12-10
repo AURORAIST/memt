@@ -103,16 +103,13 @@ class TenantReclaimExecutor:
                     raise RuntimeError(
                         f"tenant resource identity conflicts with GMMR: {resource_id}"
                     )
-                if current.lease_id is not None:
-                    # A MemT borrow lease is not yet a GMMR execution lease.
-                    # Keep it protected; U6.5 must not silently revoke it.
-                    locked = True
-                else:
-                    locked = item["locked"]
+                # Borrower identity itself protects the page through
+                # TenantPage.protected; locked reflects only GMMR claim/holder
+                # state and must clear after the underlying grant is fenced.
                 current = self.registry.update_state(
                     resource_id,
                     active=item["active"],
-                    locked=locked,
+                    locked=item["locked"],
                     in_flight=item["in_flight"],
                     state_unknown=item["state_unknown"],
                     residency="resident",
