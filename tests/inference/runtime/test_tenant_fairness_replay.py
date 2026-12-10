@@ -42,6 +42,7 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert summary["request_count"] == 8
     assert summary["success_count"] == 8
     assert summary["failure_count"] == 0
+    assert summary["borrowed_read_count"] > 0
     assert summary["execution_claims"]["one_shared_runtime"] is True
     assert summary["execution_claims"]["one_shared_device_pool"] is True
     assert summary["execution_claims"]["one_shared_physical_ledger"] is True
