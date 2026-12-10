@@ -62,7 +62,7 @@ def validate_trace(events: list[dict]) -> None:
     for seq, event in enumerate(events):
         if event.get("seq") != seq:
             raise ValueError(f"trace sequence must be contiguous; expected {seq}")
-        required = ("request_id", "op", "tenant_id", "page_owner_tenant_id",
+        required = ("request_id", "arrival_ns", "op", "tenant_id", "page_owner_tenant_id",
                     "page_id", "demand_bytes", "weight", "tenant_weights")
         missing = [key for key in required if key not in event]
         if missing:
@@ -72,7 +72,7 @@ def validate_trace(events: list[dict]) -> None:
         for key in ("request_id", "tenant_id", "page_owner_tenant_id"):
             if not isinstance(event[key], str) or not event[key]:
                 raise ValueError(f"{key} at seq {seq} must be a nonempty string")
-        for key in ("page_id", "demand_bytes", "weight"):
+        for key in ("arrival_ns", "page_id", "demand_bytes", "weight"):
             if type(event[key]) is not int or event[key] < (0 if key == "page_id" else 1):
                 raise ValueError(f"{key} at seq {seq} has an invalid value")
         if (not isinstance(event["tenant_weights"], dict)
@@ -367,6 +367,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             quotas={tenant: weighted_hbm[tenant] for tenant in tenants},
             demand_bytes_by_tenant=demand,
             leases_snapshot=leases_snapshot,
+            wait_samples_ns_by_tenant=waits,
         )
         satisfaction = [
             (satisfied[tenant] / demand[tenant]) if demand[tenant] else 0.0
@@ -453,9 +454,9 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                 "gpu_throughput_measured": False,
             },
             "limitations": [
-                "Serial deterministic replay validates shared resource and lease control paths, not concurrent scheduler fairness.",
+                "Deterministic simultaneous-arrival batches contend in the real DRR queue; each selected grant executes serially because StateCoordinator permits one outstanding grant.",
                 "Arrival batches contend in one real DRR queue; StateCoordinator currently permits one outstanding grant, so execution remains serialized.",
-                "Queue wait is measured from real enqueue to grant selection; no parallel GPU execution is claimed.",
+                "Queue wait is measured from real enqueue to grant selection; no overlapping GPU execution is claimed.",
                 "CPU results are correctness measurements, not GPU performance.",
                 "CUDA mode validates the same path but does not claim kernel throughput or utilization.",
             ],
