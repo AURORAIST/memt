@@ -141,7 +141,11 @@ class BorrowLeaseManager:
                 current,
                 state=BorrowLeaseState.RETURNED,
                 returned_ns=now,
-                reason=reason,
+                reason=(
+                    current.reason
+                    if current.state == BorrowLeaseState.REVOKE_REQUESTED
+                    else reason
+                ),
             )
             self._leases[lease_id] = updated
             return updated
