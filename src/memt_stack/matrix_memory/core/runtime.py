@@ -202,6 +202,7 @@ class Runtime:
                 pages_directory=pages_directory,
                 packs_directory=packs_directory,
                 durable=durable,
+                resource_ledger=resource_ledger,
             )
         except BaseException:
             if self._durability is not None:
@@ -289,6 +290,7 @@ class Runtime:
             self.resource_ledger = ledger
             self.host_store.set_resource_ledger(ledger)
             self.page_store.set_resource_ledger(ledger)
+            self.disk_store.set_resource_ledger(ledger)
             if self.device_pool is not None:
                 self.device_pool.set_resource_ledger(ledger)
             self.sample_resource_usage()
