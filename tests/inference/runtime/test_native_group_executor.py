@@ -235,3 +235,120 @@ def test_group_stages_two_real_transactions(device, fail, warm, schedule):
                 # runtime shutdown; the failed output candidates must not leak.
                 assert not residency._outputs and not residency._candidates
                 assert rt.device_pool.stats().allocated_bytes == (32 if warm else 0)
+
+
+def test_completed_lane_settles_while_peer_lane_is_still_executing():
+    """A short lane retires its grant before the longer peer finishes."""
+    budget = ResourceBudget(
+        device_bytes=8192, host_payload_bytes=32768, pinned_bytes=0, storage_bytes=8192,
+    )
+    desc = MatrixDescriptor("float32", (12,), (4,), LayoutDescriptor("logical-c", (0,), 0))
+    coords_a, coords_b = ((0,),), ((0,), (1,), (2,))
+    data = np.arange(12, dtype=np.float32)
+
+    with Runtime.open(device="cpu", budget=budget) as rt:
+        caps = {"hbm": 8192, "host": rt.page_store.cache.capacity_bytes, "ssd": 8192}
+        c = StateCoordinator(
+            caps, [TenantQuota("a", tuple(caps.items()))],
+            CostProfile("lane-drain", (1,) * 8), quantum=1024,
+            max_cost=4096, pinned_bytes=0,
+        )
+        rt.configure_backing_tenants(
+            {"a": {"host": caps["host"], "ssd": 8192}}, authority=c.physical,
+        )
+        residency = ResidencyAuthority(rt, c)
+        rt.device_residency.configure_residency_authority(residency)
+        a = rt.create_matrix(desc, data, tenant_id="a")
+        b = rt.create_matrix(desc, data + 20, tenant_id="a")
+
+        class Policy:
+            def validate_output(self, descriptor):
+                assert descriptor == desc
+            def read_regions(self, output):
+                return (ReadRegion(0, output),)
+            def workspace_bytes(self, output):
+                return 0
+
+        def make_update(handle, coordinates, index):
+            tx = handle.begin_transaction()
+            tx.reserve_update_pages(coordinates)
+            work = (12, 0, 0, 48, 0, 48, 0, 0)
+            op = Operation(
+                Owner("a", f"lane{index}", "1", tx.transaction_id, rt.runtime_id,
+                      "native-update", f"state{index}", f"r{index}"),
+                f"op{index}", tx.base_snapshot.manifest_id,
+                native_scope(coordinates), work, index,
+            )
+            authority = NativeWindowAuthority(
+                c, op, group=group, residency=residency,
+                revalidate=lambda candidate, op=op: candidate == op,
+            )
+            spec = UpdateSpec(
+                desc, tuple(desc.page_valid_region(q) for q in coordinates),
+            )
+            admission = UpdateAdmission(
+                compile_snapshot_update(spec, tx.handle, tx.base_snapshot),
+                Policy(), coordinates=coordinates,
+            )
+            return tx, op, authority, admission
+
+        # Create transactions and operations before selecting the joint group.
+        ta = a.begin_transaction()
+        tb = b.begin_transaction()
+        ta.reserve_update_pages(coords_a)
+        tb.reserve_update_pages(coords_b)
+        work = (12, 0, 0, 48, 0, 48, 0, 0)
+        opa = Operation(
+            Owner("a", "lane0", "1", ta.transaction_id, rt.runtime_id,
+                  "native-update", "state0", "r0"),
+            "op0", ta.base_snapshot.manifest_id, native_scope(coords_a), work, 0,
+        )
+        opb = Operation(
+            Owner("a", "lane1", "1", tb.transaction_id, rt.runtime_id,
+                  "native-update", "state1", "r1"),
+            "op1", tb.base_snapshot.manifest_id, native_scope(coords_b), work, 1,
+        )
+        group = c.choose_group((opa, opb))
+        assert group is not None
+
+        def authority_and_admission(tx, op, coordinates):
+            authority = NativeWindowAuthority(
+                c, op, group=group, residency=residency,
+                revalidate=lambda candidate, op=op: candidate == op,
+            )
+            spec = UpdateSpec(desc, tuple(desc.page_valid_region(q) for q in coordinates))
+            admission = UpdateAdmission(
+                compile_snapshot_update(spec, tx.handle, tx.base_snapshot),
+                Policy(), coordinates=coordinates,
+            )
+            return authority, admission
+
+        auth_a, admission_a = authority_and_admission(ta, opa, coords_a)
+        auth_b, admission_b = authority_and_admission(tb, opb, coords_b)
+        observed = []
+
+        def kernel_a(inputs, output, workspace, tile, stream, transition):
+            np.add(inputs.pages[0], 1, out=output)
+
+        def kernel_b(inputs, output, workspace, tile, stream, transition):
+            if tile.coordinate == (2,):
+                observed.append((auth_a._done, tuple(group._lanes), c._group is group))
+            np.add(inputs.pages[0], 2, out=output)
+
+        report = stage_native_group(
+            group,
+            (
+                NativeGroupUpdate(auth_a, ta, admission_a, kernel_a),
+                NativeGroupUpdate(auth_b, tb, admission_b, kernel_b),
+            ),
+            schedule="fifo",
+        )
+        assert observed == [(True, (opb,), True)]
+        assert report.pages == (1, 3)
+        assert ta.commit().committed
+        assert tb.commit().committed
+        np.testing.assert_array_equal(a.read(), data + np.array([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+        np.testing.assert_array_equal(b.read(), data + 22)
+        residency.flush()
+        assert c.snapshot()["state"] == "idle"
+        assert rt.device_pool.stats().allocated_bytes == 0
