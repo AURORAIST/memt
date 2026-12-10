@@ -146,8 +146,9 @@ def run_experiment(*, device: str = "cpu") -> dict:
             runtime.device_residency.prefetch(borrower_version)
 
         registry = TenantResourceRegistry()
+        quota_budget_bytes = 2 * page_bytes
         quotas_by_tenant = compute_weighted_quotas(
-            pool_bytes, {"owner-a": 1, "borrower-b": 1}
+            quota_budget_bytes, {"owner-a": 1, "borrower-b": 1}
         )
         # The coordinator's admission reservations remain explicit per Tenant;
         # the same budget is reported as the static entitlement denominator.
@@ -162,6 +163,10 @@ def run_experiment(*, device: str = "cpu") -> dict:
 
         # Baseline: borrower can read its own page but cannot read owner-a's
         # page without a Lease. Record the denied request as unsatisfied demand.
+        owner_read_ns = _read(
+            authority, runtime, "owner-a", owner_version,
+            operation_id="baseline-owner",
+        )
         own_read_ns = _read(
             authority, runtime, "borrower-b", borrower_version,
             operation_id="baseline-own",
@@ -217,6 +222,7 @@ def run_experiment(*, device: str = "cpu") -> dict:
             lease_id="u67-owner-a-to-borrower-b",
         )
         borrowed_read_ns = None
+        borrowed_registry_snapshot = None
         try:
             borrower_owner = Owner(
                 "borrower-b", "session-borrower-b", "1", "borrowed-cross-tenant",
@@ -247,19 +253,17 @@ def run_experiment(*, device: str = "cpu") -> dict:
             if receipt.work != borrowed_op.upper:
                 raise RuntimeError("borrowed read work receipt mismatch")
 
-            borrowed_report = reporter.report(
-                registry.snapshot(),
-                quotas={"owner-a": page_bytes, "borrower-b": page_bytes},
-                demand_bytes_by_tenant=demand,
-                leases_snapshot=leases.snapshot(),
-                wait_samples_ns_by_tenant={
-                    "owner-a": [],
-                    "borrower-b": [denied_latency_ns],
-                },
-            )
+            borrowed_registry_snapshot = registry.snapshot()
         finally:
             leases.request_owner_return(lease.lease_id, reason="owner_demand")
             leases.confirm_return(lease.lease_id)
+
+        borrowed_report = reporter.report(
+            borrowed_registry_snapshot,
+            quotas={"owner-a": page_bytes, "borrower-b": page_bytes},
+            demand_bytes_by_tenant=demand,
+            leases_snapshot=leases.snapshot(),
+        )
 
         # Owner demand has priority after the borrower returns the fenced page.
         planner.leases = leases.snapshot()["leases"]
@@ -282,14 +286,17 @@ def run_experiment(*, device: str = "cpu") -> dict:
             ),
             "pool_bytes": pool_bytes,
             "page_bytes": page_bytes,
+            "static_weight_quota_budget_bytes": quota_budget_bytes,
             "static_weight_quotas": quotas_by_tenant,
             "tenant_quotas_bytes": {
                 "owner-a": page_bytes,
                 "borrower-b": page_bytes,
             },
             "baseline": {
+                "owner_own_page_read_ns": owner_read_ns,
                 "borrower_own_page_read_ns": own_read_ns,
                 "cross_tenant_read_denied_without_lease": denied_without_lease,
+                "denied_request_latency_ns": denied_latency_ns,
                 "baseline_report": baseline_report,
             },
             "borrowed": {
