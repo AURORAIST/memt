@@ -1021,6 +1021,8 @@ class DiskStore:
         page_shape = page_version.valid_region.shape
         if output.dtype != dtype or output.shape != region.shape:
             raise ValueError("output must match the region shape and Page dtype")
+        read_started_ns = monotonic_ns()
+        already_verified = False
         try:
             with path.open("rb") as stream:
                 if verification is not None:
@@ -1051,6 +1053,26 @@ class DiskStore:
                     stream.seek(offset)
                     if stream.readinto(memoryview(output).cast("B")) != output.nbytes:
                         raise DataCorruption(f"truncated backing Page {version_id}")
+                    read_ended_ns = monotonic_ns()
+                    checksum_bytes = 0 if already_verified else replica.byte_length
+                    self._record_resource_event(
+                        "ssd_read",
+                        resource_id=replica.allocation_id,
+                        page_id=version_id,
+                        source_tier="ssd",
+                        destination_tier="host",
+                        bytes=checksum_bytes + int(output.nbytes),
+                        start_ns=read_started_ns,
+                        end_ns=read_ended_ns,
+                        status="completed",
+                        metadata={
+                            "path": "read_region_into",
+                            "logical_output_bytes": int(output.nbytes),
+                            "checksum_read_bytes": int(checksum_bytes),
+                            "byte_semantics": "estimated_file_bytes_read",
+                            "timing_scope": "host_wall_storage_read_and_verify",
+                        },
+                    )
                     return
                 strides = tuple(prod(page_shape[axis+1:]) for axis in range(len(page_shape)-1))
                 for row in np.ndindex(region.shape[:-1]):
@@ -1060,6 +1082,26 @@ class DiskStore:
                     target = output[row]
                     if stream.readinto(memoryview(target).cast("B")) != target.nbytes:
                         raise DataCorruption(f"truncated backing Page {version_id}")
+            read_ended_ns = monotonic_ns()
+            checksum_bytes = 0 if already_verified else replica.byte_length
+            self._record_resource_event(
+                "ssd_read",
+                resource_id=replica.allocation_id,
+                page_id=version_id,
+                source_tier="ssd",
+                destination_tier="host",
+                bytes=checksum_bytes + int(output.nbytes),
+                start_ns=read_started_ns,
+                end_ns=read_ended_ns,
+                status="completed",
+                metadata={
+                    "path": "read_region_into",
+                    "logical_output_bytes": int(output.nbytes),
+                    "checksum_read_bytes": int(checksum_bytes),
+                    "byte_semantics": "estimated_file_bytes_read",
+                    "timing_scope": "host_wall_storage_read_and_verify",
+                },
+            )
         except FileNotFoundError as exc:
             # Compaction may have replaced this pack between resolving the extent
             # and opening it. Retry once against the refreshed mapping instead of
@@ -1075,6 +1117,19 @@ class DiskStore:
             raise DataUnavailable(f"backing file missing for {version_id}") from exc
         except DataCorruption:
             self.catalog.set_validity(replica.replica_id, "INVALID")
+            self._record_resource_event(
+                "ssd_read",
+                resource_id=replica.allocation_id,
+                page_id=version_id,
+                source_tier="ssd",
+                destination_tier="host",
+                bytes=max(1, int(output.nbytes)),
+                start_ns=read_started_ns,
+                end_ns=monotonic_ns(),
+                status="failed",
+                reason="DataCorruption",
+                metadata={"path": "read_region_into", "byte_semantics": "failed_read_attempt"},
+            )
             raise
 
     def discard_page_version(self, page_version_id: str) -> None:
