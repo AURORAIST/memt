@@ -89,7 +89,7 @@ def validate_trace(events: list[dict]) -> None:
     if len({event["tenant_id"] for event in events}) < 2:
         raise ValueError("trace must contain requests from at least two tenants")
     expected_weights = events[0]["tenant_weights"]
-    if set(expected_weights) != tenant_ids or any(
+    if not tenant_ids.issubset(set(expected_weights)) or any(
         event["tenant_weights"] != expected_weights for event in events
     ):
         raise ValueError("tenant_weights must consistently cover every requester and page owner")
@@ -151,8 +151,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             raise RuntimeError("CUDA was requested but no CUDA device is available")
 
     events = load_trace(trace_path)
-    tenants = sorted({event["tenant_id"] for event in events}
-                     | {event["page_owner_tenant_id"] for event in events})
+    tenants = sorted(events[0]["tenant_weights"])
     page_count = max(event["page_id"] for event in events) + 1
     weights = dict(events[0]["tenant_weights"])
     for event in events:
