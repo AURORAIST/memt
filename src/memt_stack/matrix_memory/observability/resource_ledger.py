@@ -63,6 +63,8 @@ class ResourceEvent:
     end_ns: int
     bytes: int = 0
     workload_id: str | None = None
+    policy: str | None = None
+    scheduler: str | None = None
     tenant_id: str | None = None
     session_id: str | None = None
     model_version: str | None = None
@@ -109,6 +111,8 @@ class ResourceEvent:
             raise ResourceLedgerError("end_ns must be greater than or equal to start_ns")
         for value, name in (
             (self.workload_id, "workload_id"),
+            (self.policy, "policy"),
+            (self.scheduler, "scheduler"),
             (self.tenant_id, "tenant_id"),
             (self.session_id, "session_id"),
             (self.model_version, "model_version"),
