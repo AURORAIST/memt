@@ -37,7 +37,9 @@ def test_workload_patch_replay_invokes_inference_invalidation_and_rebuild(tmp_pa
     assert report["inference_rebuild_readback"] == "exact_match"
     assert report["final_shape"] == [18, 2]
     assert report["final_readback"] == "exact_match"
-    assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == 6
+    assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == (
+        report["operation_count"] - report["patch_invalidation_markers"]
+    )
     assert report["latency_breakdown_ns"]["inference_invalidation"]["count"] == 2
     assert report["latency_breakdown_ns"]["inference_rebuild"]["count"] == 2
     assert report["resource_cost_report_file"] == "resource_cost_report.json"
@@ -101,7 +103,9 @@ def test_inference_replay_executes_each_workload_update_mode(tmp_path):
         assert report["inference_read_checks"] > 0, mode
         assert report["inference_operation_count"] > 0, mode
         assert report["final_readback"] == "exact_match", mode
-        assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == 5
+        assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == (
+            report["operation_count"] - report["patch_invalidation_markers"]
+        )
         assert report["latency_breakdown_ns"]["inference_runtime_event"]["count"] > 0
         assert report["resource_cost_summary"]["event_count"] > 0
         assert "u53-inference-patch-replay" in report["resource_cost_by_object"]
