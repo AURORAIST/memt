@@ -306,7 +306,6 @@ class StateCoordinator:
                 self._service.profile.profile_id,
                 (claim,),
             )
-            self._service.open(g)
             if op.owner.provider == "native-query-resident":
                 lease = ReaderLease(
                     f"grant-reader-{g.grant_id}",
@@ -319,6 +318,7 @@ class StateCoordinator:
                 self._reader_leases[g.grant_id] = lease.lease_id
             else:
                 c.grant = g.grant_id
+            self._service.open(g)
             self._grant = g
             self._state = "authorized"
             self._cancelled = False
