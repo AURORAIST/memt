@@ -170,6 +170,20 @@ Slot 状态机：
 
 允许 Lane A 在自身全部 Slot Fence 后独立 finish / retire / settle，而 Lane B 继续执行。共享 Resident 的 Reader Lease 按 Lane 独立释放。
 
+### U4.7-C 实现记录（首轮）
+
+执行器现在为每条 Lane 维护独立的完成标记。每轮 Slot 推进和跨 Lane 合批之后，分别检查该 Lane 是否已耗尽候选、没有 staged 工作、没有 inflight Slot，且该 Lane 的所有 Slot 均已 RECLAIMED。满足条件后立即执行：
+
+1. `NativeWindowAuthority.finish()`：确认本 Lane Window Fence，并调用 GrantGroup 的 Lane 级 finish，释放本 Lane Reader Lease。
+2. `NativeWindowAuthority.retire()`：回收本 Lane 独占 Window / Candidate 资源，结算本 Lane ServiceLedger，并从 GrantGroup 移除该 Lane。
+3. Peer Lane 的 Grant、Reader Lease、Window、Candidate 和 ServiceLedger 保持不变；GrantGroup 仅在最后一条 Lane settle 后关闭。
+
+删除了执行器末尾对所有 Graph Stream 的全局同步屏障。CUDA 完成证据由 U4.7-B 的 Slot Receipt 提供；Lane finish 再执行自身 Window Fence。执行器在离开准备上下文前检查所有 Lane 已独立 settle、所有 Slot 已回收。
+
+新增非对称 CPU 集成回归：Lane A 只更新一个 Tile，Lane B 更新三个 Tile；在 Lane B 执行最后一个 Tile 时，断言 Lane A 已完成 `_done`、已从 Group Lane 表移除，而 Group 和 Lane B 仍处于活动状态。随后分别提交两笔事务并核对矩阵结果。
+
+**实现与测试代码已提交，尚未实际执行测试；CI 当前 queued。** 本阶段只实现成功路径的独立 Drain / Finish / Retire / Settle。设备状态未知或跨 Lane 资源隔离无法证明时，现有策略仍保守升级整个 Group UNKNOWN；局部失败隔离和故障矩阵属于 U4.7-D。
+
 ### U4.7-D：UNKNOWN 隔离与故障矩阵
 
 注入 H2D、Kernel、D2H、Event 查询、Stream 同步、Lane cleanup 和第二 Lane 故障；逐项验证隔离边界、Reader Lease、Candidate、Window、事务回滚和账本状态。
