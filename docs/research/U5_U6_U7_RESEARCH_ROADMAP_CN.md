@@ -685,7 +685,7 @@ U7 完整实验、消融与论文
 | U4 NativeDispatch 服务级真实接入 | 待验收 |
 | U4 Session 独立事务真实发布 | 待验收 |
 | U5.1 Resource Cost Ledger | 核心实现与 CPU 验收完成：JSONL Schema、HBM / Host 分配释放、SSD 读写、三层占用采样、Page Residency、TransferBatch、Kernel、Commit / Abort、Patch invalidate/rebuild/transform 事件、独立 CLI smoke runner；Python 3.11/3.12/3.13 CPU CI 与 Lint 通过，GPU job 仍待运行 |
-| U5.2 成本计算器 | 待实现 |
+| U5.2 成本计算器 | 第一版已实现：exact / sampled Byte·Second、峰值占用、H2D/D2H/SSD IO 字节、事务结果、时延分位数、每次成功 Commit 成本向量；CPU CI 三版本通过。逻辑/物理放大率暂不报告，等待 logical-live-byte 事件口径 |
 | U5.3 矩阵工作负载生成器 | 待实现 / 复用现有生成器 |
 | U5.4-U5.5 基线与采集工具 | 待实现 / 复用现有实验框架 |
 | U5.6 HTTP 与受限 HBM | 待真实验收 |
@@ -693,6 +693,6 @@ U7 完整实验、消融与论文
 | U6 | 等待 U5 成本口径稳定后实现 |
 | U7 | 等待 U5/U6 数据后开展 |
 
-**下一项开发任务：U5.1.4 真实 CUDA 路径验收，然后进入 U5.2 成本计算器。**
+**下一项开发任务：U5.2.2 同预算基线实验 Runner。**
 
-在有 GPU 的环境执行 `resource_ledger_smoke.py --device cuda`，检查异步 H2D 提交、完成事件、D2H、Kernel 提交、Page allocation/release 与事务事件；再将账本挂到在线 HTTP 验收请求，确认真实服务路径产生的事件可导出 JSONL。CPU CI 已通过，但自托管 GPU job 目前仍排队，因此 U5.1 的真实 CUDA 验收尚未完成。之后 U5.2 基于稳定账本计算 Byte·Second、峰值占用、搬运量、事务成本和每次成功更新成本。CUDA Kernel 事件当前只表示主机提交时间，不代表 GPU 执行时间。
+让同一份矩阵 Memory workload 在 Independent Memory、FIFO、LRU、MemT existing path、GMMR managed path 下重放；每轮自动保存配置、Git SHA、ResourceCostLedger JSONL、cost report 和正确性断言，输出可直接比较的表格数据。U5.1.4 的真实 CUDA smoke 与在线 HTTP 验收仍需在 GPU/服务环境补跑；成本报告中的 CUDA `host_enqueue` 仍不等于 GPU 执行时间。
