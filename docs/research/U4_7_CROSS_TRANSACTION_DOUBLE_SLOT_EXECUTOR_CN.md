@@ -188,6 +188,16 @@ Slot 状态机：
 
 注入 H2D、Kernel、D2H、Event 查询、Stream 同步、Lane cleanup 和第二 Lane 故障；逐项验证隔离边界、Reader Lease、Candidate、Window、事务回滚和账本状态。
 
+### U4.7-D 实现记录（首轮）
+
+本轮收紧执行器的异常出口：只要任一 Lane 已进入 started / retiring，执行器发生任何未被证明可局部恢复的异常，就从仍处于 started / retiring 的 Grant 调用 `GrantGroup.unknown()`。GrantGroup 将所有尚存 Lane 标记为 UNKNOWN，冻结协调器，并将 Reader Lease 与非 Resident 独占 Claim 隔离。不会因为某个 Peer Lane 已经成功 Fence / settle，就推断失败 Lane 的设备工作已停止。
+
+新增失败回归断言：Kernel 注入失败后，协调器冻结、Group 中所有仍存 Lane 均为 UNKNOWN，HBM / pinned 资源进入 quarantine；事务回滚不得发布部分矩阵。
+
+**边界说明：** 当前实现刻意采用 Group 级保守隔离，而非声称支持 Lane 级局部故障恢复。独立成功收尾（U4.7-C）与失败时的全组隔离并不矛盾：已 settle 的 Lane 已从 Group 移除，其账本结算不会被撤销；仍存 Peer Lane 则被隔离。若未来要在 Peer Lane 继续运行的同时恢复单 Lane，必须先证明其 Stream、Resident Reader、Candidate、Pinned staging 和共享物理账本完全隔离，并增加真实 CUDA 故障注入证据。
+
+代码与断言已提交；尚未执行本地测试，CI / 真实 CUDA 验收待完成。
+
 ### U4.7-E：真实 CUDA 时间线验收
 
 用 CUDA Event 和 Nsight Systems 采集 H2D / Compute / D2H 时间线，确认：
