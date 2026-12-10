@@ -8,6 +8,7 @@ from math import prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Condition, Lock, RLock
+from time import monotonic_ns
 from typing import Dict, Optional
 from uuid import uuid4
 
@@ -709,6 +710,7 @@ class DiskStore:
                 if length > entry[1]:
                     raise ResourceBudgetExceeded("candidate exceeds its payload reservation")
             offset = pack.size
+            write_started_ns = monotonic_ns()
             try:
                 written = pack.writer.write(memoryview(array).cast("B"))
                 if written != length:
@@ -729,6 +731,7 @@ class DiskStore:
             if entry is not None:
                 self._payload_reservations[pack.path] = (entry[0], entry[1] - length)
                 self._reserved_payload_bytes -= length
+            write_ended_ns = monotonic_ns()
             pack.size += length
             if pack.reader is not None:
                 # A staging pack can be appended after a reader was opened;
@@ -742,6 +745,8 @@ class DiskStore:
                 source_tier="host",
                 destination_tier="ssd",
                 bytes=length,
+                start_ns=write_started_ns,
+                end_ns=write_ended_ns,
                 status="completed",
                 metadata={
                     "pack_id": pack.path.stem,
