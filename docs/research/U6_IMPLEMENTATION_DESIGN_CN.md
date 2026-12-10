@@ -255,3 +255,5 @@ U6.7.2 workload correction：物理页归属映射使用 `(page_id + 1) % tenant
 Trace 新增确定性的 `arrival_ns`。Replay 将同一到达时刻的请求组成待调度队列，把全部待选 `Operation` 交给真实 `StateCoordinator.choose()`，并通过 `ResidencyAuthority.read(..., preselected=True)` 执行被选中的请求。因此没有另造一个影子 DRR 算法。
 
 每条请求记录 enqueue 到 grant selection 的真实队列等待时间，并与读操作端到端延迟分开统计。当前 StateCoordinator 的状态机只允许一个 outstanding grant，所以本阶段验证的是**同时到达竞争 + 真实 DRR 选择 + 串行 Grant 执行**，不是并行 Kernel 执行，也不声称已实现 grant 执行期间的新请求异步到达。后续需要先扩展 Coordinator 的并发 Grant 状态机，才能测真正重叠执行。
+
+每条结果还记录 `dispatch_index`、选择时队列深度、可选租户数，以及 Coordinator 选择前后的 deficit 快照，便于复核实际 DRR 决策，而不是只看最终等待时间。
