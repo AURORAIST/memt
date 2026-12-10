@@ -23,6 +23,8 @@ def test_tenant_workload_is_deterministic_and_preserves_operation_identity():
         "tenant-00", "tenant-01", "tenant-02", "tenant-03"
     }
     assert all(event["op"] == "read" for event in first)
+    assert all(event["request_id"] == f"23:{i}" for i, event in enumerate(first))
+    assert all(event["page_owner_tenant_id"] == f"tenant-{event['page_id'] % 4:02d}" for event in first)
 
 
 @pytest.mark.parametrize("pattern", ["steady", "burst", "zipf"])
@@ -53,6 +55,7 @@ def test_matrix_manifest_records_hashes_and_no_measured_outcomes(tmp_path):
         assert len(rows) == case["operation_count"] == 32
         assert [row["seq"] for row in rows] == list(range(32))
         assert len(case["trace_sha256"]) == 64
+        assert all("page_owner_tenant_id" in row and "request_id" in row for row in rows)
 
 
 def test_invalid_tenant_weight_vector_is_rejected():
