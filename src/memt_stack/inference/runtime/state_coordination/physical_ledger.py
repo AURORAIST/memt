@@ -6,7 +6,7 @@ from time import monotonic_ns
 from types import MappingProxyType
 
 from ..tenancy import TenantPool, TenantQuotaError
-from .identifiers import AllocationKey, Owner, identity, integer
+from .identifiers import AllocationKey, Owner, ReaderLease, identity, integer
 
 
 @dataclass
@@ -20,6 +20,7 @@ class _Claim:
     state: str = "reserved"
     allocation: AllocationKey | None = None
     holders: set = field(default_factory=set)
+    readers: dict = field(default_factory=dict)
     grant: int | None = None
     started_ns: int = 0
 
@@ -32,7 +33,7 @@ class PhysicalLedger:
     preparation/retirement freezes admission and keeps the commitment charged.
     """
     def __init__(self, budgets, quotas, *, pinned_bytes=0, max_claims=4096,
-                 max_holders=4096, clock=monotonic_ns, lock=None):
+                 max_holders=4096, max_readers=16384, clock=monotonic_ns, lock=None):
         budgets = dict(budgets)
         quotas = tuple(quotas)
         if not quotas or any(k not in ("hbm", "host", "ssd") for k in budgets):
@@ -55,6 +56,8 @@ class PhysicalLedger:
         self._next = 0
         self._max_claims = integer(max_claims, 1)
         self._max_holders = integer(max_holders, 1)
+        self._max_readers = integer(max_readers, 1)
+        self._reader_index = {}
         self._closed_ns = {p: 0 for p in budgets}
         self.frozen = False
 
@@ -174,7 +177,7 @@ class PhysicalLedger:
             c = self._claims[claim]
             if (self.frozen or c.role != "candidate" or c.state != "active"
                     or c.pool != "hbm" or c.owner != old_owner
-                    or c.grant is not None or c.holders
+                    or c.grant is not None or c.holders or c.readers
                     or new_owner.tenant != old_owner.tenant
                     or new_owner.worker_epoch != old_owner.worker_epoch
                     or old_owner.provider != "native-update"
@@ -186,7 +189,7 @@ class PhysicalLedger:
     def request_retirement(self, claim):
         with self._lock:
             c = self._claims[claim]
-            if c.state != "active" or c.holders or c.grant is not None:
+            if c.state != "active" or c.holders or c.readers or c.grant is not None:
                 raise RuntimeError("allocation still in use")
             c.state = "retiring"
 
@@ -202,7 +205,7 @@ class PhysicalLedger:
         with self._lock:
             c = self._claims[receipt.claim]
             if (c.state not in ("retiring", "quarantine") or c.grant is not None or c.holders
-                    or c.owner != receipt.owner or c.allocation is None
+                    or c.readers or c.owner != receipt.owner or c.allocation is None
                     or c.allocation != receipt.allocation or receipt.confirmed is not True):
                 raise RuntimeError("no matching confirmed retirement")
             elapsed = self._clock() - c.started_ns
@@ -213,11 +216,94 @@ class PhysicalLedger:
             del self._allocations[c.allocation]
             del self._claims[receipt.claim]
 
+    def register_readers(self, leases):
+        """Atomically register bounded read leases for active immutable Residents."""
+        leases = tuple(leases)
+        if not leases:
+            return ()
+        if any(not isinstance(x, ReaderLease) for x in leases):
+            raise TypeError("ReaderLease records required")
+        ids = [x.lease_id for x in leases]
+        if len(set(ids)) != len(ids):
+            raise RuntimeError("duplicate reader lease in batch")
+        with self._lock:
+            if self.frozen:
+                raise RuntimeError("physical ledger blocked")
+            if any(x in self._reader_index for x in ids):
+                raise RuntimeError("reader lease already registered")
+            if len(self._reader_index) + len(leases) > self._max_readers:
+                raise RuntimeError("reader lease budget exhausted")
+            additions = {}
+            for lease in leases:
+                claim = self._claims.get(lease.claim)
+                if (
+                    claim is None or claim.state != "active"
+                    or claim.role != "resident" or claim.pool != "hbm"
+                    or claim.grant is not None or claim.holders
+                    or claim.owner.tenant != lease.owner.tenant
+                    or claim.owner.worker_epoch != lease.owner.worker_epoch
+                    or claim.owner.provider != "page-residency"
+                    or claim.owner.state_incarnation != lease.version_id
+                ):
+                    raise RuntimeError("invalid resident reader binding")
+                additions.setdefault(lease.claim, []).append(lease)
+            for claim_id, group in additions.items():
+                if len(self._claims[claim_id].readers) + len(group) > self._max_readers:
+                    raise RuntimeError("resident reader budget exhausted")
+            for lease in leases:
+                self._claims[lease.claim].readers[lease.lease_id] = (lease, "AUTHORIZED")
+                self._reader_index[lease.lease_id] = lease.claim
+            return leases
+
+    def activate_reader(self, lease_id):
+        with self._lock:
+            claim_id = self._reader_index.get(lease_id)
+            if claim_id is None:
+                raise RuntimeError("unknown reader lease")
+            claim = self._claims[claim_id]
+            lease, state = claim.readers[lease_id]
+            if state != "AUTHORIZED":
+                raise RuntimeError("reader lease is not authorized")
+            claim.readers[lease_id] = (lease, "ACTIVE")
+            return lease
+
+    def release_reader(self, lease_id, *, before_start=False, fence_confirmed=False):
+        with self._lock:
+            claim_id = self._reader_index.get(lease_id)
+            if claim_id is None:
+                raise RuntimeError("unknown reader lease")
+            claim = self._claims[claim_id]
+            lease, state = claim.readers[lease_id]
+            if state == "AUTHORIZED":
+                if before_start is not True:
+                    raise RuntimeError("pre-start release requires cancellation proof")
+            elif state == "ACTIVE":
+                if fence_confirmed is not True:
+                    raise RuntimeError("active reader requires confirmed fence")
+            else:
+                raise RuntimeError("reader lease cannot be released")
+            del claim.readers[lease_id]
+            del self._reader_index[lease_id]
+            return lease
+
+    def mark_reader_unknown(self, lease_id):
+        with self._lock:
+            claim_id = self._reader_index.get(lease_id)
+            if claim_id is None:
+                raise RuntimeError("unknown reader lease")
+            claim = self._claims[claim_id]
+            lease, state = claim.readers[lease_id]
+            if state != "ACTIVE":
+                raise RuntimeError("only active reader can become unknown")
+            claim.readers[lease_id] = (lease, "UNKNOWN")
+            claim.state = "quarantine"
+            self.frozen = True
+
     def snapshot(self):
         with self._lock:
             pools = {p: dict(active=0, reserved=0, quarantine=0,
                              physical_byte_ns=self._closed_ns[p]) for p in self.budgets}
-            roles, holders = {}, {}
+            roles, holders, readers = {}, {}, {}
             now = self._clock()
             for c in self._claims.values():
                 kind = ("reserved" if c.state in ("reserved", "preparing") else
@@ -230,11 +316,13 @@ class PhysicalLedger:
                     for h in c.holders:
                         key = (h, c.pool)
                         holders[key] = holders.get(key, 0) + c.nbytes
+                readers_key = (c.pool, c.role, c.owner.tenant)
+                readers[readers_key] = readers.get(readers_key, 0) + len(c.readers)
             backing = {p: 0 for p in self.budgets}
             for ticket in self._backing_tickets:
                 for pool, nbytes in ticket.amounts.items():
                     backing[pool] += nbytes
-            return dict(pools=pools, roles=roles, holders=holders, backing_commitments=backing,
+            return dict(pools=pools, roles=roles, holders=holders, readers=readers, backing_commitments=backing,
                         pinned=sum(c.nbytes for c in self._claims.values() if c.pinned),
                         entitlement=self._pool.snapshot(), frozen=self.frozen,
                         capacity_known=not self.frozen)
