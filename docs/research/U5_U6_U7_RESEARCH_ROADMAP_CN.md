@@ -697,3 +697,20 @@ U7 完整实验、消融与论文
 **下一项开发任务：U5.2.3 真实 CUDA 基线验收，然后扩展 U5.3 工作负载。**
 
 在 GPU runner 上分别运行可容纳 MemT 固定页池的预算和会触发 GMMR Page Residency eviction 的受限预算；校验 MemT / GMMR 实际设备路径、上传字节、驱逐次数、资源账本配对和输出正确性。当前三版本 CPU CI 与 Lint 已通过，但真实 CUDA baseline 仍未验收。随后扩展 U5.3 的矩阵大小分布、局部更新、Append / Resize / Sparse 与 Patch 工作负载。U5.1.4 的在线 HTTP 验收也仍需单独完成。
+
+
+---
+
+## 7. 实施进度补充（2026-12-10）
+
+本节是代码进度记录，不修改上文的研究目标和验收门。
+
+- U5.1-U5.3 已有账本、成本报告、确定性工作负载与双路径 Replay；Inference Patch Replay 走真实 COW / Invalidation / Rebuild 路径。
+- U5.7 已有 Nsight SQLite 分析器与 NVTX 区间采集代码；真实 CUDA Timeline 仍需目标 GPU 运行证据。
+- U5.4 固定预算 HBM pressure runner 已提交；当前 CPU smoke 只证明正确性与受限池行为，CUDA 压力数据仍待目标 GPU 采集。
+- U5.6 在线 HTTP 端到端验收仍未完成，必须保留为明确证据缺口，不能写成 U5 全部验收通过。
+- U6 已有旧的请求公平调度与 TenantPool quota/admission 基础；它们不是 Page 级借用 Lease，也不是最小伤害回收。
+- 新增 [U6 实施设计](U6_IMPLEMENTATION_DESIGN_CN.md)，明确现有模块复用边界、物理 Page 归属、保护状态、Lease 状态机、回收协议与 U6.1-U6.7 实施顺序。
+- U6.1 初始代码已新增 `runtime/tenant_resources.py`：唯一物理 resource_id 去重、Tenant 所有权、borrower 标记、active/locked/in-flight/unknown 保护、确认释放、资源账本事件导入和租户聚合快照。该注册表当前是服务层归属视图，尚未自动接管 GMMR PageManager 的分配/释放；后续接入必须以已确认物理事件为准。
+
+后续执行原则：U5.6 的在线验收可独立补齐，不阻塞 U6 服务层开发；但 U7 正式性能结论必须补齐对应的真实服务和 GPU 证据。不要为了等待 CI 或单元测试排队而停止独立设计与实现工作。
