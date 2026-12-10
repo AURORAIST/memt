@@ -153,6 +153,13 @@ class ResourceLedgerIntegrationTests(unittest.TestCase):
             resource_ledger=ledger,
         ) as runtime:
             handle = runtime.create_matrix(self.descriptor(), source)
+            snapshot = handle.snapshot()
+            try:
+                with runtime._metadata_lock:
+                    page_version = handle._resolve_page_version((0, 0), snapshot)
+                runtime.page_store.read_page(page_version)
+            finally:
+                snapshot.close()
             first = runtime.sample_resource_usage()
             sleep(0.001)
             np.testing.assert_array_equal(handle.read(), source)
@@ -167,7 +174,7 @@ class ResourceLedgerIntegrationTests(unittest.TestCase):
         self.assertTrue(any(event.event_type == "ssd_read" for event in events))
         self.assertTrue(any(event.event_type == "allocate" and event.resource_tier == "host" for event in events))
         self.assertTrue(any(event.event_type == "release" and event.resource_tier == "host" for event in events))
-        summary = ledger.summary(end_ns=monotonic_ns())
+        summary = ledger.summary()
         self.assertGreater(summary["sampled_occupancy_byte_ns"]["host"], 0)
         self.assertGreater(summary["sampled_occupancy_byte_ns"]["ssd"], 0)
         self.assertEqual(summary["current_bytes_by_tier"]["host"], 0)
