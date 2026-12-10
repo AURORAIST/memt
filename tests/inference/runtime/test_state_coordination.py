@@ -759,3 +759,27 @@ def test_grant_batch_cancel_before_start_releases_reservation_after_settlement()
     assert receipt.cancelled and receipt.credits == 0
     assert c.snapshot()["reserved_credits"]["a"] == 0
     assert c.snapshot()["state"] == "idle"
+
+
+def test_grant_batch_candidate_authorization_is_lane_local():
+    c = coordinator()
+    a = group_op("a", "candidate-batch-a", 0)
+    batch = c.choose_batch((a,), limit=1)
+    window, window_key = prepared(c.physical, a.owner)
+    candidate, candidate_key = prepared(c.physical, a.owner, role="candidate")
+    (grant_,) = batch.authorize({
+        a: ((window,), (), (candidate,), True),
+    })
+    assert not c.candidate_is_authorized(candidate, a.owner)
+    batch.start(grant_)
+    assert c.candidate_is_authorized(candidate, a.owner)
+    assert not c.candidate_is_authorized(candidate, owner("b"))
+    batch.submit(grant_, 0, work(12))
+    batch.confirm(grant_, 0, work(8))
+    batch.finish(grant_, fenced=True)
+    assert not c.candidate_is_authorized(candidate, a.owner)
+    c.physical.retire(RetirementReceipt(window, a.owner, window_key, True))
+    batch.settle(grant_)
+    c.physical.request_retirement(candidate)
+    c.physical.retire(RetirementReceipt(candidate, a.owner, candidate_key, True))
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
