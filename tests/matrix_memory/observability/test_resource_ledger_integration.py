@@ -1,5 +1,5 @@
 import unittest
-from time import monotonic_ns, sleep
+from time import sleep
 
 import numpy as np
 
