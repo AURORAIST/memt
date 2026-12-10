@@ -11,7 +11,6 @@ from memt_stack.inference.runtime.state_coordination import (
 )
 from memt_stack.inference.runtime.tenancy import TenantQuota
 from memt_stack.inference.runtime.tenant_leases import BorrowLeaseManager
-from memt_stack.inference.runtime.tenant_quota import build_tenant_quota_view
 from memt_stack.inference.runtime.tenant_reclaim import ReclaimPlanner
 from memt_stack.inference.runtime.tenant_reclaim_executor import TenantReclaimExecutor
 from memt_stack.inference.runtime.tenant_resources import TenantResourceRegistry
