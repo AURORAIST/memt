@@ -153,3 +153,5 @@ U5 的在线 HTTP 端到端验收仍是单独的 U5.6 证据缺口；它不阻�
 - U6.2：`runtime/tenant_quota.py` 已实现静态权重配额整数分配（配额总和精确等于预算，余数按 tenant_id 稳定分配）以及 owned / borrowed-in / borrowed-out / protected / reclaimable / idle / over-quota 视图。
 - U6.3：`runtime/tenant_leases.py` 已实现 ACTIVE / REVOKE_REQUESTED / OVERDUE / RETURNED 状态机。过期不会强制释放；确认归还必须先由 ResourceRegistry 验证 active、locked、in-flight 和 unknown 状态均已清除。
 - 上述模块是 MemT 服务层策略与归属账本，不直接驱逐 GMMR 页面。U6.4 将实现只读 ReclaimPlanner；U6.5 再通过真实 GMMR 释放接口执行，二者严格分开。
+
+- U6.4：`runtime/tenant_reclaim.py` 已实现只读 ReclaimPlanner：按 returned-lease / over-quota / opt-in in-quota 分组，排除 active / locked / in-flight / unknown / leased 页面，并按实测 rebuild cost 与复用概率估算单位回收字节损失。输出明确标记 `execution_performed=false`，不调用 GMMR 驱逐接口。
