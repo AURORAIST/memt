@@ -1,12 +1,17 @@
 """R3 live ready selection uses actual residency on the CPU device backend."""
+
 import unittest
 
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.live_pages import execute_live_page_plan
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning.live.live_pages import execute_live_page_plan
 
 
 class Identity:
@@ -30,9 +35,11 @@ class LivePageTests(unittest.TestCase):
                     pass
                 plan = PageOutputPlan(rt, (BoundSource(h, tx.base_snapshot),), d, Identity())
                 order = []
+
                 def kernel(inputs, out, workspace, tile, stream):
                     order.append(tile.coordinate)
                     np.add(inputs.pages[0], 1, out=out)
+
                 report = execute_live_page_plan(tx, plan, kernel, ready_window=3)
                 self.assertEqual(order[0], (2,))
                 self.assertEqual(report.completed_tiles, 4)
@@ -55,8 +62,10 @@ class LivePageTests(unittest.TestCase):
                     pass
                 with handle.begin_transaction() as tx:
                     plan = PageOutputPlan(
-                        rt, (BoundSource(handle, tx.base_snapshot),),
-                        descriptor, Identity(),
+                        rt,
+                        (BoundSource(handle, tx.base_snapshot),),
+                        descriptor,
+                        Identity(),
                     )
                     order = []
 
@@ -67,9 +76,7 @@ class LivePageTests(unittest.TestCase):
                             external["buffer"].close()
                             external["buffer"] = None
 
-                    report = execute_live_page_plan(
-                        tx, plan, kernel, ready_window=2
-                    )
+                    report = execute_live_page_plan(tx, plan, kernel, ready_window=2)
                     self.assertEqual(order, [(2,), (0,), (1,)])
                     self.assertEqual(report.completed_tiles, 3)
                     self.assertEqual(report.deferred_scan_candidates, 1)
@@ -92,12 +99,16 @@ class LivePageTests(unittest.TestCase):
             try:
                 with handle.begin_transaction() as tx:
                     plan = PageOutputPlan(
-                        rt, (BoundSource(handle, tx.base_snapshot),),
-                        descriptor, Identity(),
+                        rt,
+                        (BoundSource(handle, tx.base_snapshot),),
+                        descriptor,
+                        Identity(),
                     )
+
                     def kernel(inputs, out, workspace, tile, stream):
                         called.append(tile.coordinate)
                         np.add(inputs.pages[0], 1, out=out)
+
                     with self.assertRaisesRegex(
                         ResourceBudgetExceeded, "No resource-feasible Tile exists"
                     ) as blocked:
@@ -117,10 +128,12 @@ class LivePageTests(unittest.TestCase):
             h = rt.create_matrix(d, np.zeros(8, dtype=np.float32))
             with h.begin_transaction() as tx:
                 plan = PageOutputPlan(rt, (BoundSource(h, tx.base_snapshot),), d, Identity())
+
                 def kernel(inputs, out, workspace, tile, stream):
                     out.fill(2)
                     if tile.coordinate == (1,):
                         raise ValueError("injected")
+
                 with self.assertRaisesRegex(ValueError, "injected"):
                     execute_live_page_plan(tx, plan, kernel, ready_window=1)
                 with self.assertRaisesRegex(RuntimeError, "must roll back"):

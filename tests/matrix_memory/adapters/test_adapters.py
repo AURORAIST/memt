@@ -9,10 +9,16 @@ import numpy as np
 from memt_stack.matrix_memory import AdapterLoadError, LayoutDescriptor, MatrixDescriptor, Runtime
 from memt_stack.matrix_memory.adapters.conformance import run_conformance
 from memt_stack.matrix_memory.adapters.contract import (
-    MemoryDescriptor, NumericalPolicy, OperatorDescriptor, ResourceProfile,
+    MemoryDescriptor,
+    NumericalPolicy,
+    OperatorDescriptor,
+    ResourceProfile,
 )
 from memt_stack.matrix_memory.adapters.reference import (
-    CopyOperation, PageAlignedPolicy, ReferenceAdapter, ReferenceContract,
+    CopyOperation,
+    PageAlignedPolicy,
+    ReferenceAdapter,
+    ReferenceContract,
 )
 from memt_stack.matrix_memory.adapters.registry import AdapterInfo, load, registry
 
@@ -65,9 +71,7 @@ class RegistryTests(unittest.TestCase):
 class ContractValidationTests(unittest.TestCase):
     def test_memory_descriptor_rejects_unknown_update_mode(self):
         with self.assertRaises(ValueError):
-            MemoryDescriptor(
-                "m", "float32", (2, 2), ((2, 2),), frozenset({"blur"})
-            )
+            MemoryDescriptor("m", "float32", (2, 2), ((2, 2),), frozenset({"blur"}))
 
     def test_memory_descriptor_builds_concrete_matrix(self):
         memory = MemoryDescriptor(
@@ -133,7 +137,10 @@ class IsolationTests(unittest.TestCase):
         script = "import sys, memt_stack.matrix_memory; print('memt_stack.matrix_memory.adapters' in sys.modules)"
         completed = subprocess.run(
             [sys.executable, "-c", script],
-            capture_output=True, text=True, check=True, cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=str(REPO_ROOT),
         )
         self.assertEqual(completed.stdout.strip(), "False")
 
@@ -151,7 +158,9 @@ class IsolationTests(unittest.TestCase):
         runtime = Runtime.open(device="cpu")
         try:
             descriptor = MatrixDescriptor(
-                "float32", (4, 4), (2, 2),
+                "float32",
+                (4, 4),
+                (2, 2),
                 LayoutDescriptor("logical-c-order", (0, 1), 0),
             )
             data = np.arange(16, dtype=np.float32).reshape(4, 4)

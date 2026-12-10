@@ -125,9 +125,7 @@ class TransferTransitionTests(unittest.TestCase):
                 record.gpu_version if kind == OperationKind.H2D else record.host_version
             )
             self.assertEqual(
-                record.host_version
-                if kind == OperationKind.H2D
-                else record.gpu_version,
+                record.host_version if kind == OperationKind.H2D else record.gpu_version,
                 7,
             )
             self.assertEqual(

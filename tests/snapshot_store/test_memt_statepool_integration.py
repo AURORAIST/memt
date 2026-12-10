@@ -73,9 +73,7 @@ def _portable_load_memory(pool, slot, path, *, identity):
         if str(archive["identity"]) != identity:
             raise ValueError("identity mismatch")
         has_memory = bool(archive["has_memory"])
-        tensors = {
-            layer: archive[f"memory.{layer}"] for layer in pool.storage if has_memory
-        }
+        tensors = {layer: archive[f"memory.{layer}"] for layer in pool.storage if has_memory}
     for layer, storage in pool.storage.items():
         if tensors:
             storage[slot].copy_(torch.from_numpy(tensors[layer]))
@@ -86,8 +84,7 @@ def _portable_load_memory(pool, slot, path, *, identity):
 
 def _expected_layers(seed_base=1000):
     return {
-        layer: np.random.default_rng(seed_base + layer).random(
-            shape, dtype=np.float32)
+        layer: np.random.default_rng(seed_base + layer).random(shape, dtype=np.float32)
         for layer, shape in LAYERS.items()
     }
 
@@ -183,9 +180,7 @@ class MemTStatePoolIntegrationTests(unittest.TestCase):
         result = self._load(1, "primary.safetensors")
         self.assertTrue(result["has_memory"])
         for layer, values in layers.items():
-            np.testing.assert_array_equal(
-                self.pool.storage[layer][1].numpy(), values
-            )
+            np.testing.assert_array_equal(self.pool.storage[layer][1].numpy(), values)
 
     # ------------------------------------------------------------------
     # 2. Empty snapshot: has_memory=False zeroes the destination slot
@@ -232,9 +227,7 @@ class MemTStatePoolIntegrationTests(unittest.TestCase):
         result = self._load(1, "survivor.safetensors")
         self.assertTrue(result["has_memory"])
         for layer, values in layers.items():
-            np.testing.assert_array_equal(
-                self.pool.storage[layer][1].numpy(), values
-            )
+            np.testing.assert_array_equal(self.pool.storage[layer][1].numpy(), values)
 
     # ------------------------------------------------------------------
     # 5. Duplicate export without overwrite is refused
@@ -282,9 +275,7 @@ class MemTStatePoolIntegrationTests(unittest.TestCase):
         result = self._load(1, "slot.safetensors")
         self.assertTrue(result["has_memory"])
         for layer, values in layers.items():
-            np.testing.assert_array_equal(
-                self.pool.storage[layer][1].numpy(), values
-            )
+            np.testing.assert_array_equal(self.pool.storage[layer][1].numpy(), values)
         # Slot 0 holds the poison value, proving the load wrote slot 1 only.
         for data in self.pool.storage.values():
             self.assertTrue(bool(torch.all(data[0] == 7.0)))

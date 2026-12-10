@@ -6,8 +6,13 @@ from unittest import mock
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    GroupBoundObjectError, GroupConflict, LayoutDescriptor, MatrixDescriptor,
-    ResourceBudget, Runtime, StorageConfig,
+    GroupBoundObjectError,
+    GroupConflict,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+    StorageConfig,
 )
 from memt_stack.matrix_memory.errors import ManifestNotFound, StorageFailure
 from memt_stack.matrix_memory.storage.metadata_store import GroupRecord
@@ -204,9 +209,7 @@ class GroupSnapshotTests(GroupTestCase):
         second.overwrite(filled(6.0))
         second.commit()
         self.group.commit()
-        self.assertEqual(
-            self.runtime.stats().page_version_count, baseline + 8
-        )
+        self.assertEqual(self.runtime.stats().page_version_count, baseline + 8)
 
         report = self.group.delete()
         self.assertGreater(report.manifests_removed, 0)
@@ -247,7 +250,9 @@ class GroupSnapshotReadTests(GroupTestCase):
 class GroupRecordImmutabilityTests(unittest.TestCase):
     def test_members_mapping_is_read_only(self):
         record = GroupRecord(
-            group_id="group-1", generation=0, parent_group_id=None,
+            group_id="group-1",
+            generation=0,
+            parent_group_id=None,
             members={"object-a": "manifest-a"},
         )
         with self.assertRaises(TypeError):
@@ -255,9 +260,7 @@ class GroupRecordImmutabilityTests(unittest.TestCase):
         self.assertEqual(record.members, {"object-a": "manifest-a"})
 
 
-
 class GroupedMatrixRollbackTests(unittest.TestCase):
-
     def _assert_runtime_clean(self, runtime, before):
         after = runtime.stats()
         self.assertEqual(after.object_count, before.object_count)
@@ -286,14 +289,17 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
         try:
             before = runtime.stats()
             with mock.patch.object(
-                runtime.disk_store, "seal_pack",
+                runtime.disk_store,
+                "seal_pack",
                 side_effect=OSError("injected pack fsync failure"),
             ):
                 with self.assertRaisesRegex(OSError, "injected pack fsync failure"):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
             self._assert_runtime_clean(runtime, before)
         finally:
             runtime.close()
@@ -313,14 +319,17 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
                 return original(page_version, extent)
 
             with mock.patch.object(
-                runtime.disk_store, "adopt_extent",
+                runtime.disk_store,
+                "adopt_extent",
                 side_effect=fail_second_adoption,
             ):
                 with self.assertRaisesRegex(InjectedCrash, "extent adoption failure"):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
             self._assert_runtime_clean(runtime, before)
         finally:
             runtime.close()
@@ -341,14 +350,17 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
                 return original(manifest)
 
             with mock.patch.object(
-                runtime.manifest_store, "put_manifest",
+                runtime.manifest_store,
+                "put_manifest",
                 side_effect=fail_second_output_manifest,
             ):
                 with self.assertRaisesRegex(InjectedCrash, "second output Manifest"):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
             self._assert_runtime_clean(runtime, before)
         finally:
             runtime.close()
@@ -358,18 +370,20 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
         try:
             before = runtime.stats()
             with mock.patch.object(
-                runtime.group_store, "put",
+                runtime.group_store,
+                "put",
                 side_effect=InjectedCrash("injected GroupRecord write failure"),
             ):
                 with self.assertRaisesRegex(InjectedCrash, "GroupRecord write failure"):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
             self._assert_runtime_clean(runtime, before)
         finally:
             runtime.close()
-
 
     def test_failed_pack_write_reclaims_all_unpublished_group_resources(self):
         budget = ResourceBudget(
@@ -395,9 +409,7 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
             with mock.patch.object(
                 runtime.disk_store, "append_to_pack", side_effect=fail_second_append
             ):
-                with self.assertRaisesRegex(
-                    InjectedCrash, "injected grouped pack append failure"
-                ):
+                with self.assertRaisesRegex(InjectedCrash, "injected grouped pack append failure"):
                     runtime.create_grouped_matrices(
                         [
                             (descriptor(), filled(2.0)),
@@ -429,12 +441,9 @@ class GroupedMatrixRollbackTests(unittest.TestCase):
             self.assertEqual(len(handles), 2)
             np.testing.assert_array_equal(handles[0].read(), filled(4.0))
             np.testing.assert_array_equal(handles[1].read(), filled(5.0))
-            runtime.delete_group_and_objects(
-                group_id, [handle.object_id for handle in handles]
-            )
+            runtime.delete_group_and_objects(group_id, [handle.object_id for handle in handles])
         finally:
             runtime.close()
-
 
 
 class GroupedMatrixDurabilityTests(unittest.TestCase):
@@ -456,9 +465,7 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
         return Runtime.open(
             device="cpu",
             budget=self.budget,
-            storage=StorageConfig(
-                directory=self.store, durable=True, fault_hook=fault_hook
-            ),
+            storage=StorageConfig(directory=self.store, durable=True, fault_hook=fault_hook),
         )
 
     @staticmethod
@@ -471,8 +478,6 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
         finally:
             runtime.page_store.close()
             runtime._closed = True
-
-
 
     def test_nondurable_partial_group_binding_failure_rolls_back_all_roots(self):
         runtime = Runtime.open(device="cpu", budget=self.budget)
@@ -488,16 +493,17 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
                 return original(object_id, group_id)
 
             with mock.patch.object(
-                runtime.object_store, "bind_group",
+                runtime.object_store,
+                "bind_group",
                 side_effect=fail_second_binding,
             ):
-                with self.assertRaisesRegex(
-                    InjectedCrash, "non-durable group binding failure"
-                ):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                with self.assertRaisesRegex(InjectedCrash, "non-durable group binding failure"):
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
 
             self.assertEqual(runtime.object_store.count(), 0)
             self.assertEqual(runtime.group_store.count(), 0)
@@ -524,16 +530,17 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
                 return original(object_id, group_id)
 
             with mock.patch.object(
-                runtime.object_store, "bind_group",
+                runtime.object_store,
+                "bind_group",
                 side_effect=fail_second_binding,
             ):
-                with self.assertRaisesRegex(
-                    StorageFailure, "durable commit was journaled"
-                ):
-                    runtime.create_grouped_matrices([
-                        (descriptor(), filled(2.0)),
-                        (descriptor(), filled(3.0)),
-                    ])
+                with self.assertRaisesRegex(StorageFailure, "durable commit was journaled"):
+                    runtime.create_grouped_matrices(
+                        [
+                            (descriptor(), filled(2.0)),
+                            (descriptor(), filled(3.0)),
+                        ]
+                    )
 
             self.assertTrue(runtime._durability.crashed)
             self.assertEqual(runtime.group_store.count(), 1)
@@ -546,18 +553,13 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
             self.assertEqual(group.describe()["generation"], 0)
             members = tuple(group.describe()["members"])
             self.assertEqual(len(members), 2)
-            recovered_arrays = [
-                recovered.open_matrix(object_id).read()
-                for object_id in members
-            ]
+            recovered_arrays = [recovered.open_matrix(object_id).read() for object_id in members]
             self.assertCountEqual(
                 [float(array[0, 0]) for array in recovered_arrays],
                 [2.0, 3.0],
             )
             for array in recovered_arrays:
-                np.testing.assert_array_equal(
-                    array, filled(float(array[0, 0]))
-                )
+                np.testing.assert_array_equal(array, filled(float(array[0, 0])))
         finally:
             if runtime is not None:
                 self._simulate_process_crash(runtime)
@@ -569,10 +571,12 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
         crash.point = "before_journal_write"
         runtime = self._open(crash)
         with self.assertRaisesRegex(InjectedCrash, "before_journal_write"):
-            runtime.create_grouped_matrices([
-                (descriptor(), filled(2.0)),
-                (descriptor(), filled(3.0)),
-            ])
+            runtime.create_grouped_matrices(
+                [
+                    (descriptor(), filled(2.0)),
+                    (descriptor(), filled(3.0)),
+                ]
+            )
         self._simulate_process_crash(runtime)
 
         recovered = self._open()
@@ -590,10 +594,12 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
         crash.point = "after_journal_fsync"
         runtime = self._open(crash)
         with self.assertRaisesRegex(InjectedCrash, "after_journal_fsync"):
-            runtime.create_grouped_matrices([
-                (descriptor(), filled(2.0)),
-                (descriptor(), filled(3.0)),
-            ])
+            runtime.create_grouped_matrices(
+                [
+                    (descriptor(), filled(2.0)),
+                    (descriptor(), filled(3.0)),
+                ]
+            )
         object_ids = tuple(runtime._unpublished_roots)
         group_id = runtime.group_store.all()[0].group_id
         self._simulate_process_crash(runtime)
@@ -604,12 +610,8 @@ class GroupedMatrixDurabilityTests(unittest.TestCase):
             self.assertEqual(group.describe()["generation"], 0)
             self.assertEqual(recovered.group_store.count(), 1)
             self.assertEqual(recovered.stats().object_count, 2)
-            np.testing.assert_array_equal(
-                recovered.open_matrix(object_ids[0]).read(), filled(2.0)
-            )
-            np.testing.assert_array_equal(
-                recovered.open_matrix(object_ids[1]).read(), filled(3.0)
-            )
+            np.testing.assert_array_equal(recovered.open_matrix(object_ids[0]).read(), filled(2.0))
+            np.testing.assert_array_equal(recovered.open_matrix(object_ids[1]).read(), filled(3.0))
         finally:
             recovered.close()
 
@@ -624,9 +626,7 @@ class GroupDurabilityTests(unittest.TestCase):
 
     def test_group_journal_recovery(self):
         crash = CrashOnce()
-        config = StorageConfig(
-            directory=self.store, durable=True, fault_hook=crash
-        )
+        config = StorageConfig(directory=self.store, durable=True, fault_hook=crash)
         runtime = Runtime.open(device="cpu", storage=config)
         a = runtime.create_matrix(descriptor(), filled(0.0))
         b = runtime.create_matrix(descriptor(), filled(1.0))
@@ -649,12 +649,8 @@ class GroupDurabilityTests(unittest.TestCase):
         self.assertEqual(runtime.group_store.count(), 1)
         recovered = runtime.open_group(group.group_id)
         self.assertEqual(recovered.describe()["generation"], 1)
-        np.testing.assert_array_equal(
-            runtime.open_matrix(a.object_id).read(), filled(3.0)
-        )
-        np.testing.assert_array_equal(
-            runtime.open_matrix(b.object_id).read(), filled(4.0)
-        )
+        np.testing.assert_array_equal(runtime.open_matrix(a.object_id).read(), filled(3.0))
+        np.testing.assert_array_equal(runtime.open_matrix(b.object_id).read(), filled(4.0))
         runtime.close()
 
 

@@ -4,6 +4,7 @@ ExternalCudaEnvelope, and DeviceComputeScope CPU paths.
 CUDA-only paths (ExternalCudaEnvelope, BF16, stream checks) are skipped
 when no CUDA device is available.
 """
+
 import unittest
 
 import numpy as np
@@ -11,19 +12,17 @@ import numpy as np
 from memt_stack.matrix_memory import ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 from memt_stack.matrix_memory.execution.compute_scope import (
-    ComputeAdmission,
     DeviceComputeScope,
     ExternalCudaEnvelope,
     ScratchLifetime,
     ScratchLifetimePlan,
-    ScratchPlacement,
     ScratchSpec,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _rt(bytes=256):
     return Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=bytes))
@@ -36,6 +35,7 @@ def _spec(name="s", dtype="float32", shape=(4,)):
 # ---------------------------------------------------------------------------
 # ScratchSpec validation (L24, L26, L28)
 # ---------------------------------------------------------------------------
+
 
 class ScratchSpecTests(unittest.TestCase):
     def test_empty_name_raises(self):
@@ -83,6 +83,7 @@ class ScratchSpecTests(unittest.TestCase):
 # ScratchLifetime validation (L56)
 # ---------------------------------------------------------------------------
 
+
 class ScratchLifetimeTests(unittest.TestCase):
     def test_empty_name_raises(self):
         with self.assertRaisesRegex(ValueError, "Invalid scratch lifetime"):
@@ -108,6 +109,7 @@ class ScratchLifetimeTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # ScratchLifetimePlan.build validation (L81, L83, L85)
 # ---------------------------------------------------------------------------
+
 
 class ScratchLifetimePlanBuildTests(unittest.TestCase):
     def _specs_and_lifetimes(self):
@@ -183,6 +185,7 @@ class ScratchLifetimePlanBuildTests(unittest.TestCase):
 # ExternalCudaEnvelope validation (L141-147)
 # ---------------------------------------------------------------------------
 
+
 class ExternalCudaEnvelopeTests(unittest.TestCase):
     def test_zero_reserved_limit_raises(self):
         with self.assertRaisesRegex(ValueError, "Invalid external CUDA envelope"):
@@ -212,6 +215,7 @@ class ExternalCudaEnvelopeTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # DeviceComputeScope constructor validation (L174, L176, L180, L182)
 # ---------------------------------------------------------------------------
+
 
 class DeviceComputeScopeConstructorTests(unittest.TestCase):
     def test_negative_page_working_bytes_raises(self):
@@ -247,6 +251,7 @@ class DeviceComputeScopeConstructorTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # DeviceComputeScope open/close behaviour (CPU backend)
 # ---------------------------------------------------------------------------
+
 
 class DeviceComputeScopeOpenTests(unittest.TestCase):
     def test_cpu_envelope_or_stream_raises(self):
@@ -302,8 +307,7 @@ class DeviceComputeScopeOpenTests(unittest.TestCase):
         """Admission check fires before any allocation is attempted."""
         with _rt(32) as rt:
             with self.assertRaises(ResourceBudgetExceeded):
-                with DeviceComputeScope(rt, (_spec("s", "float32", (4,)),),
-                                        page_working_bytes=32):
+                with DeviceComputeScope(rt, (_spec("s", "float32", (4,)),), page_working_bytes=32):
                     pass
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
 
@@ -338,6 +342,7 @@ class DeviceComputeScopeOpenTests(unittest.TestCase):
 # advance() and view() with lifetime plan (CPU)
 # ---------------------------------------------------------------------------
 
+
 class ScratchLifetimeScopeTests(unittest.TestCase):
     def _specs_and_lifetimes(self):
         specs = (
@@ -359,8 +364,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
     def test_advance_on_inactive_scope_raises(self):
         with _rt(256) as rt:
             specs, lifetimes = self._specs_and_lifetimes()
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 pass
         with self.assertRaisesRegex(RuntimeError, "No active scratch lifetime plan"):
             scope.advance(1)
@@ -368,8 +372,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
     def test_advance_non_monotonic_raises(self):
         with _rt(256) as rt:
             specs, lifetimes = self._specs_and_lifetimes()
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 scope.advance(2)
                 with self.assertRaisesRegex(ValueError, "monotonically"):
                     scope.advance(1)
@@ -377,8 +380,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
     def test_view_outside_lifetime_raises(self):
         with _rt(256) as rt:
             specs, lifetimes = self._specs_and_lifetimes()
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 scope.advance(2)
                 # "a" is live 0-1, so at phase 2 it is dead.
                 with self.assertRaisesRegex(RuntimeError, "not live"):
@@ -387,8 +389,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
     def test_view_inside_lifetime_returns_array(self):
         with _rt(256) as rt:
             specs, lifetimes = self._specs_and_lifetimes()
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 scope.advance(0)
                 v = scope.view("a")
                 v.fill(5)
@@ -399,8 +400,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
         specs = (ScratchSpec("a", "float32", (4,)), ScratchSpec("b", "float32", (4,)))
         lifetimes = (ScratchLifetime("a", 0, 0), ScratchLifetime("b", 1, 1))
         with _rt(256) as rt:
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 scope.advance(0)
                 scope.view("a").fill(3)
                 ptr_a = scope.view("a").ctypes.data
@@ -413,8 +413,7 @@ class ScratchLifetimeScopeTests(unittest.TestCase):
         specs = (ScratchSpec("a", "float32", (4,)), ScratchSpec("b", "float32", (4,)))
         lifetimes = (ScratchLifetime("a", 0, 2), ScratchLifetime("b", 0, 2))
         with _rt(256) as rt:
-            with DeviceComputeScope(rt, specs, lifetimes=lifetimes,
-                                    page_working_bytes=0) as scope:
+            with DeviceComputeScope(rt, specs, lifetimes=lifetimes, page_working_bytes=0) as scope:
                 scope.advance(0)
                 ptr_a = scope.view("a").ctypes.data
                 ptr_b = scope.view("b").ctypes.data

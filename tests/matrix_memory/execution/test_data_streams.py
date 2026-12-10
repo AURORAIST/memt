@@ -3,8 +3,12 @@ import unittest
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    AppendStreamWriter, LayoutDescriptor, MatrixDescriptor, Runtime,
-    SparseStreamWriter, stream_gather,
+    AppendStreamWriter,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Runtime,
+    SparseStreamWriter,
+    stream_gather,
 )
 
 
@@ -22,9 +26,7 @@ class StreamGatherTests(unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime.open(device="cpu")
         self.data = np.arange(36, dtype=np.float32).reshape(6, 6)
-        self.handle = self.runtime.create_matrix(
-            descriptor(), self.data
-        )
+        self.handle = self.runtime.create_matrix(descriptor(), self.data)
 
     def tearDown(self):
         try:
@@ -50,9 +52,7 @@ class StreamGatherTests(unittest.TestCase):
             gathered = stream_gather(self.handle, np.array([1, 2]))
             snapshot = gathered.snapshot()
             try:
-                manifest = self.runtime.manifest_store.get_manifest(
-                    snapshot.manifest_id
-                )
+                manifest = self.runtime.manifest_store.get_manifest(snapshot.manifest_id)
             finally:
                 snapshot.close()
             self.assertEqual(manifest.generation, 1)
@@ -97,12 +97,8 @@ class SparseStreamWriterTests(unittest.TestCase):
     def test_sparse_stream_matches_expected_scatter(self):
         expected = self.data.copy()
         writer = SparseStreamWriter(self.handle, buffer_entries=3)
-        writer.extend(
-            np.array([[0, 0], [1, 2]]), np.array([1.0, 2.0], dtype=np.float32)
-        )
-        writer.extend(
-            np.array([[5, 5], [3, 1]]), np.array([3.0, 4.0], dtype=np.float32)
-        )
+        writer.extend(np.array([[0, 0], [1, 2]]), np.array([1.0, 2.0], dtype=np.float32))
+        writer.extend(np.array([[5, 5], [3, 1]]), np.array([3.0, 4.0], dtype=np.float32))
         expected[0, 0] = 1.0
         expected[1, 2] = 2.0
         expected[5, 5] = 3.0
@@ -133,9 +129,7 @@ class AppendStreamWriterTests(unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime.open(device="cpu")
         self.data = np.arange(12, dtype=np.float32).reshape(3, 4)
-        self.handle = self.runtime.create_matrix(
-            descriptor((3, 4), (2, 2)), self.data
-        )
+        self.handle = self.runtime.create_matrix(descriptor((3, 4), (2, 2)), self.data)
 
     def tearDown(self):
         try:

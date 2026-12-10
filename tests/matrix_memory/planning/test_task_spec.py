@@ -1,17 +1,18 @@
 """Validation branches for PageTaskOperation, TaskSpec and BatchSpec."""
+
 import unittest
 from unittest.mock import MagicMock
 
 from memt_stack.matrix_memory.adapters.contract import OperatorDescriptor
-from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning.task import BatchSpec, PageTaskOperation, TaskSpec
-from memt_stack.matrix_memory.planning.tile_scratch import TileScratch
 from memt_stack.matrix_memory.execution.compute_scope import ScratchLifetime, ScratchSpec
-
+from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
+from memt_stack.matrix_memory.planning.batch.task import BatchSpec, PageTaskOperation, TaskSpec
+from memt_stack.matrix_memory.planning.batch.tile_scratch import TileScratch
 
 # ---------------------------------------------------------------------------
 # Minimal PageOutputDecomposition stand-in
 # ---------------------------------------------------------------------------
+
 
 class _Policy:
     def validate_output(self, descriptor):
@@ -36,16 +37,26 @@ def _op(**kwargs):
 # Minimal adapter OperatorDescriptor helpers
 # ---------------------------------------------------------------------------
 
+
 def _descriptor_mock(name="op", kind="map", input_count=1):
     """Return a real OperatorDescriptor (frozen dataclass) with minimal data."""
-    from memt_stack.matrix_memory.adapters.contract import DecompositionPolicy, NumericalPolicy, ResourceProfile
+    from memt_stack.matrix_memory.adapters.contract import (
+        DecompositionPolicy,
+        NumericalPolicy,
+        ResourceProfile,
+    )
+
     decomp = MagicMock(spec=DecompositionPolicy)
     numerical = MagicMock(spec=NumericalPolicy)
     resource = MagicMock(spec=ResourceProfile)
     return OperatorDescriptor(
-        name=name, kind=kind, input_count=input_count,
-        factory=lambda: MagicMock(), decomposition=decomp,
-        numerical=numerical, resource=resource,
+        name=name,
+        kind=kind,
+        input_count=input_count,
+        factory=lambda: MagicMock(),
+        decomposition=decomp,
+        numerical=numerical,
+        resource=resource,
     )
 
 
@@ -60,6 +71,7 @@ def _contract_mock(operators=None):
 # ---------------------------------------------------------------------------
 # PageTaskOperation validation
 # ---------------------------------------------------------------------------
+
 
 class PageTaskOperationTests(unittest.TestCase):
     def test_invalid_policy_raises(self):
@@ -87,8 +99,9 @@ class PageTaskOperationTests(unittest.TestCase):
             (ScratchSpec("q", "float32", (2,)),),
             (ScratchLifetime("q", 0, 0),),
         )
-        op = PageTaskOperation(_Policy(), _kernel, ready_window=4,
-                               scratch=scratch, pipeline_depth=2)
+        op = PageTaskOperation(
+            _Policy(), _kernel, ready_window=4, scratch=scratch, pipeline_depth=2
+        )
         self.assertEqual(op.ready_window, 4)
         self.assertEqual(op.pipeline_depth, 2)
         self.assertIs(op.scratch, scratch)
@@ -97,6 +110,7 @@ class PageTaskOperationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # TaskSpec validation
 # ---------------------------------------------------------------------------
+
 
 class TaskSpecTests(unittest.TestCase):
     def _source(self):
@@ -126,8 +140,7 @@ class TaskSpecTests(unittest.TestCase):
         op = MagicMock()
         op.consume_tile = lambda *_: None
         with self.assertRaisesRegex(ValueError, "reduce requires one source"):
-            TaskSpec("t", "reduce", (self._source(),), op,
-                     destination=self._source())
+            TaskSpec("t", "reduce", (self._source(),), op, destination=self._source())
 
     def test_reduce_with_multiple_sources_raises(self):
         op = MagicMock()
@@ -141,8 +154,7 @@ class TaskSpecTests(unittest.TestCase):
 
     def test_page_task_without_page_operation_raises(self):
         with self.assertRaisesRegex(ValueError, "page task requires"):
-            TaskSpec("t", "page", (self._source(),),
-                     MagicMock(), destination=self._source())
+            TaskSpec("t", "page", (self._source(),), MagicMock(), destination=self._source())
 
     def test_map_without_process_tile_raises(self):
         with self.assertRaisesRegex(TypeError, "StreamingOperation"):
@@ -163,15 +175,13 @@ class TaskSpecTests(unittest.TestCase):
         op = MagicMock()
         op.process_tile = MagicMock()
         with self.assertRaisesRegex(ValueError, "unsupported read_mode"):
-            TaskSpec("t", "map", (self._source(),), op,
-                     read_mode="unknown-mode")
+            TaskSpec("t", "map", (self._source(),), op, read_mode="unknown-mode")
 
     def test_duplicate_after_raises(self):
         op = MagicMock()
         op.process_tile = MagicMock()
         with self.assertRaisesRegex(ValueError, "duplicate"):
-            TaskSpec("t", "map", (self._source(),), op,
-                     after=("dep", "dep"))
+            TaskSpec("t", "map", (self._source(),), op, after=("dep", "dep"))
 
     def test_self_dependency_raises(self):
         op = MagicMock()
@@ -188,37 +198,32 @@ class TaskSpecTests(unittest.TestCase):
         desc = _descriptor_mock(kind="reduce")
         contract = _contract_mock([desc])
         with self.assertRaisesRegex(ValueError, "kind must match"):
-            TaskSpec("t", "map", (self._source(),), desc,
-                     adapter_contract=contract)
+            TaskSpec("t", "map", (self._source(),), desc, adapter_contract=contract)
 
     def test_adapter_input_count_mismatch_raises(self):
         desc = _descriptor_mock(kind="map", input_count=2)
         contract = _contract_mock([desc])
         with self.assertRaisesRegex(ValueError, "expects 2 input"):
-            TaskSpec("t", "map", (self._source(),), desc,
-                     adapter_contract=contract)
+            TaskSpec("t", "map", (self._source(),), desc, adapter_contract=contract)
 
     def test_adapter_contract_without_descriptor_raises(self):
         op = MagicMock()
         op.process_tile = MagicMock()
         contract = _contract_mock()
         with self.assertRaisesRegex(ValueError, "adapter_contract requires"):
-            TaskSpec("t", "map", (self._source(),), op,
-                     adapter_contract=contract)
+            TaskSpec("t", "map", (self._source(),), op, adapter_contract=contract)
 
     def test_adapter_descriptor_not_in_contract_raises(self):
         desc = _descriptor_mock(name="op-a")
         contract = _contract_mock([])  # empty operators list
         # Bypass from_adapter; construct directly with mismatched contract.
         with self.assertRaisesRegex(ValueError, "not exposed by adapter_contract"):
-            TaskSpec("t", "map", (self._source(),), desc,
-                     adapter_contract=contract)
+            TaskSpec("t", "map", (self._source(),), desc, adapter_contract=contract)
 
     def test_build_operation_adapter_path(self):
         desc = _descriptor_mock()
         contract = _contract_mock([desc])
-        task = TaskSpec("t", "map", (self._source(),), desc,
-                        adapter_contract=contract)
+        task = TaskSpec("t", "map", (self._source(),), desc, adapter_contract=contract)
         built = task.build_operation()
         self.assertIsNotNone(built)
 
@@ -238,6 +243,7 @@ class TaskSpecTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # TaskSpec.from_adapter
 # ---------------------------------------------------------------------------
+
 
 class FromAdapterTests(unittest.TestCase):
     def _source(self):
@@ -265,7 +271,11 @@ class FromAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "after_dependencies"):
             TaskSpec.from_adapter("u", contract, "op", (), destination=destination)
         task = TaskSpec.from_adapter(
-            "u", contract, "op", (), destination=destination,
+            "u",
+            contract,
+            "op",
+            (),
+            destination=destination,
             read_mode="after_dependencies",
         )
         self.assertEqual(task.kind, "update")
@@ -277,7 +287,11 @@ class FromAdapterTests(unittest.TestCase):
         contract = _contract_mock([desc])
         with self.assertRaisesRegex(ValueError, "expects 2 input"):
             TaskSpec.from_adapter(
-                "u", contract, "op", (), destination=self._source(),
+                "u",
+                contract,
+                "op",
+                (),
+                destination=self._source(),
                 read_mode="after_dependencies",
             )
 
@@ -293,6 +307,7 @@ class FromAdapterTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # BatchSpec validation
 # ---------------------------------------------------------------------------
+
 
 class BatchSpecTests(unittest.TestCase):
     def _task(self, task_id, after=()):

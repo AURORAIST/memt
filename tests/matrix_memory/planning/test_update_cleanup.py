@@ -1,7 +1,7 @@
 import pytest
 
 from memt_stack.matrix_memory import Runtime
-from memt_stack.matrix_memory.planning.update_runtime import _managed_owners
+from memt_stack.matrix_memory.planning.update.update_runtime import _managed_owners
 
 
 class OwnerTransaction:

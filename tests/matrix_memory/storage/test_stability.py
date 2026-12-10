@@ -4,9 +4,15 @@ from pathlib import Path
 
 import numpy as np
 
-from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, Region, ResourceBudget, Runtime
-from memt_stack.matrix_memory.errors import DataCorruption, ResourceBudgetExceeded
+from memt_stack.matrix_memory import (
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Region,
+    ResourceBudget,
+    Runtime,
+)
 from memt_stack.matrix_memory.core.metadata import PageKey, PageVersion
+from memt_stack.matrix_memory.errors import DataCorruption, ResourceBudgetExceeded
 from memt_stack.matrix_memory.storage.storage import (
     DiskStore,
     HostStore,
@@ -113,7 +119,6 @@ class MetadataBudgetTests(unittest.TestCase):
                 runtime.create_matrix(descriptor((4, 4), (2, 2)), source)
         finally:
             runtime.close()
-
 
     def test_shared_nodes_released_after_snapshot_gc(self):
         source = np.arange(16, dtype=np.float32)

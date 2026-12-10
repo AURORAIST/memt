@@ -80,9 +80,7 @@ class ConnectionTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 resolve_connection(
-                    parser.parse_args(
-                        ["--tokenizer", "/unused", "--model", "memt-nano", *extra]
-                    ),
+                    parser.parse_args(["--tokenizer", "/unused", "--model", "memt-nano", *extra]),
                     parser,
                 )
 
@@ -96,16 +94,12 @@ class UserTests(unittest.TestCase):
             model = UserMemory(directory, "alice", "http://server", "model2")
             self.assertEqual(len({user.path for user in (alice, bob, other, model)}), 4)
             with alice.locked():
-                session = SimpleNamespace(
-                    save_state=lambda: {"path": "confirmed.safetensors"}
-                )
+                session = SimpleNamespace(save_state=lambda: {"path": "confirmed.safetensors"})
                 alice.save(session)
                 self.assertEqual(alice.snapshot(), "confirmed.safetensors")
                 self.assertIsNone(bob.snapshot())
                 with self.assertRaisesRegex(ValueError, "already open"):
-                    with UserMemory(
-                        directory, "alice", "http://server", "model1"
-                    ).locked():
+                    with UserMemory(directory, "alice", "http://server", "model1").locked():
                         pass
             self.assertEqual(
                 UserMemory(directory, "alice", "http://server", "model1").snapshot(),
@@ -116,9 +110,7 @@ class UserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             user = UserMemory(directory, "alice", "http://server", "model")
             with user.locked():
-                user.save(
-                    SimpleNamespace(save_state=lambda: {"path": "old.safetensors"})
-                )
+                user.save(SimpleNamespace(save_state=lambda: {"path": "old.safetensors"}))
 
                 def fail():
                     raise RuntimeError("Publication unknown")
@@ -171,8 +163,7 @@ class UserTests(unittest.TestCase):
 class ExperimentTests(unittest.TestCase):
     def test_orders_keep_identical_user_workloads_and_exact_write_count(self):
         plans = [
-            build_tasks(4, 10, 0.25, order, 42)
-            for order in ("grouped", "round-robin", "random")
+            build_tasks(4, 10, 0.25, order, 42) for order in ("grouped", "round-robin", "random")
         ]
 
         def canonical(plan):
@@ -205,18 +196,14 @@ class ExperimentTests(unittest.TestCase):
 
     def test_percentiles_exclude_failed_operations_and_handle_no_reads(self):
         self.assertIsNone(statistics([])["p99_ms"])
-        stats = statistics(
-            [{"ok": True, "latency_ms": 10}, {"ok": False, "latency_ms": 1000}]
-        )
+        stats = statistics([{"ok": True, "latency_ms": 10}, {"ok": False, "latency_ms": 1000}])
         self.assertEqual(stats["p99_ms"], 10)
         self.assertEqual(stats["failed"], 1)
 
     def test_recall_excludes_substrings_other_users_and_truncation(self):
         codes = ["12345678", "87654321"]
         self.assertTrue(
-            score_recall({"answer": "12345678", "completed": True}, 0, codes)[
-                "recall_correct"
-            ]
+            score_recall({"answer": "12345678", "completed": True}, 0, codes)["recall_correct"]
         )
         for answer, completed in (
             ("912345678", True),
@@ -224,9 +211,7 @@ class ExperimentTests(unittest.TestCase):
             ("12345678", False),
         ):
             self.assertFalse(
-                score_recall({"answer": answer, "completed": completed}, 0, codes)[
-                    "recall_correct"
-                ]
+                score_recall({"answer": answer, "completed": completed}, 0, codes)["recall_correct"]
             )
 
     def test_capacity_failure_closes_only_created_sessions(self):
@@ -252,9 +237,7 @@ class ExperimentTests(unittest.TestCase):
         connection = SimpleNamespace(_http=lambda *a: {}, capabilities=lambda: {})
         args = SimpleNamespace(users=2, seed=42, write_repeats=1, memory_read="on")
         with (
-            patch(
-                "memt_stack.inference.client.multiuser.load_format", return_value=(None, None)
-            ),
+            patch("memt_stack.inference.client.multiuser.load_format", return_value=(None, None)),
             patch("memt_stack.inference.client.multiuser.make_client", return_value=connection),
             patch("memt_stack.inference.client.multiuser.MemTSession", Session),
         ):

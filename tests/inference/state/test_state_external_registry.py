@@ -42,8 +42,12 @@ class ExternalRegistryTests(unittest.TestCase):
         registry.reset(clone)
         self.assertEqual(copied.external_version, 2)
         self.assertFalse(copied.has_memory)
-        self.assertEqual(torch.count_nonzero(self.backend.objects[copied.external_slot.slot_id][0]).item(), 0)
-        self.assertEqual(torch.count_nonzero(self.backend.objects[record.external_slot.slot_id][0]).item(), 24)
+        self.assertEqual(
+            torch.count_nonzero(self.backend.objects[copied.external_slot.slot_id][0]).item(), 0
+        )
+        self.assertEqual(
+            torch.count_nonzero(self.backend.objects[record.external_slot.slot_id][0]).item(), 24
+        )
         registry.release(clone)
         registry.release(source)
         self.assertEqual(self.pool.free_slots, self.pool.capacity)
@@ -56,7 +60,9 @@ class ExternalRegistryTests(unittest.TestCase):
         self.assertIsNone(record.external_version)
         self.assertEqual(residency_status(record), ResidencyStatus.DESTINATION)
         op = registry.begin_write(handle)
-        self.assertEqual(residency_status(registry.inspect(handle)), ResidencyStatus.EXTERNAL_WRITE_PENDING)
+        self.assertEqual(
+            residency_status(registry.inspect(handle)), ResidencyStatus.EXTERNAL_WRITE_PENDING
+        )
         registry.cancel_write(handle, op)
         with self.assertRaises(SessionError):
             registry.mark_commit_applied(handle, operation=op)

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MemT 调度观测台</title>
+<style>
+  :root {
+    --bg: #0b0f16;
+    --panel: #121826;
+    --panel-2: #0f1521;
+    --line: #223049;
+    --text: #dbe4f3;
+    --muted: #7e8da6;
+    --accent: #4cc9f0;
+    --ok: #43d17a;
+    --warn: #f4b942;
+    --bad: #ef5a6f;
+    --violet: #9b8cff;
+    --orange: #ff9f43;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 600px at 20% -10%, #16243c 0%, var(--bg) 55%);
+    color: var(--text);
+    font: 13px/1.5 "SF Mono", "JetBrains Mono", Menlo, Consolas, "Noto Sans SC", monospace;
+    padding: 18px 22px 40px;
+  }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; letter-spacing: .8px; text-transform: uppercase; }
+  .topbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  .grid { display: grid; gap: 12px; }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+  .card { background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .label { color: var(--muted); font-size: 11px; letter-spacing: .6px; }
+  .card .value { font-size: 22px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .sub { color: var(--muted); font-size: 11px; margin-top: 2px; min-height: 15px; }
+  .card.accent .value { color: var(--accent); }
+  .card.ok .value { color: var(--ok); }
+  .card.warn .value { color: var(--warn); }
+  .card.bad .value { color: var(--bad); }
+  .row { display: grid; grid-template-columns: 1.25fr .9fr; gap: 12px; margin-bottom: 12px; }
+  .row.one { grid-template-columns: 1fr; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .hint { color: var(--muted); font-size: 11px; }
+  canvas { width: 100%; height: 150px; display: block; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 11px; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .gantt-wrap { overflow-x: auto; }
+  svg.gantt { display: block; min-width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #1a2436; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  td.num, th.num { text-align: right; }
+  .scroll { max-height: 260px; overflow: auto; }
+  .pill { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px; }
+  .pill.ok { color: var(--ok); border-color: #24603c; }
+  .pill.bad { color: var(--bad); border-color: #6b2630; }
+  .pill.warn { color: var(--warn); border-color: #6a5220; }
+  .empty { color: var(--muted); padding: 18px 4px; text-align: center; }
+  .bar { height: 6px; background: #1a2436; border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--violet)); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; }
+  .kv .k { color: var(--muted); }
+  .footer { color: var(--muted); font-size: 11px; margin-top: 14px; }
+  @media (max-width: 900px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>MemT 调度观测台</h1>
+    <span class="badge"><span id="statusDot" class="dot"></span><span id="statusText">连接中…</span></span>
+    <span class="badge">上游 <b id="upstreamUrl">-</b></span>
+    <span class="badge">epoch <span id="epoch">-</span></span>
+    <span class="badge">采样 <span id="tick">-</span></span>
+  </div>
+
+  <div class="grid cards" id="cards"></div>
+
+  <div class="row">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>并发与请求</h2>
+        <span class="hint">1s 采样 · 最近 <span id="winLabel">15</span> 分钟</span>
+      </div>
+      <canvas id="chartConcurrency" height="150"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>running</span>
+        <span><i style="background:var(--violet)"></i>waiting</span>
+        <span><i style="background:var(--ok)"></i>sessions</span>
+        <span><i style="background:var(--warn)"></i>active requests</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>槽位与缓存</h2>
+        <span class="hint">free / cached / total</span>
+      </div>
+      <canvas id="chartSlots" height="150"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--ok)"></i>mamba free</span>
+        <span><i style="background:var(--orange)"></i>mamba cached</span>
+        <span><i style="background:var(--accent)"></i>request slots free</span>
+        <span><i style="background:var(--bad)"></i>hicache pending</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="row one">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>逐请求时间线</h2>
+        <span class="hint">浅色=排队/接入，亮色=首字节后解码；仅代理模式可见</span>
+      </div>
+      <div class="gantt-wrap"><svg id="gantt" class="gantt" height="220"></svg></div>
+      <div class="legend">
+        <span><i style="background:#3a4b6b"></i>received → upstream</span>
+        <span><i style="background:var(--accent)"></i>upstream → first byte</span>
+        <span><i style="background:var(--ok)"></i>decode</span>
+        <span><i style="background:var(--bad)"></i>error</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="panel">
+      <h2>会话</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>session</th><th>tenant</th><th class="num">reqs</th><th class="num">active</th><th class="num">errors</th><th>last</th><th class="num">seen</th></tr></thead>
+          <tbody id="sessionBody"><tr><td colspan="7" class="empty">暂无经过代理的会话</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>生命周期事件</h2>
+      <div class="scroll"><div class="kv" id="lifecycle"><span class="empty">暂无数据</span></div></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="panel">
+      <h2>内存与图档位</h2>
+      <div class="kv" id="memoryKv"><span class="empty">暂无数据</span></div>
+    </div>
+    <div class="panel">
+      <h2>公平调度</h2>
+      <div id="fair"><div class="empty">未配置租户公平调度</div></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    只读观测进程，不修改 MemT 核心代码。指标来自 /memt/metrics 与 /v1/loads，逐请求时间线由透明代理测得。
+  </div>
+
+<script>
+const S = { summary: null, series: [], events: [], lastSeq: 0, sessions: [] };
+const $ = (id) => document.getElementById(id);
+const COLORS = { accent: '#4cc9f0', violet: '#9b8cff', ok: '#43d17a', warn: '#f4b942', bad: '#ef5a6f', orange: '#ff9f43', muted: '#7e8da6' };
+
+function fmtBytes(n) {
+  if (!n && n !== 0) return '-';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 2 : 0) + ' ' + units[i];
+}
+function fmtNum(n, digits = 0) {
+  if (n === null || n === undefined || Number.isNaN(n)) return '-';
+  return Number(n).toLocaleString('zh-CN', { maximumFractionDigits: digits });
+}
+function pct(a, b) { if (!b) return 0; return Math.max(0, Math.min(100, (a / b) * 100)); }
+function fmtDur(ms) {
+  if (ms === null || ms === undefined) return '-';
+  if (ms < 1000) return ms.toFixed(0) + 'ms';
+  return (ms / 1000).toFixed(2) + 's';
+}
+
+function renderCards() {
+  const g = (S.summary && S.summary.gauges) || {};
+  const c = (S.summary && S.summary.counters) || {};
+  const l = (S.summary && S.summary.loads) || {};
+  const cards = [
+    { label: '运行 / 等待', value: `${fmtNum(l.num_running_reqs)} / ${fmtNum(l.num_waiting_reqs)}`, cls: 'accent', sub: 'SGLang 调度队列' },
+    { label: '活跃请求', value: fmtNum(g.active_requests), cls: 'warn', sub: 'MemT forward 中' },
+    { label: '会话 / 状态', value: `${fmtNum(g.sessions)} / ${fmtNum(g.states)}`, cls: 'ok', sub: `${fmtNum(c.sessions_created)} 创建 · ${fmtNum(c.sessions_closed)} 关闭` },
+    { label: 'Mamba 槽位', value: `${fmtNum(g.mamba_slots_free)} 空闲`, cls: 'ok', sub: `cached ${fmtNum(g.mamba_slots_cached)} / total ${fmtNum(g.mamba_slots_total)}` },
+    { label: 'Token 占用', value: fmtNum((l.token_usage || 0) * 100, 1) + '%', cls: l.token_usage > 0.85 ? 'bad' : 'accent', sub: `used ${fmtNum(l.num_used_tokens)} / ${fmtNum(l.num_total_tokens)}` },
+    { label: 'HiCache GDN', value: fmtNum(g.hicache_pending) + ' pending', cls: g.hicache_pending > 0 ? 'warn' : 'ok', sub: `loads ${fmtNum(c.hicache_loads)} · backups ${fmtNum(c.hicache_backups)}` },
+    { label: 'Forward 计数', value: fmtNum(c.forward_total), cls: 'accent', sub: `${fmtNum(c.forward_tokens)} tokens · abort ${fmtNum(c.abort_total)}` },
+    { label: 'CUDA 显存', value: fmtBytes(g.worker_cuda_reserved_bytes), cls: 'violet', sub: `alloc ${fmtBytes(g.worker_cuda_allocated_bytes)}` },
+  ];
+  $('cards').innerHTML = cards.map(x => `
+    <div class="card ${x.cls}">
+      <div class="label">${x.label}</div>
+      <div class="value">${x.value}</div>
+      <div class="sub">${x.sub || ''}</div>
+    </div>`).join('');
+}
+
+function drawChart(canvas, series, config) {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.round(rect.width * dpr)) {
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = rect.width, h = rect.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!series.length) return;
+  const pad = { l: 34, r: 8, t: 8, b: 16 };
+  const max = Math.max(1, ...config.lines.flatMap(line => series.map(p => Number(p[line.key]) || 0)));
+  ctx.strokeStyle = '#1a2436';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (h - pad.t - pad.b) * i / 4;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillStyle = COLORS.muted; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+    ctx.fillText(fmtNum(max * (4 - i) / 4), pad.l - 5, y + 3);
+  }
+  const xOf = (i) => pad.l + (w - pad.l - pad.r) * (series.length === 1 ? 0.5 : i / (series.length - 1));
+  const yOf = (v) => h - pad.b - (h - pad.t - pad.b) * (Number(v) || 0) / max;
+  for (const line of config.lines) {
+    ctx.beginPath();
+    ctx.strokeStyle = COLORS[line.color];
+    ctx.lineWidth = 1.6;
+    series.forEach((p, i) => {
+      const x = xOf(i), y = yOf(p[line.key]);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+    const last = series[series.length - 1];
+    ctx.fillStyle = COLORS[line.color];
+    ctx.beginPath(); ctx.arc(xOf(series.length - 1), yOf(last[line.key]), 2.5, 0, Math.PI * 2); ctx.fill();
+  }
+  const first = series[0], last = series[series.length - 1];
+  ctx.fillStyle = COLORS.muted; ctx.font = '10px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(new Date(first.t * 1000).toLocaleTimeString('zh-CN', { hour12: false }), pad.l, h - 3);
+  ctx.textAlign = 'right';
+  ctx.fillText(new Date(last.t * 1000).toLocaleTimeString('zh-CN', { hour12: false }), w - pad.r, h - 3);
+}
+
+function renderCharts() {
+  const series = S.series;
+  drawChart($('chartConcurrency'), series, { lines: [
+    { key: 'running', color: 'accent' },
+    { key: 'waiting', color: 'violet' },
+    { key: 'sessions', color: 'ok' },
+    { key: 'active', color: 'warn' },
+  ]});
+  drawChart($('chartSlots'), series, { lines: [
+    { key: 'mamba_free', color: 'ok' },
+    { key: 'mamba_cached', color: 'orange' },
+    { key: 'request_free', color: 'accent' },
+    { key: 'hicache_pending', color: 'bad' },
+  ]});
+  if (series.length) {
+    const mins = Math.max(1, Math.round((series[series.length - 1].t - series[0].t) / 60));
+    $('winLabel').textContent = mins;
+  }
+}
+
+function renderGantt() {
+  const svg = $('gantt');
+  const events = S.events.filter(e => e.finished || e.first_byte || e.status);
+  if (!events.length) {
+    svg.innerHTML = '';
+    svg.setAttribute('height', 80);
+    svg.innerHTML = '<text x="50%" y="40" fill="#7e8da6" font-size="12" text-anchor="middle">代理模式启动后，转发到上游的请求会出现在这里</text>';
+    return;
+  }
+  const lanes = [...new Set(events.map(e => e.session || e.tenant || 'anonymous'))];
+  const laneH = 26, padL = 140, padT = 24, padR = 14;
+  const width = Math.max(svg.parentElement.clientWidth - 4, 700);
+  const t1 = Math.max(...events.map(e => e.finished || e.received));
+  const t0 = Math.min(...events.map(e => e.received));
+  const span = Math.max(0.05, t1 - t0);
+  const xOf = (t) => padL + (width - padL - padR) * (t - t0) / span;
+  svg.setAttribute('height', padT + lanes.length * laneH + 26);
+  svg.setAttribute('viewBox', `0 0 ${width} ${padT + lanes.length * laneH + 26}`);
+  const parts = [];
+  // 网格与时间刻度
+  for (let i = 0; i <= 4; i++) {
+    const x = padL + (width - padL - padR) * i / 4;
+    const t = t0 + span * i / 4;
+    parts.push(`<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT + lanes.length * laneH}" stroke="#1a2436"/>`);
+    parts.push(`<text x="${x}" y="14" fill="#7e8da6" font-size="10" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${new Date(t * 1000).toLocaleTimeString('zh-CN', { hour12: false })}</text>`);
+  }
+  lanes.forEach((lane, idx) => {
+    const y = padT + idx * laneH;
+    parts.push(`<text x="6" y="${y + 15}" fill="#9aa8c0" font-size="11">${escapeHtml(String(lane).slice(0, 18))}</text>`);
+    parts.push(`<line x1="${padL}" y1="${y + laneH - 4}" x2="${width - padR}" y2="${y + laneH - 4}" stroke="#141c2b"/>`);
+  });
+  for (const e of events) {
+    const idx = lanes.indexOf(e.session || e.tenant || 'anonymous');
+    const y = padT + idx * laneH + 4;
+    const start = xOf(e.received);
+    const sent = e.upstream_sent ? xOf(e.upstream_sent) : start;
+    const first = e.first_byte ? xOf(e.first_byte) : sent;
+    const end = xOf(e.finished || e.received);
+    const err = !!e.error || (e.status && e.status >= 400);
+    parts.push(`<rect x="${start}" y="${y}" width="${Math.max(1, sent - start)}" height="14" fill="#3a4b6b" rx="2"><title>排队 ${fmtDur((e.upstream_sent - e.received) * 1000)}</title></rect>`);
+    parts.push(`<rect x="${sent}" y="${y}" width="${Math.max(1, first - sent)}" height="14" fill="${COLORS.accent}" rx="2"><title>等到首字节 ${fmtDur((e.first_byte - e.upstream_sent) * 1000)}</title></rect>`);
+    if (e.first_byte) {
+      parts.push(`<rect x="${first}" y="${y}" width="${Math.max(1, end - first)}" height="14" fill="${err ? COLORS.bad : COLORS.ok}" rx="2"><title>${e.path} ${e.status || ''} 总耗时 ${fmtDur((e.finished - e.received) * 1000)}</title></rect>`);
+    } else if (err) {
+      parts.push(`<rect x="${start}" y="${y}" width="${Math.max(2, end - start)}" height="14" fill="${COLORS.bad}" rx="2"/>`);
+    }
+  }
+  svg.innerHTML = parts.join('');
+}
+
+function renderSessions() {
+  const rows = [...S.sessions].sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0)).slice(0, 60);
+  if (!rows.length) {
+    $('sessionBody').innerHTML = '<tr><td colspan="7" class="empty">暂无经过代理的会话</td></tr>';
+    return;
+  }
+  const now = Date.now() / 1000;
+  $('sessionBody').innerHTML = rows.map(s => {
+    const age = s.last_seen ? Math.max(0, now - s.last_seen) : null;
+    return `<tr>
+      <td>${escapeHtml(s.session || '-')}</td>
+      <td>${escapeHtml(s.tenant || '-')}</td>
+      <td class="num">${fmtNum(s.requests)}</td>
+      <td class="num">${s.active ? `<span class="pill warn">${s.active}</span>` : '0'}</td>
+      <td class="num">${s.errors ? `<span class="pill bad">${s.errors}</span>` : '0'}</td>
+      <td>${escapeHtml(s.last_path || '-')} ${s.last_status ? `<span class="pill ${s.last_status < 400 ? 'ok' : 'bad'}">${s.last_status}</span>` : ''}</td>
+      <td class="num">${age === null ? '-' : age.toFixed(1) + 's前'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderLifecycle() {
+  const events = (S.summary && S.summary.lifecycle) || {};
+  const keys = Object.keys(events).sort();
+  const el = $('lifecycle');
+  if (!keys.length) { el.innerHTML = '<span class="empty">暂无数据</span>'; return; }
+  el.innerHTML = keys.map(k => `<span class="k">${k}</span><span>${fmtNum(events[k])}</span>`).join('');
+}
+
+function renderMemory() {
+  const g = (S.summary && S.summary.gauges) || {};
+  const c = (S.summary && S.summary.counters) || {};
+  const rows = [
+    ['GPU 状态槽位', `${fmtNum(g.gpu_slots_free)} / ${fmtNum(g.gpu_slots_total)} 空闲`],
+    ['GPU 页', `${fmtNum(g.gpu_pages_free)} / ${fmtNum(g.gpu_pages_total)} 空闲`],
+    ['请求槽位', `${fmtNum(g.request_slots_free)} / ${fmtNum(g.request_slots_total)} 空闲`],
+    ['GDN 状态', `${fmtBytes(g.gpu_state_allocated_bytes)} · ${fmtNum(g.states)} states`],
+    ['HiCache 主机占用', `${fmtBytes(g.hicache_host_payload_bytes)} / ${fmtBytes(g.hicache_host_budget_bytes)}`],
+    ['Ledger 峰值', fmtBytes(g.ledger_peak_bytes)],
+    ['HBM 字节秒', `${fmtNum(g.hbm_byte_seconds, 1)} / 物理 ${fmtNum(g.physical_hbm_byte_seconds, 1)}`],
+    ['Prefix 缓存 token', fmtNum(g.prefix_cached_tokens)],
+    ['事务', `open ${fmtNum(g.open_transactions)} · begun ${fmtNum(c.transactions_begun)}`],
+    ['转储 / 保留', `pending ${fmtNum(g.pending_transfers)} · retired ${fmtNum(g.retired_states)} · pinned ${fmtNum(g.pinned_slots)}`],
+  ];
+  $('memoryKv').innerHTML = rows.map(([k, v]) => `<span class="k">${k}</span><span>${v}</span>`).join('');
+}
+
+function renderFair() {
+  const fair = S.summary && S.summary.fair;
+  const el = $('fair');
+  if (!fair) { el.innerHTML = '<div class="empty">未配置租户公平调度</div>'; return; }
+  const keys = Object.keys(fair).sort();
+  el.innerHTML = `<div class="kv">${keys.map(k => `<span class="k">${k}</span><span>${fmtNum(fair[k], 1)}</span>`).join('')}</div>`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json();
+}
+
+async function tick() {
+  try {
+    const [summary, series, events, sessions] = await Promise.all([
+      fetchJson('/api/summary'),
+      fetchJson('/api/series?limit=900'),
+      fetchJson('/api/events?since=' + S.lastSeq),
+      fetchJson('/api/sessions'),
+    ]);
+    S.summary = summary;
+    S.series = (series.series || []).map(p => ({
+      t: p.t,
+      running: p.loads && p.loads.num_running_reqs || 0,
+      waiting: p.loads && p.loads.num_waiting_reqs || 0,
+      sessions: p.gauges && p.gauges.sessions || 0,
+      active: p.gauges && p.gauges.active_requests || 0,
+      mamba_free: p.gauges && p.gauges.mamba_slots_free || 0,
+      mamba_cached: p.gauges && p.gauges.mamba_slots_cached || 0,
+      request_free: p.gauges && p.gauges.request_slots_free || 0,
+      hicache_pending: p.gauges && p.gauges.hicache_pending || 0,
+    }));
+    if (events.events && events.events.length) {
+      S.events.push(...events.events);
+      S.lastSeq = Math.max(S.lastSeq, ...events.events.map(e => e.seq || 0));
+      if (S.events.length > 800) S.events = S.events.slice(-800);
+    }
+    S.sessions = sessions.sessions || [];
+    const up = summary.upstream || {};
+    $('statusDot').className = 'dot ' + (up.ok ? 'ok' : 'bad');
+    $('statusText').textContent = up.ok ? `正常 · ${up.latency_ms}ms` : `上游异常${up.error ? ' · ' + up.error : ''}`;
+    $('upstreamUrl').textContent = up.url || '-';
+    $('epoch').textContent = (summary.capabilities && summary.capabilities.epoch || '-').slice(0, 8);
+    $('tick').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    renderCards(); renderCharts(); renderGantt(); renderSessions(); renderLifecycle(); renderMemory(); renderFair();
+  } catch (err) {
+    $('statusDot').className = 'dot bad';
+    $('statusText').textContent = '看板后端异常: ' + err.message;
+  }
+}
+
+tick();
+setInterval(tick, 1000);
+window.addEventListener('resize', () => { renderCharts(); renderGantt(); });
+</script>
+</body>
+</html>

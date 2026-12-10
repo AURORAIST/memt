@@ -18,9 +18,7 @@ class ResidentAddressTests(unittest.TestCase):
     device = "cpu"
 
     def setUp(self):
-        self.pages = PageManager(
-            {(2, 2): 8, (3, 3): 2}, max_bytes=5000, device=self.device
-        )
+        self.pages = PageManager({(2, 2): 8, (3, 3): 2}, max_bytes=5000, device=self.device)
         self.refs = [self.pages.allocate((2, 2)) for _ in range(5)]
 
     def tearDown(self):
@@ -88,9 +86,7 @@ class BatchAddressCudaTests(unittest.TestCase):
         self.segments = self.runtime.segments
         self.adapter = DynamicMatrixAdapter((4, 4))
         self.segments.create("x", self.adapter.contract, {"matrix": torch.ones(4, 4)})
-        self.segments.create(
-            "y", self.adapter.contract, {"matrix": torch.full((4, 4), 2.0)}
-        )
+        self.segments.create("y", self.adapter.contract, {"matrix": torch.full((4, 4), 2.0)})
         self.keys = [key for key, _ in self.adapter.contract.matrices[0].tiles()]
 
     def tearDown(self):
@@ -106,19 +102,15 @@ class BatchAddressCudaTests(unittest.TestCase):
 
     def test_batched_current_pointers_and_padding_gather_exact_values(self):
         with self.segments.snapshot("x") as x, self.segments.snapshot("y") as y:
-            readers = [
-                MatrixBindings(self.segments, snap, AccessPlan()) for snap in (x, y)
-            ]
+            readers = [MatrixBindings(self.segments, snap, AccessPlan()) for snap in (x, y)]
             try:
-                table = MatrixBatchBindings(
-                    [readers[0], None, readers[1]]
-                ).read_page_table(self.keys, "cuda")
+                table = MatrixBatchBindings([readers[0], None, readers[1]]).read_page_table(
+                    self.keys, "cuda"
+                )
                 result = self.gather(table)
                 torch.testing.assert_close(
                     result.cpu(),
-                    torch.tensor([1.0, 0.0, 2.0])[:, None, None, None].expand(
-                        3, 4, 2, 2
-                    ),
+                    torch.tensor([1.0, 0.0, 2.0])[:, None, None, None].expand(3, 4, 2, 2),
                     rtol=0,
                     atol=0,
                 )
@@ -133,16 +125,14 @@ class BatchAddressCudaTests(unittest.TestCase):
             try:
                 old_table = original.read_page_table(self.keys, "cuda")
                 for publish, fill in [(False, 9.0), (True, 3.0)]:
-                    with self.runtime.transactions.begin(
-                        "x", UpdatePlan((full,))
-                    ) as tx:
+                    with self.runtime.transactions.begin("x", UpdatePlan((full,))) as tx:
                         writer = MatrixBindings(
                             self.segments, tx.base, AccessPlan(writes=(full,)), tx
                         )
                         try:
-                            table = MatrixBatchBindings(
-                                [original], [writer]
-                            ).write_page_table(self.keys, "cuda")
+                            table = MatrixBatchBindings([original], [writer]).write_page_table(
+                                self.keys, "cuda"
+                            )
                             for key in self.keys:
                                 self.pages._view(tx.owned[key]).fill_(fill)
                             torch.testing.assert_close(
@@ -186,9 +176,7 @@ class BatchAddressCudaTests(unittest.TestCase):
 
         event = Completion()
         with self.segments.snapshot("x") as snapshot:
-            binding = MatrixBindings(
-                self.segments, snapshot, AccessPlan(), completion=event
-            )
+            binding = MatrixBindings(self.segments, snapshot, AccessPlan(), completion=event)
             table = binding.read_page_table(self.keys, "cuda")
             self.segments.drop("x")
             binding.close()

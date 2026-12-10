@@ -39,8 +39,9 @@ def descriptor(dtype="float32", *, size=2, page=1):
 @contextmanager
 def executor_for(backend, *, capacity=2048, executor_type=StreamingExecutor):
     pool = DevicePool(capacity, backend=backend, alignment=256 if backend is None else 1)
-    runtime = Runtime(64, device_pool=pool, device_cache_bytes=min(32, capacity),
-                      owns_device_pool=True)
+    runtime = Runtime(
+        64, device_pool=pool, device_cache_bytes=min(32, capacity), owns_device_pool=True
+    )
     try:
         with executor_type(runtime) as executor:
             yield runtime, executor
@@ -61,15 +62,21 @@ class Step9CorrectnessTests(unittest.TestCase):
                 source = runtime.create_matrix(descriptor(), [1.0004, 1.0004])
                 other = runtime.create_matrix(descriptor(), [0.0004, 0.0004])
                 output_desc = descriptor("float16")
-                added = executor.transform((source, other), AddOperation(), output_descriptor=output_desc)
-                affine = executor.transform(source, AffineOperation(1.0, 0.0004),
-                                            output_descriptor=output_desc)
+                added = executor.transform(
+                    (source, other), AddOperation(), output_descriptor=output_desc
+                )
+                affine = executor.transform(
+                    source, AffineOperation(1.0, 0.0004), output_descriptor=output_desc
+                )
                 expected = (source.read() + other.read()).astype(np.float16)
                 for result in (added, affine):
                     np.testing.assert_array_equal(result.handle.read(), expected)
                     self.assertEqual(result.report.workspace_bytes_per_tile, 4)
 
-        with self.make_executor(BytearrayDeviceBackend(), capacity=14 * self.depth - 1) as (runtime, executor):
+        with self.make_executor(BytearrayDeviceBackend(), capacity=14 * self.depth - 1) as (
+            runtime,
+            executor,
+        ):
             source = runtime.create_matrix(descriptor(), [1.0004] * 2)
             other = runtime.create_matrix(descriptor(), [0.0004] * 2)
             with self.assertRaises(StreamingPlanError):
@@ -82,11 +89,17 @@ class Step9CorrectnessTests(unittest.TestCase):
                 left = runtime.create_matrix(descriptor("int32"), [16777217, -16777217])
                 right = runtime.create_matrix(descriptor(), [0.25, 0.25])
                 output_desc = descriptor("float64")
-                added = executor.transform((left, right), AddOperation(), output_descriptor=output_desc)
+                added = executor.transform(
+                    (left, right), AddOperation(), output_descriptor=output_desc
+                )
                 np.testing.assert_array_equal(added.handle.read(), [16777217.25, -16777216.75])
                 scale = 1 + 2**-40
-                mapped = executor.transform(right, AffineOperation(scale, 0.0), output_descriptor=output_desc)
-                np.testing.assert_array_equal(mapped.handle.read(), right.read().astype("float64") * scale)
+                mapped = executor.transform(
+                    right, AffineOperation(scale, 0.0), output_descriptor=output_desc
+                )
+                np.testing.assert_array_equal(
+                    mapped.handle.read(), right.read().astype("float64") * scale
+                )
 
     def test_integer_affine_preserves_low_bits_and_wraps_signed_overflow(self):
         data = [2**53, 2**63 - 1]
@@ -156,6 +169,7 @@ class Step9CorrectnessTests(unittest.TestCase):
 
                 original_snapshot = left.snapshot
                 with ThreadPoolExecutor(max_workers=1) as writer:
+
                     def snapshot_then_try_to_publish():
                         snapshot = original_snapshot()
                         writer.submit(publish_if_unlocked).result(timeout=5)
@@ -185,22 +199,30 @@ class Step9CorrectnessTests(unittest.TestCase):
             for destination in (None, source):
                 with self.subTest(existing=destination is not None):
                     with patch.object(StagingStore, "close", close_then_fail):
-                        result = executor.transform(source, AffineOperation(2, 0),
-                                                    destination=destination)
+                        result = executor.transform(
+                            source, AffineOperation(2, 0), destination=destination
+                        )
                     self.assertTrue(result.report.committed)
                     self.assertEqual(result.report.commit_generation, 1)
-                    self.assertIn("injected staging cleanup failure", result.report.cleanup_errors[0])
+                    self.assertIn(
+                        "injected staging cleanup failure", result.report.cleanup_errors[0]
+                    )
                     np.testing.assert_array_equal(result.handle.read(), [2, 4])
 
     def test_commit_failure_before_cas_preserves_old_root(self):
         with self.make_executor(BytearrayDeviceBackend()) as (runtime, executor):
             source = runtime.create_matrix(descriptor(), [1, 2])
             original_root = runtime.object_store.get(source.object_id).published_manifest_id
-            with patch.object(runtime.object_store, "compare_and_swap_root",
-                              side_effect=OSError("injected publish failure")):
+            with patch.object(
+                runtime.object_store,
+                "compare_and_swap_root",
+                side_effect=OSError("injected publish failure"),
+            ):
                 with self.assertRaisesRegex(OSError, "injected publish failure"):
                     executor.transform(source, AffineOperation(2, 0), destination=source)
-            self.assertEqual(runtime.object_store.get(source.object_id).published_manifest_id, original_root)
+            self.assertEqual(
+                runtime.object_store.get(source.object_id).published_manifest_id, original_root
+            )
             np.testing.assert_array_equal(source.read(), [1, 2])
 
     def test_second_tile_kernel_failure_rolls_back_on_each_backend(self):
@@ -215,7 +237,8 @@ class Step9CorrectnessTests(unittest.TestCase):
                 source = runtime.create_matrix(descriptor(), [1, 2])
                 with source.snapshot() as original:
                     with self.assertRaisesRegex(
-                        (RuntimeError, StreamingExecutionError), "failure after second tile kernel submission",
+                        (RuntimeError, StreamingExecutionError),
+                        "failure after second tile kernel submission",
                     ):
                         executor.transform(source, FailSecondTile(2, 1), destination=source)
                     with source.snapshot() as after:

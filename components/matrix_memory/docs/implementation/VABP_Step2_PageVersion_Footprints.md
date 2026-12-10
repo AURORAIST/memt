@@ -5,7 +5,7 @@
 
 ## 1. What changed
 
-Added `memt_stack.matrix_memory.planning.footprint` with four pieces:
+Added `memt_stack.matrix_memory.planning.batch.footprint` with four pieces:
 
 - `BatchBindings`: captures one admission Snapshot per distinct source MemoryObject for tasks using `read_mode="batch_snapshot"`, under the Runtime metadata lock.
 - `ObjectReadFootprint`: retains the Snapshot, descriptor, and the existing immutable `PageMap.entries` tuple. It does not build a second list of all Pages.

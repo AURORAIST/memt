@@ -38,9 +38,7 @@ from tests.inference.matrix.adapters import (
 
 class MatrixManagementTests(unittest.TestCase):
     def setUp(self):
-        self.pages = PageManager(
-            {(2, 2): 40, (3, 4): 20}, max_bytes=20000, scratch_bytes=1024
-        )
+        self.pages = PageManager({(2, 2): 40, (3, 4): 20}, max_bytes=20000, scratch_bytes=1024)
         self.runtime = MatrixRuntime(self.pages)
         self.segments = self.runtime.segments
         self.addCleanup(self.cleanup)
@@ -94,9 +92,7 @@ class MatrixManagementTests(unittest.TestCase):
                 LocalUpdate(Region("matrix", 2, 3, 2, 4), torch.full((1, 2), 9.0)),
             )
             self.assertEqual(
-                self.segments.active["b"].table.get(
-                    next(iter(b.contract.matrices[0].tiles()))[0]
-                ),
+                self.segments.active["b"].table.get(next(iter(b.contract.matrices[0].tiles()))[0]),
                 untouched,
             )
             self.runtime.execute("c", c, Append(0, torch.full((2, 4), 3.0)))
@@ -146,9 +142,7 @@ class MatrixManagementTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Incomplete"):
                 transaction.commit()
         self.assertIs(self.segments.active["x"], old)
-        with patch.object(
-            self.pages, "copy", side_effect=RuntimeError("injected COW failure")
-        ):
+        with patch.object(self.pages, "copy", side_effect=RuntimeError("injected COW failure")):
             with self.assertRaisesRegex(RuntimeError, "COW failure"):
                 self.runtime.execute(
                     "x",
@@ -177,12 +171,8 @@ class MatrixManagementTests(unittest.TestCase):
         adapter = DynamicMatrixAdapter((2, 2))
         pages = PageManager({(2, 2): 2}, max_bytes=528)
         runtime = MatrixRuntime(pages)
-        runtime.segments.create(
-            "source", adapter.contract, {"matrix": torch.ones(2, 2)}
-        )
-        runtime.segments.create(
-            "target", adapter.contract, {"matrix": torch.zeros(2, 2)}
-        )
+        runtime.segments.create("source", adapter.contract, {"matrix": torch.ones(2, 2)})
+        runtime.segments.create("target", adapter.contract, {"matrix": torch.zeros(2, 2)})
         old = runtime.segments.active["target"]
         region = adapter.contract.matrices[0].region
         step = MatrixStep(runtime, AccessPlan((region,), (region,)))
@@ -206,12 +196,8 @@ class MatrixManagementTests(unittest.TestCase):
         adapter = DynamicMatrixAdapter((2, 2))
         pages = PageManager({(2, 2): 3}, max_bytes=792)
         runtime = MatrixRuntime(pages)
-        runtime.segments.create(
-            "source", adapter.contract, {"matrix": torch.ones(2, 2)}
-        )
-        runtime.segments.create(
-            "target", adapter.contract, {"matrix": torch.zeros(2, 2)}
-        )
+        runtime.segments.create("source", adapter.contract, {"matrix": torch.ones(2, 2)})
+        runtime.segments.create("target", adapter.contract, {"matrix": torch.zeros(2, 2)})
         old = runtime.segments.active["target"]
         region = adapter.contract.matrices[0].region
         step = MatrixStep(runtime, AccessPlan((region,), (region,)))
@@ -251,9 +237,7 @@ class MatrixManagementTests(unittest.TestCase):
         try:
             step.add_writer("text", "text", UpdatePlan((region,)))
             keys = tuple(key for key, _ in adapter.contract.matrices[0].tiles())
-            batch = step.bindings(
-                ("text", None, -1), ("text", None, -1)
-            )
+            batch = step.bindings(("text", None, -1), ("text", None, -1))
             reads = batch.read_page_table(keys, "cpu")
             writes = batch.write_page_table(keys, "cpu")
             self.assertEqual(tuple(reads.shape), (3, len(keys)))
@@ -293,9 +277,7 @@ class MatrixManagementTests(unittest.TestCase):
 
         adapter = DynamicMatrixAdapter()
         self.create("x", adapter, torch.ones(4, 4))
-        with patch.object(
-            PageTable, "items", side_effect=AssertionError("full table scan")
-        ):
+        with patch.object(PageTable, "items", side_effect=AssertionError("full table scan")):
             self.runtime.execute(
                 "x",
                 adapter,
@@ -316,9 +298,7 @@ class MatrixManagementTests(unittest.TestCase):
 
     def test_failed_fence_retains_then_recovers_physical_page(self):
         ref = self.pages.allocate((2, 2))
-        with patch.object(
-            self.pages, "fence", side_effect=RuntimeError("cannot confirm")
-        ):
+        with patch.object(self.pages, "fence", side_effect=RuntimeError("cannot confirm")):
             self.pages.release(ref)
         self.assertIn(ref, self.pages.records)
         self.assertEqual(self.pages.metrics()["quarantined_pages"], 1)
@@ -379,9 +359,7 @@ class MatrixManagementTests(unittest.TestCase):
         self.assertEqual(self.runtime.execute("x", adapter, None), {"matrix": 4.0})
         from memt_stack.inference.runtime.matrix.execution import MatrixBindings
 
-        bindings = MatrixBindings(
-            self.segments, self.segments.active["x"], AccessPlan()
-        )
+        bindings = MatrixBindings(self.segments, self.segments.active["x"], AccessPlan())
         with self.assertRaisesRegex(ValueError, "declared"):
             bindings.read(adapter.contract.matrices[0].region)
 
@@ -437,9 +415,7 @@ class MatrixManagementTests(unittest.TestCase):
 class MatrixContractTests(unittest.TestCase):
     def test_rectangular_edges_and_layout_identity(self):
         descriptor = MatrixDescriptor("x", (5, 7), (3, 4))
-        self.assertEqual(
-            [r.shape for _, r in descriptor.tiles()], [(3, 4), (3, 3), (2, 4), (2, 3)]
-        )
+        self.assertEqual([r.shape for _, r in descriptor.tiles()], [(3, 4), (3, 3), (2, 4), (2, 3)])
         for shape in ((-1, 4), (True, 4), (3,)):
             with self.assertRaises(ValueError):
                 MatrixDescriptor("x", shape, (2, 2))
@@ -460,9 +436,7 @@ class MatrixContractTests(unittest.TestCase):
 
     def test_dependency_cycles_and_scratch_budget(self):
         with self.assertRaises(ValueError):
-            AccessPlan(
-                stages=(ExecutionStage("a", ("b",)), ExecutionStage("b", ("a",)))
-            )
+            AccessPlan(stages=(ExecutionStage("a", ("b",)), ExecutionStage("b", ("a",))))
         with self.assertRaises(MemoryError):
             PageManager({(2, 2): 2}, max_bytes=527)
 

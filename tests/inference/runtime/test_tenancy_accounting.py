@@ -1,13 +1,18 @@
 """U2-A: aggregate shared usage, independent of ticket release ordering."""
+
+import random
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
-import random
 from threading import Barrier
 
 import pytest
 
 from memt_stack.inference.runtime.tenancy import (
-    Resource, ResourceTicket, TenantPool, TenantQuota, TenantQuotaError,
+    Resource,
+    ResourceTicket,
+    TenantPool,
+    TenantQuota,
+    TenantQuotaError,
 )
 
 
@@ -21,9 +26,16 @@ class Clock:
 def pool(clock=None):
     return TenantPool(
         {Resource.HBM: 300, Resource.HOST: 300},
-        quotas=[TenantQuota(t, ((Resource.HBM, 100), (Resource.HOST, 100)),
-                            borrow_limit_bytes=200, borrow_timeout_seconds=5)
-                for t in ("a", "b")], clock=clock,
+        quotas=[
+            TenantQuota(
+                t,
+                ((Resource.HBM, 100), (Resource.HOST, 100)),
+                borrow_limit_bytes=200,
+                borrow_timeout_seconds=5,
+            )
+            for t in ("a", "b")
+        ],
+        clock=clock,
     )
 
 
@@ -46,8 +58,7 @@ def check(p, live):
 @pytest.mark.parametrize("order", list(permutations(range(3))))
 def test_all_release_orders(order):
     p = pool()
-    amounts = [{"hbm": 80, "host": 20}, {"hbm": 50, "host": 90},
-               {"hbm": 30, "host": 10}]
+    amounts = [{"hbm": 80, "host": 20}, {"hbm": 50, "host": 90}, {"hbm": 30, "host": 10}]
     tickets = [p.admit("a", x) for x in amounts]
     live = [("a", x, t) for x, t in zip(amounts, tickets)]
     check(p, live)

@@ -137,9 +137,7 @@ class PagedDeviceTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             bucket.validate(pages[0])
         self.assertEqual(torch.count_nonzero(pool.read_layer(fresh.slot_id, 2)), 0)
-        report = plan_capacity(
-            shapes, sessions=2, inflight_commits=1, state_layout="paged"
-        )
+        report = plan_capacity(shapes, sessions=2, inflight_commits=1, state_layout="paged")
         self.assertEqual(report.gpu_bytes, pool.nbytes)
         self.assertEqual(report.gpu_pages, 12)
         for lease in (fresh, *leases[1:]):

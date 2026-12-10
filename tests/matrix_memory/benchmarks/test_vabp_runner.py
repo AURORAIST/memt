@@ -1,4 +1,5 @@
 """CPU control checks; never interpret these timings as GPU performance."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,10 +14,11 @@ class VABPRunnerTests(unittest.TestCase):
         for pattern in ("cyclic", "grouped", "unique", "capacity-fit"):
             with self.subTest(pattern=pattern):
                 workload = Workload(pattern, page_bytes=4096, tiles=16)
-                samples = {mode: run_sample(workload, mode, commit="cpu-control")
-                           for mode in MODES}
-                counts = {mode: sample["execution_counters"]["upload_count"]
-                          for mode, sample in samples.items()}
+                samples = {mode: run_sample(workload, mode, commit="cpu-control") for mode in MODES}
+                counts = {
+                    mode: sample["execution_counters"]["upload_count"]
+                    for mode, sample in samples.items()
+                }
                 for sample in samples.values():
                     self.assertTrue(sample["output_verified"])
                     self.assertIsNone(sample["physical_h2d_bytes"])

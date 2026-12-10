@@ -1,23 +1,26 @@
-"""Experimental batch planning layer. Not part of the Stable public API."""
+# 实验性批量规划层：按 batch（VABP）、live（活跃页调度）与 update（动态更新）分组。
 
-from .executor import (
+from .batch import (
+    BatchBindings,
     BatchExecutionError,
     BatchExecutionResult,
+    BatchSpec,
+    ObjectReadFootprint,
+    PageTaskOperation,
     PageTaskResult,
+    PageVersionFootprint,
+    PlanReport,
+    TaskFootprint,
+    TaskSpec,
+    TileScratch,
+    TileScratchAdmission,
     VABPExecutor,
+    VABPPlanner,
+    VersionAwareCostModel,
     execute_batch,
 )
-from .footprint import (
-    BatchBindings,
-    ObjectReadFootprint,
-    PageVersionFootprint,
-    TaskFootprint,
-    VersionAwareCostModel,
-)
-from .live_tasks import LiveTaskChoice, LiveTaskReport, TaskWindowBlocked
-from .task import BatchSpec, PageTaskOperation, TaskSpec
-from .tile_scratch import TileScratch, TileScratchAdmission
-from .vabp import PlanReport, VABPPlanner
+from .live import LiveTaskChoice, LiveTaskReport, TaskWindowBlocked
+from .update import UpdateAdmission, UpdateResult, UpdateSpec, execute_update
 
 __all__ = [
     "BatchBindings",
@@ -36,8 +39,12 @@ __all__ = [
     "TaskWindowBlocked",
     "TileScratch",
     "TileScratchAdmission",
+    "UpdateAdmission",
+    "UpdateResult",
+    "UpdateSpec",
     "VABPExecutor",
     "VABPPlanner",
     "VersionAwareCostModel",
     "execute_batch",
+    "execute_update",
 ]

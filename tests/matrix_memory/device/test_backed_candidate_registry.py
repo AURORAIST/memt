@@ -1,4 +1,5 @@
 """R7.1/2 resource ownership, without enabling transaction adoption."""
+
 import unittest
 from unittest.mock import patch
 
@@ -7,8 +8,12 @@ import numpy as np
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.device.residency import _BackedCandidateKey
 from memt_stack.matrix_memory.errors import DeviceBufferReleased, DeviceOutOfMemory, DevicePoolBusy
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.resource_availability import observe_resources
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning.live.resource_availability import observe_resources
 
 
 class Identity:
@@ -39,8 +44,10 @@ class BackedCandidateRegistryTests(unittest.TestCase):
     def test_transfer_preserves_allocation_and_invalidates_producer_handle(self):
         key, old = self.retain(0)
         record = self.manager._backed_candidates[key]
-        self.assertEqual((record.buffer.allocation_id, record.buffer.generation),
-                         (old.allocation_id, old.generation))
+        self.assertEqual(
+            (record.buffer.allocation_id, record.buffer.generation),
+            (old.allocation_id, old.generation),
+        )
         self.assertEqual(record.buffer.read(), bytes([1]) * 16)
         self.assertEqual(self.pool.stats().total_allocations, 1)
         self.assertEqual(self.manager.stats().resident_bytes, 0)
@@ -70,8 +77,9 @@ class BackedCandidateRegistryTests(unittest.TestCase):
                 self.assertFalse(foreign.closed)
         self.retain(0)
         with self.pool.allocate(8) as duplicate:
-            self.assertFalse(self.manager._try_retain_backed(
-                _BackedCandidateKey("tx", (0,), 2), duplicate))
+            self.assertFalse(
+                self.manager._try_retain_backed(_BackedCandidateKey("tx", (0,), 2), duplicate)
+            )
             self.assertFalse(duplicate.closed)
 
     def test_reclaim_oldest_before_published_replica(self):

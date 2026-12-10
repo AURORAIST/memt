@@ -33,9 +33,7 @@ class AsyncTransferTests(TransferTestCase):
             lambda: self.gpu.zero_slot(self.gpu_lease),
             lambda: self.host.zero_slot(self.host_lease),
             lambda: self.gpu.copy_slot(self.gpu_lease, self.gpu_lease),
-            lambda: copy_host_to_host(
-                self.host, self.host_lease, self.host, self.host_lease
-            ),
+            lambda: copy_host_to_host(self.host, self.host_lease, self.host, self.host_lease),
         ):
             with self.assertRaises(SessionError):
                 action()
@@ -43,9 +41,7 @@ class AsyncTransferTests(TransferTestCase):
         self.assertEqual(residency_status(record), ResidencyStatus.GPU_CLEAN)
         self.assertEqual(self.engine.active_transfers, 0)
         for layer, tensor in self.gpu.storage.items():
-            torch.testing.assert_close(
-                tensor[0].cpu(), self.host.storage[layer][0], rtol=0, atol=0
-            )
+            torch.testing.assert_close(tensor[0].cpu(), self.host.storage[layer][0], rtol=0, atol=0)
         self.assertTrue(self.engine.poll(ticket))
         self.assertTrue(self.engine.wait(ticket))
         self.assertEqual(record.operation_sequence, 1)
@@ -82,9 +78,7 @@ class AsyncTransferTests(TransferTestCase):
             record, self.host, self.gpu, self.gpu_lease, consumer_stream=consumer
         )
         with torch.cuda.stream(consumer):
-            observed = {
-                layer: tensor[0].clone() for layer, tensor in self.gpu.storage.items()
-            }
+            observed = {layer: tensor[0].clone() for layer, tensor in self.gpu.storage.items()}
         consumer.synchronize()
         for layer in observed:
             torch.testing.assert_close(
@@ -112,12 +106,8 @@ class AsyncTransferTests(TransferTestCase):
         first_record = self.host_record()
         other_host = self.host.take_slot()
         other_gpu = self.gpu.take_slot()
-        second_record = StateRecord(
-            StateHandle(1), host_slot=other_host, host_version=0
-        )
-        first = self.engine.submit_h2d(
-            first_record, self.host, self.gpu, self.gpu_lease
-        )
+        second_record = StateRecord(StateHandle(1), host_slot=other_host, host_version=0)
+        first = self.engine.submit_h2d(first_record, self.host, self.gpu, self.gpu_lease)
         second = self.engine.submit_h2d(second_record, self.host, self.gpu, other_gpu)
         self.assertEqual(self.engine.active_transfers, 2)
         self.engine.close()
@@ -186,9 +176,7 @@ class AsyncTransferTests(TransferTestCase):
         # A low-level transfer descriptor must protect its physical allocation
         # even from an unrelated code path holding the same GPU lease.
         descriptor = StateRecord(StateHandle(99), gpu_slot=lease, gpu_version=0)
-        ticket = self.engine.submit_d2h(
-            descriptor, self.gpu, self.host, self.host_lease
-        )
+        ticket = self.engine.submit_d2h(descriptor, self.gpu, self.host, self.host_lease)
         with self.assertRaises(SessionError):
             registry.resolve(handle)
         with self.assertRaises(SessionError):

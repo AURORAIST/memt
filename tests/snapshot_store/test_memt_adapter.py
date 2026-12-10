@@ -70,9 +70,7 @@ class MemtAdapterTest(unittest.TestCase):
 
         reopened = self.open_store()
         for layer, expected in layers(7).items():
-            np.testing.assert_array_equal(
-                reopened.load("durable.safetensors")[layer], expected
-            )
+            np.testing.assert_array_equal(reopened.load("durable.safetensors")[layer], expected)
 
     def test_empty_snapshot_stores_no_group(self):
         store = self.open_store()
@@ -98,9 +96,7 @@ class MemtAdapterTest(unittest.TestCase):
         with self.assertRaises(SnapshotConflict):
             store.save("same.safetensors", layers(2))
 
-        np.testing.assert_array_equal(
-            store.load("same.safetensors")[1], layers(1)[1]
-        )
+        np.testing.assert_array_equal(store.load("same.safetensors")[1], layers(1)[1])
 
     def test_overwrite_replaces_content(self):
         store = self.open_store()

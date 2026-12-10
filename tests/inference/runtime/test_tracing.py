@@ -61,9 +61,7 @@ class TracingTests(unittest.TestCase):
         ]
         self.assertEqual(layers, list(LAYERS) * 2)
         begins = [
-            attributes
-            for name, attributes in self.recorded.spans
-            if name == "memt.step.begin"
+            attributes for name, attributes in self.recorded.spans if name == "memt.step.begin"
         ]
         self.assertEqual([value["rids"] for value in begins], [1, 1])
         self.assertEqual([value["graph"] for value in begins], [False, False])

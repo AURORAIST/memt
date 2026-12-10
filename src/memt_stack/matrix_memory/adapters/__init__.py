@@ -10,8 +10,8 @@ from ..execution.page_output_plan import (
     PageTilePlan,
     ReadRegion,
 )
-from ..planning.tile_scratch import TileScratch
-from ..planning.update_compiler import PageTransition, UpdateSpec
+from ..planning.batch.tile_scratch import TileScratch
+from ..planning.update.update_compiler import PageTransition, UpdateSpec
 from .conformance import (
     ConformanceCheck,
     ConformanceReport,
@@ -44,6 +44,6 @@ __all__ = [
 def __getattr__(name):
     # Keep result import lazy: update_runtime itself imports the adapter SPI.
     if name == "UpdateResult":
-        from ..planning.update_runtime import UpdateResult
+        from ..planning.update.update_runtime import UpdateResult
         return UpdateResult
     raise AttributeError(name)

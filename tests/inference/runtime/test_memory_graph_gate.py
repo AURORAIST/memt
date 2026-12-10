@@ -2,8 +2,9 @@
 
 import unittest
 
-from tests.inference.runtime.test_mixed_workload import evidence
 from tools.mixed_workload import compare_memory_graph
+
+from tests.inference.runtime.test_mixed_workload import evidence
 
 
 def pair():
@@ -45,9 +46,7 @@ class MemoryGraphGateTests(unittest.TestCase):
 
     def test_missing_memory_layer_is_rejected(self):
         left, right = pair()
-        right["cells"][0]["profile"]["allocation"]["memory_graph"][
-            "prepared_layers"
-        ].pop()
+        right["cells"][0]["profile"]["allocation"]["memory_graph"]["prepared_layers"].pop()
         with self.assertRaises(ValueError):
             compare_memory_graph(left, right)
 
@@ -65,9 +64,7 @@ class MemoryGraphGateTests(unittest.TestCase):
 
     def test_unbounded_metadata_is_rejected(self):
         left, right = pair()
-        right["cells"][0]["profile"]["allocation"]["memory_graph"][
-            "host_metadata_buffers"
-        ] = 3
+        right["cells"][0]["profile"]["allocation"]["memory_graph"]["host_metadata_buffers"] = 3
         with self.assertRaisesRegex(ValueError, "fixed bound"):
             compare_memory_graph(left, right)
 

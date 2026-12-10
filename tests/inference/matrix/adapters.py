@@ -91,9 +91,7 @@ class DynamicMatrixAdapter:
         if isinstance(request, LocalUpdate):
             writes = (request.region,)
         elif isinstance(request, SparseUpdate):
-            writes = tuple(
-                Region("matrix", r, r + 1, c, c + 1) for r, c in request.coordinates
-            )
+            writes = tuple(Region("matrix", r, r + 1, c, c + 1) for r, c in request.coordinates)
         elif isinstance(request, Append):
             rows, columns = old.shape
             if request.axis == 0 and request.value.shape[1] == columns:

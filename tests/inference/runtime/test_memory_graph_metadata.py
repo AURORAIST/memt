@@ -129,9 +129,7 @@ class MemoryGraphMetadataTests(unittest.TestCase):
             _matrix_adapters={3: SimpleNamespace(_keys=(0, 1))},
         )
         native_copy = target.copy_
-        target.copy_ = lambda *a, **kw: (_ for _ in ()).throw(
-            RuntimeError("injected copy failure")
-        )
+        target.copy_ = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("injected copy failure"))
         with (
             patch(
                 "memt_stack.inference.runtime.execution.memory_graph.torch.cuda.current_stream",

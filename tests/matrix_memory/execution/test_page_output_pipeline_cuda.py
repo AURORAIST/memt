@@ -6,6 +6,7 @@ Run on a CUDA-enabled PyTorch host:
 These tests are intentionally skipped on CPU-only hosts. A skip is not CUDA
 acceptance; retain_backed_outputs remains opt-in until these tests pass on GPU.
 """
+
 import unittest
 
 import numpy as np
@@ -16,9 +17,12 @@ except ImportError:
     torch = None
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
 from memt_stack.matrix_memory.execution.page_output_pipeline import execute_page_output_pipeline
-
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
 
 CUDA_AVAILABLE = torch is not None and torch.cuda.is_available()
 
@@ -109,8 +113,9 @@ class DualSlotPipelineCandidateCudaTests(unittest.TestCase):
                         self.assertEqual(lease.allocation_generation, generation)
                         actual = lease.view()
                         expected_page = torch.as_tensor(
-                            expected[coordinate[0] * page_elements:
-                                     (coordinate[0] + 1) * page_elements],
+                            expected[
+                                coordinate[0] * page_elements : (coordinate[0] + 1) * page_elements
+                            ],
                             device="cuda:0",
                         )
                         torch.testing.assert_close(actual, expected_page, rtol=0, atol=0)
@@ -144,11 +149,11 @@ class DualSlotPipelineCandidateCudaTests(unittest.TestCase):
                     if tile.coordinate == (2,):
                         raise ValueError("R7.5 CUDA injected third-Tile failure")
 
-                with self.assertRaisesRegex(
-                    ValueError, "R7.5 CUDA injected third-Tile failure"
-                ):
+                with self.assertRaisesRegex(ValueError, "R7.5 CUDA injected third-Tile failure"):
                     execute_page_output_pipeline(
-                        tx, plan, fail_third,
+                        tx,
+                        plan,
+                        fail_third,
                         coordinates=((0,), (1,), (2,), (3,)),
                     )
 

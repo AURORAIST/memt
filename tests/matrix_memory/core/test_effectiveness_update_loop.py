@@ -27,7 +27,7 @@ class EffectivenessUpdateLoopTests(unittest.TestCase):
         run = _run_numpy(8, 256, "update-loop", 2)
 
         self.assertEqual(run["status"], "ok")
-        self.assertAlmostEqual(run["detail"]["sum"], float(2 ** 3 - 1))
+        self.assertAlmostEqual(run["detail"]["sum"], float(2**3 - 1))
 
 
 if __name__ == "__main__":

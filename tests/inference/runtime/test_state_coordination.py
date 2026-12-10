@@ -1,13 +1,20 @@
+import random
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-import random
+
 import pytest
 
-from memt_stack.inference.runtime.tenancy import TenantQuota, TenantQuotaError
 from memt_stack.inference.runtime.state_coordination import (
-    Owner, AllocationKey, PreparedReceipt, RetirementReceipt, PhysicalLedger,
-    CostProfile, Operation, StateCoordinator, ZERO,
+    AllocationKey,
+    CostProfile,
+    Operation,
+    Owner,
+    PhysicalLedger,
+    PreparedReceipt,
+    RetirementReceipt,
+    StateCoordinator,
 )
+from memt_stack.inference.runtime.tenancy import TenantQuota
 
 
 def owner(t="a", tx="tx"):
@@ -19,11 +26,19 @@ def work(n=0, h2d=0, cleanup=0):
 
 
 def coordinator(**kwargs):
-    quotas = [TenantQuota(t, (("hbm", 40), ("host", 40), ("ssd", 40)),
-                          borrow_limit_bytes=180) for t in ("a", "b")]
-    return StateCoordinator({"hbm": 200, "host": 200, "ssd": 200}, quotas,
-                            CostProfile("test", (1,) * 8), quantum=20, max_cost=80,
-                            pinned_bytes=60, **kwargs)
+    quotas = [
+        TenantQuota(t, (("hbm", 40), ("host", 40), ("ssd", 40)), borrow_limit_bytes=180)
+        for t in ("a", "b")
+    ]
+    return StateCoordinator(
+        {"hbm": 200, "host": 200, "ssd": 200},
+        quotas,
+        CostProfile("test", (1,) * 8),
+        quantum=20,
+        max_cost=80,
+        pinned_bytes=60,
+        **kwargs,
+    )
 
 
 def prepared(p, o, n=20, pool="hbm", role="window", pinned=False):
@@ -101,9 +116,11 @@ def test_wrong_receipt_retirement_and_stale_id():
     p = coordinator().physical
     k, key = prepared(p, owner())
     p.request_retirement(k)
-    for receipt in (RetirementReceipt(k, owner("b"), key, True),
-                    RetirementReceipt(k, owner(), AllocationKey("hbm", "epoch", "wrong", 1), True),
-                    RetirementReceipt(k, owner(), key, False)):
+    for receipt in (
+        RetirementReceipt(k, owner("b"), key, True),
+        RetirementReceipt(k, owner(), AllocationKey("hbm", "epoch", "wrong", 1), True),
+        RetirementReceipt(k, owner(), key, False),
+    ):
         with pytest.raises(RuntimeError):
             p.retire(receipt)
     r = RetirementReceipt(k, owner(), key, True)
@@ -128,7 +145,7 @@ def test_duplicate_allocation_freezes_and_preserves_claim():
 
 def test_active_byte_ns_counts_once():
     now = [0]
-    p = PhysicalLedger({"hbm":100}, [TenantQuota("a", (("hbm",100),))], clock=lambda: now[0])
+    p = PhysicalLedger({"hbm": 100}, [TenantQuota("a", (("hbm", 100),))], clock=lambda: now[0])
     k, key = prepared(p, owner(), 20, role="resident")
     p.hold(k, owner())
     now[0] = 5
@@ -161,7 +178,7 @@ def test_grant_predebit_actual_cost_and_no_retirement_before_fence():
         c.settle(g)
     r = release(c, g, claim, key)
     assert r.credits == 35 and c.snapshot()["deficit"]["a"] == -15
-    assert c.snapshot()["service"] == {"a":35}
+    assert c.snapshot()["service"] == {"a": 35}
     with pytest.raises(RuntimeError):
         c.settle(g)
 
@@ -180,13 +197,14 @@ def test_aggregate_rounding_and_out_of_order_confirm():
         c.finish(g, fenced=True)
     c.confirm(g, 0, work(2, 2))
     c.finish(g, fenced=True)
-    assert release(c, g, k, key).work == work(3,5)
+    assert release(c, g, k, key).work == work(3, 5)
 
 
 def test_start_cancel_race():
     c = coordinator()
     g, k, key = grant(c, op())
     barrier = Barrier(2)
+
     def start():
         barrier.wait()
         try:
@@ -194,9 +212,11 @@ def test_start_cancel_race():
             return True
         except RuntimeError:
             return False
+
     def cancel():
         barrier.wait()
         return c.cancel(g)
+
     with ThreadPoolExecutor(2) as executor:
         a = executor.submit(start)
         b = executor.submit(cancel)
@@ -269,27 +289,30 @@ def test_fairness_all_intervals_and_fast_refill():
     c = coordinator()
     extrema = [0, 0]
     for i in range(300):
-        ops = [op(t, i * 2 + j, work(80)) for j,t in enumerate(("a", "b"))]
+        ops = [op(t, i * 2 + j, work(80)) for j, t in enumerate(("a", "b"))]
         selected = c.choose(ops)
         k, key = prepared(c.physical, selected.owner)
         g = c.authorize(selected, [k], revalidated=True)
         c.start(g)
         c.submit(g, 0, work(80))
-        c.confirm(g, 0, work(rng.randint(1,80)))
+        c.confirm(g, 0, work(rng.randint(1, 80)))
         c.finish(g, fenced=True)
         release(c, g, k, key)
         s = c.snapshot()
         assert all(-79 <= d <= 20 for d in s["deficit"].values())
-        diff = s["service"].get("a",0) - s["service"].get("b",0)
-        extrema = [min(extrema[0],diff), max(extrema[1],diff)]
+        diff = s["service"].get("a", 0) - s["service"].get("b", 0)
+        extrema = [min(extrema[0], diff), max(extrema[1], diff)]
         assert extrema[1] - extrema[0] <= 2 * (20 + 80 - 1)
 
 
 def test_debt_survives_inactive_and_refill():
     c = coordinator()
-    g,k,key = grant(c,op(upper=work(80)))
-    c.start(g); c.submit(g,0,work(80)); c.confirm(g,0,work(80)); c.finish(g,fenced=True)
-    release(c,g,k,key)
+    g, k, key = grant(c, op(upper=work(80)))
+    c.start(g)
+    c.submit(g, 0, work(80))
+    c.confirm(g, 0, work(80))
+    c.finish(g, fenced=True)
+    release(c, g, k, key)
     assert c.snapshot()["deficit"]["a"] == -60
     assert c.choose([]) is None
     assert c.snapshot()["deficit"]["a"] == -60
@@ -303,7 +326,8 @@ def test_repeated_abandon_bounded():
     c = coordinator(max_zero=2)
     a = op()
     for _ in range(2):
-        c.choose([a]); c.abandon(a)
+        c.choose([a])
+        c.abandon(a)
     with pytest.raises(RuntimeError):
         c.choose([a])
 
@@ -323,7 +347,7 @@ def test_abandon_requires_compensation_and_never_debits():
 
 def test_event_bound_and_conflicting_receipt_are_not_refunded():
     c = coordinator(max_events=1)
-    g,k,key = grant(c, op())
+    g, k, key = grant(c, op())
     c.start(g)
     assert c.submit(g, 0, work(50))
     with pytest.raises(RuntimeError, match="event budget"):
@@ -342,15 +366,24 @@ def test_u2_backing_tickets_follow_actual_pack_lifetime():
     from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 
     desc = MatrixDescriptor("float32", (4,), (2,), LayoutDescriptor("c", (0,)))
-    budget = ResourceBudget(device_bytes=512, host_payload_bytes=4096,
-                            pinned_bytes=0, storage_bytes=128, cached_metadata_entries=1024)
+    budget = ResourceBudget(
+        device_bytes=512,
+        host_payload_bytes=4096,
+        pinned_bytes=0,
+        storage_bytes=128,
+        cached_metadata_entries=1024,
+    )
     with Runtime.open(device="cpu", budget=budget) as rt:
         host = rt.page_store.cache.capacity_bytes
         c = StateCoordinator(
             {"hbm": 512, "host": host, "ssd": 128},
-            [TenantQuota("a", (("ssd", 32), ("host", 16))),
-             TenantQuota("b", (("ssd", 32), ("host", 16)))],
-            CostProfile("backing", (1,) * 8), quantum=16, max_cost=128,
+            [
+                TenantQuota("a", (("ssd", 32), ("host", 16))),
+                TenantQuota("b", (("ssd", 32), ("host", 16))),
+            ],
+            CostProfile("backing", (1,) * 8),
+            quantum=16,
+            max_cost=128,
         )
         rt.configure_backing_tenants(
             {tenant: {"host": host, "ssd": 128} for tenant in ("a", "b")},
@@ -391,3 +424,241 @@ def test_frozen_backing_refuses_new_cache_ticket_without_blocking_read_fallback(
     with pytest.raises(RuntimeError, match="backing admission blocked"):
         p.admit_backing("a", "ssd", 8)
     assert not any(p.snapshot()["backing_commitments"].values())
+
+
+def test_resident_query_grant_keeps_claim_and_rejects_foreign_tenant():
+    c = coordinator()
+    p = c.physical
+    backing = Owner("a", "residency", "1", "immutable-page", "worker", "page-residency", "pv", "pv")
+    claim, key = prepared(p, backing, role="resident")
+    for tenant in ("b", "a"):
+        reader = Owner(
+            tenant, "session", "1", "query", "worker", "native-query-resident", "state", "request"
+        )
+        request = Operation(reader, tenant, "manifest", "pv", work(4), 0)
+        c.choose((request,))
+        if tenant == "b":
+            with pytest.raises(RuntimeError, match="resident grant binding"):
+                c.authorize_resident(request, claim, version_id="pv", revalidated=True)
+            c.abandon(request)
+            continue
+        with pytest.raises(RuntimeError, match="resident grant binding"):
+            c.authorize_resident(request, claim, version_id="wrong", revalidated=True)
+        g = c.authorize_resident(request, claim, version_id="pv", revalidated=True)
+        with pytest.raises(RuntimeError, match="still in use"):
+            p.request_retirement(claim)
+        c.start(g)
+        c.submit(g, 0, work(4))
+        c.confirm(g, 0, work(4))
+        c.finish(g, fenced=True)
+        assert c.settle(g).work == work(4)
+    assert p.snapshot()["roles"][("hbm", "resident")] == 20
+    p.request_retirement(claim)
+    p.retire(RetirementReceipt(claim, backing, key, True))
+    assert p.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def test_update_grant_detaches_resident_input_but_retires_window():
+    c = coordinator()
+    p = c.physical
+    backing = Owner("a", "residency", "1", "immutable-page", "worker", "page-residency", "pv", "pv")
+    resident, resident_key = prepared(p, backing, role="resident")
+    update = Owner("a", "session", "1", "tx", "worker", "native-update", "state", "request")
+    request = Operation(update, "update", "manifest", "tile", work(4, 16), 0)
+    c.choose((request,))
+    window, window_key = prepared(p, update)
+    with pytest.raises(RuntimeError, match="invalid update resident input"):
+        c.authorize(request, (window,), revalidated=True, resident_inputs=(("wrong", resident),))
+    g = c.authorize(request, (window,), revalidated=True, resident_inputs=(("pv", resident),))
+    c.start(g)
+    c.submit(g, 0, work(4, 16))
+    c.confirm(g, 0, work(4))
+    c.finish(g, fenced=True)
+    p.retire(RetirementReceipt(window, update, window_key, True))
+    assert c.settle(g).work == work(4)
+    assert p.snapshot()["roles"][("hbm", "resident")] == 20
+    p.request_retirement(resident)
+    p.retire(RetirementReceipt(resident, backing, resident_key, True))
+    assert p.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def group_op(tenant, tx, sequence):
+    o = Owner(
+        tenant,
+        "session-" + tx,
+        "inc",
+        tx,
+        "worker",
+        "native-update",
+        "state-" + tx,
+        "request-" + tx,
+    )
+    return Operation(o, tx, "snapshot-" + tx, "tile", work(12), sequence)
+
+
+def prepare_group(c):
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    assert group.operations == (a, b)
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    grants = group.authorize({a: ((x,), (), (), True), b: ((y,), (), (), True)})
+    return group, grants, ((x, xkey), (y, ykey))
+
+
+def test_two_grants_independent_events_and_shared_ledger():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    assert a.grant_id != b.grant_id
+    assert c.snapshot()["effective"] == {"a": 8, "b": 8}
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 40
+    with pytest.raises(RuntimeError):
+        c.choose([op()])
+    with pytest.raises(RuntimeError):
+        c.start(a)
+    group.start()
+    group.submit(a, 0, work(12))
+    group.submit(b, 0, work(12))
+    group.confirm(b, 0, work(7))
+    group.finish(b, fenced=True)
+    c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    assert group.settle(b).credits == 7
+    assert c.snapshot()["group"]["tx-a"]["state"] == "started"
+    assert c.snapshot()["group"]["tx-a"]["pending_events"][0][1] is None
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 20
+    group.confirm(a, 0, work(3))
+    group.finish(a, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.operation.owner, xkey, True))
+    assert group.settle(a).credits == 3
+    assert c.snapshot()["state"] == "idle"
+    assert c.snapshot()["service"] == {"a": 3, "b": 7}
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+    with pytest.raises(RuntimeError):
+        group.settle(a)
+
+
+def test_group_authorization_is_atomic_and_compensates():
+    c = coordinator()
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    with pytest.raises(RuntimeError):
+        group.authorize({a: ((x,), (), (), True), b: ((x,), (), (), True)})
+    with pytest.raises(RuntimeError):
+        group.authorize({a: ((x,), (), (), True), b: ((y,), (), (), False)})
+    assert c.physical._claims[x].grant is None
+    assert c.physical._claims[y].grant is None
+    with pytest.raises(RuntimeError):
+        group.start()
+    with pytest.raises(RuntimeError):
+        group.abandon()
+    for o, key, allocation in ((a.owner, x, xkey), (b.owner, y, ykey)):
+        c.physical.request_retirement(key)
+        c.physical.retire(RetirementReceipt(key, o, allocation, True))
+    group.abandon()
+    assert c.snapshot()["state"] == "idle"
+
+
+def test_group_unknown_work_quarantines_both_lanes():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    group.start()
+    group.submit(a, 0, work(12))
+    group.submit(b, 0, work(12))
+    with pytest.raises(RuntimeError, match="completion not confirmed"):
+        group.finish(a, fenced=False)
+    assert c.snapshot()["unknown"] and c.snapshot()["frozen"]
+    assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] == 40
+    assert c.physical._claims[x].grant == a.grant_id
+    assert c.physical._claims[y].grant == b.grant_id
+    with pytest.raises(RuntimeError):
+        group.submit(b, 1, work(1))
+    with pytest.raises(RuntimeError):
+        c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    with pytest.raises(RuntimeError):
+        c.choose([op()])
+
+
+def test_group_cancel_one_started_lane_and_settle_other():
+    c = coordinator()
+    group, (a, b), ((x, xkey), (y, ykey)) = prepare_group(c)
+    group.start()
+    group.submit(a, 0, work(12))
+    assert not group.cancel(a)
+    with pytest.raises(RuntimeError):
+        group.submit(a, 1, work(1))
+    group.submit(b, 0, work(12))
+    group.confirm(a, 0, work(2))
+    group.finish(a, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.operation.owner, xkey, True))
+    assert group.settle(a).cancelled
+    group.confirm(b, 0, work(12))
+    group.finish(b, fenced=True)
+    c.physical.retire(RetirementReceipt(y, b.operation.owner, ykey, True))
+    assert not group.settle(b).cancelled
+    assert c.snapshot()["service"] == {"a": 2, "b": 12}
+
+
+def test_group_selection_respects_same_tenant_predebit_and_transaction_identity():
+    c = coordinator()
+    a, b, d = (group_op("a", "tx-a", 0), group_op("a", "tx-b", 1), group_op("b", "tx-a", 2))
+    # Distinct operations may refer to the same transaction; the test must
+    # not accidentally exercise the separate duplicate operation-ID guard.
+    with pytest.raises(ValueError, match="duplicate group operation"):
+        c.choose_group((a, b, d))
+    d = Operation(d.owner, "other-op-same-transaction", d.snapshot, d.scope, d.upper, d.sequence)
+    group = c.choose_group((a, b, d))
+    assert group.operations == (a, b)
+    assert c.snapshot()["effective"]["a"] == -4
+    group.abandon()
+
+
+def test_group_candidate_authorization_is_exact_and_lane_local():
+    c = coordinator()
+    a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
+    group = c.choose_group((a, b))
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    ax, axkey = prepared(c.physical, a.owner, role="candidate")
+    by, bykey = prepared(c.physical, b.owner, role="candidate")
+    ga, gb = group.authorize({a: ((x,), (), (ax,), True), b: ((y,), (), (by,), True)})
+    assert not c.candidate_is_authorized(ax, a.owner)
+    group.start()
+    assert c.candidate_is_authorized(ax, a.owner)
+    assert c.candidate_is_authorized(by, b.owner)
+    assert not c.candidate_is_authorized(ax, b.owner)
+    assert not c.candidate_is_authorized(x, a.owner)
+    group.submit(ga, 0, work(12))
+    group.confirm(ga, 0, work(12))
+    group.finish(ga, fenced=True)
+    assert not c.candidate_is_authorized(ax, a.owner)
+    assert c.candidate_is_authorized(by, b.owner)
+    c.physical.retire(RetirementReceipt(x, a.owner, xkey, True))
+    c.physical.request_retirement(ax)
+    c.physical.retire(RetirementReceipt(ax, a.owner, axkey, True))
+    group.settle(ga)
+    group.submit(gb, 0, work(12))
+    group.confirm(gb, 0, work(12))
+    group.finish(gb, fenced=True)
+    assert not c.candidate_is_authorized(by, b.owner)
+    c.physical.retire(RetirementReceipt(y, b.owner, ykey, True))
+    c.physical.request_retirement(by)
+    c.physical.retire(RetirementReceipt(by, b.owner, bykey, True))
+    group.settle(gb)
+    assert c.snapshot()["state"] == "idle"
+    assert c.physical.snapshot()["pools"]["hbm"]["active"] == 0
+
+
+def test_group_candidate_authorization_rejects_unknown_lane():
+    c = coordinator()
+    a = group_op("a", "tx-a", 0)
+    group = c.choose_group((a,))
+    x, _ = prepared(c.physical, a.owner)
+    ax, _ = prepared(c.physical, a.owner, role="candidate")
+    (ga,) = group.authorize({a: ((x,), (), (ax,), True)})
+    group.start()
+    assert c.candidate_is_authorized(ax, a.owner)
+    group.submit(ga, 0, work(12))
+    group.unknown(ga)
+    assert not c.candidate_is_authorized(ax, a.owner)

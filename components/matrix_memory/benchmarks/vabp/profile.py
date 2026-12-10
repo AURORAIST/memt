@@ -1,8 +1,8 @@
 """One isolated CUPTI run; never mix profiler latency with timing samples."""
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from .runner import MODES, git_sha, run_sample
 from .schema import save_sample

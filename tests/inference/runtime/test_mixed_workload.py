@@ -59,9 +59,7 @@ class MixedWorkloadTests(unittest.TestCase):
             ("write_mostly", 15),
         ]:
             events = schedule(label)
-            self.assertEqual(
-                sum(e["operation"] == "commit" for e in events), expected_writes
-            )
+            self.assertEqual(sum(e["operation"] == "commit" for e in events), expected_writes)
             self.assertEqual({e["session"] for e in events}, set(range(4)))
 
     def test_waves_preserve_order_exclusive_sessions_and_commit_admission(self):
@@ -148,9 +146,7 @@ class MixedWorkloadTests(unittest.TestCase):
             run["cells"] = run["cells"][:1]
         with self.assertRaisesRegex(ValueError, "Missing or duplicate"):
             compare(left, right)
-        self.assertTrue(
-            compare(left, right, workloads=["read_mostly"])["query_tokens_exact"]
-        )
+        self.assertTrue(compare(left, right, workloads=["read_mostly"])["query_tokens_exact"])
         for workloads in ([], ["unknown"], ["read_mostly", "read_mostly"]):
             with self.assertRaisesRegex(ValueError, "Invalid declared"):
                 compare(left, right, workloads=workloads)
@@ -158,8 +154,6 @@ class MixedWorkloadTests(unittest.TestCase):
     def test_host_wall_deltas_cannot_hide_reset_counters(self):
         before = dict(host_call_wall_us={"begin": dict(calls=2, wall_us=10.0)})
         after = dict(host_call_wall_us={"begin": dict(calls=3, wall_us=12.0)})
-        self.assertEqual(
-            host_call_delta(before, after)["begin"], dict(calls=1, wall_us=2.0)
-        )
+        self.assertEqual(host_call_delta(before, after)["begin"], dict(calls=1, wall_us=2.0))
         with self.assertRaisesRegex(ValueError, "went backwards"):
             host_call_delta(after, before)

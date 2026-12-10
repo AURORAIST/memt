@@ -5,7 +5,11 @@ from threading import Event
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    LayoutDescriptor, MatrixDescriptor, PageVersion, Region, Runtime,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    PageVersion,
+    Region,
+    Runtime,
 )
 from memt_stack.matrix_memory.errors import PageVersionNotFound, SnapshotClosed, TransactionConflict
 
@@ -33,9 +37,7 @@ class PageLifecycleTests(unittest.TestCase):
         owns = snapshot is None
         try:
             manifest = self.runtime.manifest_store.get_manifest(snap.manifest_id)
-            segment = self.runtime.manifest_store.get_segment(
-                manifest.segment_version_id
-            )
+            segment = self.runtime.manifest_store.get_segment(manifest.segment_version_id)
             return [version_id for _, version_id in segment.page_map.entries]
         finally:
             if owns:
@@ -43,9 +45,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_snapshot_is_a_gc_root_until_closed(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         old_snapshot = handle.snapshot()
         old_ids = self._page_ids(handle, old_snapshot)
 
@@ -57,9 +57,7 @@ class PageLifecycleTests(unittest.TestCase):
         report = self.runtime.collect_garbage()
         self.assertEqual(report.manifests_removed, 0)
         self.assertEqual(report.page_versions_reclaimed, 0)
-        self.assertTrue(
-            all(self.runtime.page_version_store.get(pid) for pid in old_ids)
-        )
+        self.assertTrue(all(self.runtime.page_version_store.get(pid) for pid in old_ids))
         np.testing.assert_array_equal(handle.read(snapshot=old_snapshot), original)
 
         old_snapshot.close()
@@ -71,17 +69,13 @@ class PageLifecycleTests(unittest.TestCase):
         self.assertEqual(self.runtime.manifest_store.segment_count(), 1)
         self.assertEqual(self.runtime.page_version_store.count(), 4)
         np.testing.assert_array_equal(handle.read(), replacement)
-        self.assertEqual(
-            self.runtime.collect_garbage().page_versions_reclaimed, 0
-        )
+        self.assertEqual(self.runtime.collect_garbage().page_versions_reclaimed, 0)
         with self.assertRaises(SnapshotClosed):
             handle.read(snapshot=old_snapshot)
 
     def test_cow_shared_pages_survive_gc_but_replaced_page_is_reclaimed(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         old_snapshot = handle.snapshot()
         old_ids = self._page_ids(handle, old_snapshot)
 
@@ -102,9 +96,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_page_lease_defers_gc_until_last_lease_closes(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         old_snapshot = handle.snapshot()
         lease = handle.lease_page((0, 0), snapshot=old_snapshot, owner="test-kernel")
         old_page_version_id = lease.page_version_id
@@ -124,7 +116,8 @@ class PageLifecycleTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             self.runtime.lifecycle.acquire(
-                lease.page_version, owner="late-user",
+                lease.page_version,
+                owner="late-user",
                 read_callback=self.runtime.page_store.read_page,
             )
 
@@ -137,9 +130,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_page_lease_prevents_lru_eviction(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         lease = handle.lease_page((0, 0), owner="held-page")
         np.testing.assert_array_equal(lease.read(), original[:2, :2])
         pinned_id = lease.page_version_id
@@ -148,9 +139,7 @@ class PageLifecycleTests(unittest.TestCase):
         self.assertEqual(stats_before.active_page_lease_count, 1)
 
         # A different Page cannot evict the only resident Page while it is pinned.
-        np.testing.assert_array_equal(
-            handle.read(Region((0, 2), (2, 4))), original[:2, 2:4]
-        )
+        np.testing.assert_array_equal(handle.read(Region((0, 2), (2, 4))), original[:2, 2:4])
         stats_after = self.runtime.stats()
         self.assertEqual(stats_after.host_bytes, 16)
         self.assertEqual(stats_after.eviction_count, stats_before.eviction_count)
@@ -162,17 +151,15 @@ class PageLifecycleTests(unittest.TestCase):
         handle.read(Region((2, 0), (4, 2)))
         self.assertGreater(self.runtime.stats().eviction_count, stats_after.eviction_count)
 
-
     def test_lease_acquisition_waits_for_an_in_progress_eviction(self):
-        handle = self.runtime.create_matrix(
-            descriptor((2, 2), (2, 2)), np.ones((2, 2), np.float32)
-        )
+        handle = self.runtime.create_matrix(descriptor((2, 2), (2, 2)), np.ones((2, 2), np.float32))
         page_version_id = self._page_ids(handle)[0]
         page_version = self.runtime.page_version_store.get(page_version_id)
         self.assertTrue(self.runtime.lifecycle.begin_eviction(page_version_id))
 
         started = Event()
         with ThreadPoolExecutor(max_workers=1) as pool:
+
             def acquire_after_eviction():
                 started.set()
                 return self.runtime.lifecycle.acquire(
@@ -194,9 +181,7 @@ class PageLifecycleTests(unittest.TestCase):
             lease.close()
 
     def test_runtime_cannot_close_with_active_page_lease(self):
-        handle = self.runtime.create_matrix(
-            descriptor((2, 2), (2, 2)), np.ones((2, 2), np.float32)
-        )
+        handle = self.runtime.create_matrix(descriptor((2, 2), (2, 2)), np.ones((2, 2), np.float32))
         lease = handle.lease_page((0, 0))
         with self.assertRaisesRegex(RuntimeError, "active PageLease"):
             self.runtime.close()
@@ -205,9 +190,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_pending_page_version_is_not_collected_before_publication_or_abort(self):
         source = np.ones((2, 2), dtype=np.float32)
-        handle = self.runtime.create_matrix(
-            descriptor(source.shape, (2, 2)), source
-        )
+        handle = self.runtime.create_matrix(descriptor(source.shape, (2, 2)), source)
         from memt_stack.matrix_memory import PageKey
         from memt_stack.matrix_memory.storage.storage import content_checksum
 
@@ -237,9 +220,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_gc_preserves_all_current_root_pages_and_is_idempotent(self):
         source = np.arange(64, dtype=np.float32).reshape(8, 8)
-        handle = self.runtime.create_matrix(
-            descriptor(source.shape, (2, 2)), source
-        )
+        handle = self.runtime.create_matrix(descriptor(source.shape, (2, 2)), source)
         first = self.runtime.collect_garbage()
         second = self.runtime.collect_garbage()
         self.assertEqual(first.page_versions_reclaimed, 0)
@@ -247,12 +228,9 @@ class PageLifecycleTests(unittest.TestCase):
         self.assertEqual(self.runtime.page_version_store.count(), 16)
         np.testing.assert_array_equal(handle.read(), source)
 
-
     def test_multiple_leases_defer_reclamation_until_the_last_release(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         old_snapshot = handle.snapshot()
         first = handle.lease_page((0, 0), snapshot=old_snapshot, owner="reader-a")
         second = handle.lease_page((0, 0), snapshot=old_snapshot, owner="reader-b")
@@ -296,9 +274,7 @@ class PageLifecycleTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
 
         original = np.zeros((8, 8), dtype=np.float32)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         expected = original.copy()
 
         def collect_repeatedly():
@@ -322,12 +298,9 @@ class PageLifecycleTests(unittest.TestCase):
         self.assertEqual(self.runtime.lifecycle.pending_page_count, 0)
         self.assertEqual(self.runtime.page_version_store.count(), 16)
 
-
     def test_reclamation_failure_is_retryable_without_leaking_a_lease(self):
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         old_snapshot = handle.snapshot()
         lease = handle.lease_page((0, 0), snapshot=old_snapshot)
         page_version_id = lease.page_version_id
@@ -362,9 +335,7 @@ class PageLifecycleTests(unittest.TestCase):
 
     def test_transaction_conflict_releases_all_pending_page_roots(self):
         original = np.zeros((4, 4), dtype=np.float32)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         tx1 = handle.begin_transaction()
         tx2 = handle.begin_transaction()
         tx1.overwrite(np.ones_like(original))
@@ -380,18 +351,14 @@ class PageLifecycleTests(unittest.TestCase):
         self.assertEqual(self.runtime.lifecycle.pending_page_count, 0)
         np.testing.assert_array_equal(handle.read(), np.ones_like(original))
 
-
     def test_concurrent_gc_and_final_lease_release_do_not_resurrect_versions(self):
         from concurrent.futures import ThreadPoolExecutor
 
         original = np.arange(16, dtype=np.float32).reshape(4, 4)
-        handle = self.runtime.create_matrix(
-            descriptor(original.shape, (2, 2)), original
-        )
+        handle = self.runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
         snapshot = handle.snapshot()
         leases = [
-            handle.lease_page((0, 0), snapshot=snapshot, owner=f"reader-{i}")
-            for i in range(3)
+            handle.lease_page((0, 0), snapshot=snapshot, owner=f"reader-{i}") for i in range(3)
         ]
         old_ids = self._page_ids(handle, snapshot)
         with handle.begin_transaction() as tx:
@@ -401,12 +368,8 @@ class PageLifecycleTests(unittest.TestCase):
         self.runtime.collect_garbage()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            gc_future = pool.submit(
-                lambda: [self.runtime.collect_garbage() for _ in range(40)]
-            )
-            release_future = pool.submit(
-                lambda: [lease.close() for lease in leases]
-            )
+            gc_future = pool.submit(lambda: [self.runtime.collect_garbage() for _ in range(40)])
+            release_future = pool.submit(lambda: [lease.close() for lease in leases])
             gc_future.result(timeout=10)
             release_future.result(timeout=10)
 

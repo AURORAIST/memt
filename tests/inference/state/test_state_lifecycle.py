@@ -90,9 +90,7 @@ class HostLifecycleTests(HostLifecycleTestCase):
         self.forward(["a"])
         old_gpu = self.registry.inspect(handle).gpu_slot
         old_host = self.registry.inspect(handle).host_slot
-        with patch.object(
-            self.host, "zero_slot", side_effect=RuntimeError("Host zero failed")
-        ):
+        with patch.object(self.host, "zero_slot", side_effect=RuntimeError("Host zero failed")):
             with self.assertRaisesRegex(SessionError, "Host zero"):
                 self.sessions.reset("a", close=True)
         record = self.registry.inspect(handle)
@@ -111,9 +109,7 @@ class HostLifecycleTests(HostLifecycleTestCase):
             "memt_stack.inference.runtime.state.storage.copy_host_to_host",
             side_effect=RuntimeError("clone failed"),
         ):
-            with patch.object(
-                self.host, "zero_slot", side_effect=RuntimeError("cleanup failed")
-            ):
+            with patch.object(self.host, "zero_slot", side_effect=RuntimeError("cleanup failed")):
                 with self.assertRaisesRegex(RuntimeError, "clone failed"):
                     self.sessions.create("b", source="a")
         self.assertNotIn("b", self.sessions.sessions)
@@ -122,9 +118,7 @@ class HostLifecycleTests(HostLifecycleTestCase):
         self.assertEqual(list(self.registry.records), [handle])
         self.sessions.begin("a", "t")
         self.forward(["a"], commit=True)
-        with patch.object(
-            self.host, "zero_slot", side_effect=RuntimeError("retirement failed")
-        ):
+        with patch.object(self.host, "zero_slot", side_effect=RuntimeError("retirement failed")):
             with self.assertRaisesRegex(RuntimeError, "retirement failed"):
                 self.sessions.publish("a", "t")
         self.assertNotEqual(self.sessions.sessions["a"], handle)

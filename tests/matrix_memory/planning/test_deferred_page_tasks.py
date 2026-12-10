@@ -1,11 +1,24 @@
 """Live semantic Page tasks bind versions at dispatch, not admission."""
+
 import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+)
 from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, PageTaskOperation, TaskSpec, VABPExecutor
+from memt_stack.matrix_memory.planning import (
+    BatchExecutionError,
+    BatchSpec,
+    PageTaskOperation,
+    TaskSpec,
+    VABPExecutor,
+)
 
 
 class Identity:
@@ -26,6 +39,7 @@ def page_op(scale, bias, seen, fail=False):
         out += bias
         if fail and tile.coordinate == (1,):
             raise ValueError("injected")
+
     return PageTaskOperation(Identity(), kernel, ready_window=2)
 
 
@@ -38,12 +52,22 @@ class DeferredPageTests(unittest.TestCase):
             copy = rt.create_matrix(d, np.zeros_like(data))
             seen_first, seen_second, seen_frozen = [], [], []
             with h.snapshot() as old:
-                batch = BatchSpec((
-                    TaskSpec("first", "page", (h,), page_op(1, 1, seen_first), destination=h),
-                    TaskSpec("second", "page", (h,), page_op(2, 0, seen_second), destination=h,
-                             read_mode="after_dependencies"),
-                    TaskSpec("frozen", "page", (h,), page_op(1, 0, seen_frozen), destination=copy),
-                ))
+                batch = BatchSpec(
+                    (
+                        TaskSpec("first", "page", (h,), page_op(1, 1, seen_first), destination=h),
+                        TaskSpec(
+                            "second",
+                            "page",
+                            (h,),
+                            page_op(2, 0, seen_second),
+                            destination=h,
+                            read_mode="after_dependencies",
+                        ),
+                        TaskSpec(
+                            "frozen", "page", (h,), page_op(1, 0, seen_frozen), destination=copy
+                        ),
+                    )
+                )
                 result = VABPExecutor(rt).execute(batch)
                 first, second, frozen = (result.results[k] for k in ("first", "second", "frozen"))
                 self.assertEqual(result.plan.policy, "hierarchical-live-page-batch")
@@ -63,11 +87,19 @@ class DeferredPageTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
             d = MatrixDescriptor("float32", (8,), (2,), LayoutDescriptor("c", (0,), 0))
             h = rt.create_matrix(d, data)
-            batch = BatchSpec((
-                TaskSpec("first", "map", (h,), AffineOperation(1, 1), destination=h),
-                TaskSpec("second", "page", (h,), page_op(2, 0, [], fail=True), destination=h,
-                         read_mode="after_dependencies"),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("first", "map", (h,), AffineOperation(1, 1), destination=h),
+                    TaskSpec(
+                        "second",
+                        "page",
+                        (h,),
+                        page_op(2, 0, [], fail=True),
+                        destination=h,
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             with self.assertRaises(BatchExecutionError) as cm:
                 VABPExecutor(rt).execute(batch)
             self.assertEqual(cm.exception.completed_task_ids, ("first",))

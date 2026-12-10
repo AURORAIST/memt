@@ -10,11 +10,20 @@ from unittest import mock
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    LayoutDescriptor, MatrixDescriptor, Runtime, StorageConfig, StorageInUse, Region,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Region,
+    Runtime,
+    StorageConfig,
+    StorageInUse,
 )
 from memt_stack.matrix_memory.errors import DataCorruption, StorageFailure, TransactionConflict
 from memt_stack.matrix_memory.storage.durability import (
-    SCHEMA_VERSION, DurabilityManager, Journal, _canonical, _read_journal,
+    SCHEMA_VERSION,
+    DurabilityManager,
+    Journal,
+    _canonical,
+    _read_journal,
 )
 
 
@@ -105,15 +114,17 @@ class CommitAndCheckpointTests(DurabilityTestCase):
         runtime = self.open_runtime()
         handle = self.matrix(runtime, fill=1.0)
         with mock.patch.object(
-            runtime._durability, "maybe_checkpoint",
+            runtime._durability,
+            "maybe_checkpoint",
             side_effect=OSError("injected checkpoint failure"),
         ):
             transaction = handle.begin_transaction()
             transaction.overwrite(np.full((4, 4), 9.0, dtype=np.float32))
             receipt = transaction.commit()
         self.assertTrue(receipt.committed)
-        self.assertTrue(any("OSError: injected checkpoint failure" in item
-                            for item in receipt.cleanup_errors))
+        self.assertTrue(
+            any("OSError: injected checkpoint failure" in item for item in receipt.cleanup_errors)
+        )
         self.assertFalse(runtime.durability_status["healthy"])
         self.assertIn("injected checkpoint failure", runtime.durability_status["error"])
         np.testing.assert_array_equal(handle.read(), np.full((4, 4), 9.0, dtype=np.float32))
@@ -263,14 +274,9 @@ class CrashRecoveryTests(DurabilityTestCase):
 
         runtime = self.open_runtime()
         self.assertGreater(runtime.stats().page_version_count, 0)
-        handles = [
-            runtime.open_matrix(record.object_id)
-            for record in runtime.object_store.all()
-        ]
+        handles = [runtime.open_matrix(record.object_id) for record in runtime.object_store.all()]
         self.assertEqual(len(handles), 1)
-        np.testing.assert_array_equal(
-            handles[0].read(), np.full((4, 4), 7.0, np.float32)
-        )
+        np.testing.assert_array_equal(handles[0].read(), np.full((4, 4), 7.0, np.float32))
         runtime.close()
 
 
@@ -345,9 +351,7 @@ class JournalRepairTests(DurabilityTestCase):
         journal = self.store / "journal" / "log"
         damaged_bytes = journal.stat().st_size
 
-        with mock.patch.object(
-            Journal, "truncate", side_effect=StorageFailure("truncate failed")
-        ):
+        with mock.patch.object(Journal, "truncate", side_effect=StorageFailure("truncate failed")):
             with self.assertRaises(StorageFailure):
                 self.open_runtime()
         # Refusing to open must not append anything or leak the directory lock.
@@ -446,9 +450,12 @@ class PackFsyncTests(unittest.TestCase):
             try:
                 pack = store.new_pack()
                 store.append_to_pack(pack, np.ones((2, 2), dtype=np.float32))
-                with mock.patch("memt_stack.matrix_memory.storage.storage.os.fsync") as fsync, mock.patch(
-                    "memt_stack.matrix_memory.storage.storage._fsync_directory"
-                ) as fsync_directory:
+                with (
+                    mock.patch("memt_stack.matrix_memory.storage.storage.disk.os.fsync") as fsync,
+                    mock.patch(
+                        "memt_stack.matrix_memory.storage.storage.disk._fsync_directory"
+                    ) as fsync_directory,
+                ):
                     store.seal_pack(pack)
                 fsync.assert_called_once()
                 fsync_directory.assert_called_once_with(store.packs_directory)
@@ -487,9 +494,7 @@ class GarbageCollectionDurabilityTests(DurabilityTestCase):
                 transaction.overwrite(np.full((4, 4), value, dtype=np.float32))
             transaction.commit()
 
-        compacted, reclaimed, _ = runtime.disk_store.compact(
-            min_dead_ratio=0.0, min_dead_bytes=1
-        )
+        compacted, reclaimed, _ = runtime.disk_store.compact(min_dead_ratio=0.0, min_dead_bytes=1)
         self.assertGreaterEqual(compacted, 1)
         self.assertGreater(reclaimed, 0)
         crash_close(runtime)
@@ -499,7 +504,6 @@ class GarbageCollectionDurabilityTests(DurabilityTestCase):
             runtime.open_matrix(object_id).read(), np.full((4, 4), 3.0, np.float32)
         )
         runtime.close()
-
 
     def test_gc_crash_after_drop_record_recovers_current_root(self):
         runtime = self.open_runtime()
@@ -619,18 +623,14 @@ class CheckpointFailureTests(DurabilityTestCase):
         handle = self.matrix(runtime, fill=1.0)
         object_id = handle.object_id
 
-        with mock.patch.object(
-            DurabilityManager, "checkpoint", side_effect=OSError("disk full")
-        ):
+        with mock.patch.object(DurabilityManager, "checkpoint", side_effect=OSError("disk full")):
             with handle.begin_transaction() as transaction:
                 transaction.overwrite(np.full((4, 4), 2.0, dtype=np.float32))
                 result = transaction.commit()
 
         self.assertTrue(result.committed)
         self.assertTrue(runtime._durability.crashed)
-        np.testing.assert_array_equal(
-            handle.read(), np.full((4, 4), 2.0, np.float32)
-        )
+        np.testing.assert_array_equal(handle.read(), np.full((4, 4), 2.0, np.float32))
         runtime.close()
 
         # The commit is durable in the journal even though the checkpoint failed.
@@ -646,7 +646,8 @@ class CheckpointFailureTests(DurabilityTestCase):
         object_id = handle.object_id
 
         with mock.patch.object(
-            runtime.disk_store, "flush_durable",
+            runtime.disk_store,
+            "flush_durable",
             side_effect=OSError("injected candidate data fsync failure"),
         ):
             with self.assertRaisesRegex(OSError, "candidate data fsync failure"):
@@ -655,9 +656,7 @@ class CheckpointFailureTests(DurabilityTestCase):
                     transaction.commit()
 
         self.assertFalse(runtime._durability.crashed)
-        np.testing.assert_array_equal(
-            handle.read(), np.full((4, 4), 1.0, dtype=np.float32)
-        )
+        np.testing.assert_array_equal(handle.read(), np.full((4, 4), 1.0, dtype=np.float32))
         crash_close(runtime)
 
         recovered = self.open_runtime()
@@ -682,9 +681,7 @@ class CheckpointFailureTests(DurabilityTestCase):
         staged.overwrite(np.full((4, 4), 5.0, dtype=np.float32))
         staged.commit()
 
-        with mock.patch.object(
-            DurabilityManager, "checkpoint", side_effect=OSError("disk full")
-        ):
+        with mock.patch.object(DurabilityManager, "checkpoint", side_effect=OSError("disk full")):
             result = group.commit()
 
         self.assertEqual(result.generation, 1)
@@ -692,12 +689,8 @@ class CheckpointFailureTests(DurabilityTestCase):
         self.assertFalse(runtime.durability_status["healthy"])
         self.assertIn("disk full", runtime.durability_status["error"])
         group.rollback()
-        np.testing.assert_array_equal(
-            a.read(), np.full((4, 4), 5.0, np.float32)
-        )
-        np.testing.assert_array_equal(
-            b.read(), np.full((4, 4), 1.0, np.float32)
-        )
+        np.testing.assert_array_equal(a.read(), np.full((4, 4), 5.0, np.float32))
+        np.testing.assert_array_equal(b.read(), np.full((4, 4), 1.0, np.float32))
         runtime.close()
 
 
@@ -709,15 +702,18 @@ class DeltaRecoveryTests(DurabilityTestCase):
         expected = np.zeros((4, 4), dtype=np.float32)
         for value in (1, 2, 3):
             with handle.begin_transaction() as tx:
-                tx.write(Region((0, 0), (2, 2)),
-                         np.full((2, 2), value, dtype=np.float32))
+                tx.write(Region((0, 0), (2, 2)), np.full((2, 2), value, dtype=np.float32))
                 tx.commit()
             expected[:2, :2] = value
             runtime.collect_garbage()
         scan = _read_journal(runtime._durability.journal.path, start_seq=0)
-        deltas = [entry["body"] for _, kind, body in scan.records
-                  if kind == "transaction" for entry in body["records"]
-                  if entry["type"] == "segment_delta"]
+        deltas = [
+            entry["body"]
+            for _, kind, body in scan.records
+            if kind == "transaction"
+            for entry in body["records"]
+            if entry["type"] == "segment_delta"
+        ]
         self.assertEqual(len(deltas), 3)
         self.assertTrue(all(len(delta["updates"]) == 1 for delta in deltas))
         crash_close(runtime)
@@ -729,8 +725,7 @@ class DeltaRecoveryTests(DurabilityTestCase):
             self.assertTrue(recovered.recovery_report.checkpoint_loaded)
             handle = recovered.open_matrix(object_id)
             with handle.begin_transaction() as tx:
-                tx.write(Region((2, 2), (4, 4)),
-                         np.full((2, 2), 9, dtype=np.float32))
+                tx.write(Region((2, 2), (4, 4)), np.full((2, 2), 9, dtype=np.float32))
                 tx.commit()
             expected[2:, 2:] = 9
             recovered.collect_garbage()
@@ -746,11 +741,18 @@ class DeltaRecoveryTests(DurabilityTestCase):
         try:
             scan = _read_journal(journal.path, start_seq=0)
             journal.last_seq = scan.records[-1][0]
-            journal.append([("segment_delta", {
-                "segment_version_id": "invalid-new",
-                "base_segment_version_id": "missing-base",
-                "updates": [],
-            })])
+            journal.append(
+                [
+                    (
+                        "segment_delta",
+                        {
+                            "segment_version_id": "invalid-new",
+                            "base_segment_version_id": "missing-base",
+                            "updates": [],
+                        },
+                    )
+                ]
+            )
         finally:
             journal.close()
         with self.assertRaisesRegex(DataCorruption, "invalid segment delta"):
@@ -795,11 +797,13 @@ class SchemaCompatibilityTests(DurabilityTestCase):
         path.write_bytes(_canonical(payload))
         with self.open_runtime() as restored:
             np.testing.assert_array_equal(
-                restored.open_matrix(object_id).read(), np.full((4, 4), 3, np.float32))
+                restored.open_matrix(object_id).read(), np.full((4, 4), 3, np.float32)
+            )
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["schema"], SCHEMA_VERSION)
 
     def test_future_journal_schema_is_rejected_without_mutation(self):
         from memt_stack.matrix_memory.storage.durability import _record_crc
+
         runtime = self.open_runtime()
         self.matrix(runtime, fill=3.0)
         crash_close(runtime)
@@ -820,6 +824,7 @@ class SchemaCompatibilityTests(DurabilityTestCase):
 
     def test_unversioned_transaction_frames_remain_readable(self):
         from memt_stack.matrix_memory.storage.durability import _record_crc
+
         runtime = self.open_runtime()
         handle = self.matrix(runtime, fill=7.0)
         object_id = handle.object_id
@@ -834,4 +839,5 @@ class SchemaCompatibilityTests(DurabilityTestCase):
         path.write_bytes(b"\n".join(frames) + b"\n")
         with self.open_runtime() as restored:
             np.testing.assert_array_equal(
-                restored.open_matrix(object_id).read(), np.full((4, 4), 7, np.float32))
+                restored.open_matrix(object_id).read(), np.full((4, 4), 7, np.float32)
+            )

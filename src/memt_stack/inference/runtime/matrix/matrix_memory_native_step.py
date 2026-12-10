@@ -4,6 +4,66 @@ from memt_stack.inference.runtime.matrix.coverage import covers
 from memt_stack.inference.runtime.matrix.matrix_memory_head_plan import build_head_commit_plan
 
 
+class _RecurrentHeadPolicy:
+    """Read source 1 (the pinned recurrent slot), never private staged state."""
+
+    def __init__(self, plan):
+        self.plan = plan
+
+    def validate_output(self, descriptor):
+        self.plan.policy.validate_output(descriptor)
+
+    def read_regions(self, output):
+        from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
+
+        self.plan.policy.head_for(output)
+        return (ReadRegion(1, output),)
+
+    def workspace_bytes(self, output):
+        return self.plan.policy.workspace_bytes(output)
+
+    def consumers_of(self, version, bound):
+        if version.page_key.object_id == self.plan.sources[0].handle.object_id:
+            return (version.page_key.coordinate,)
+        return ()
+
+
+def build_native_group_admission(writer, coordinates):
+    """Bind one layer's Head Pages to a group-stageable update admission.
+
+    The transaction-wide CompletionReservation is created once at admission;
+    repeated calls must stage disjoint layer subsets of that reservation.
+    """
+    from memt_stack.matrix_memory.adapters import BoundSource
+    from memt_stack.matrix_memory.planning.update.update_admission import UpdateAdmission
+    from memt_stack.matrix_memory.planning.update.update_compiler import (
+        UpdateSpec,
+        compile_snapshot_update,
+    )
+
+    step = writer.step
+    backend = step.pool
+    source = step._source
+    snapshot = step._readers[source].snapshot
+    plan = build_head_commit_plan(
+        backend, source, snapshot, writer.target, writer.transaction,
+        workspace_for_head=lambda mid, shape: 0,
+    )
+    spec = UpdateSpec(
+        writer.transaction.descriptor,
+        tuple(writer.transaction.descriptor.page_valid_region(q) for q in coordinates),
+    )
+    bound = compile_snapshot_update(
+        spec, writer.transaction.handle, writer.transaction.base_snapshot,
+    )
+    admission = UpdateAdmission(
+        bound, _RecurrentHeadPolicy(plan),
+        (BoundSource(plan.sources[0].handle, plan.sources[0].snapshot),),
+        tuple(coordinates),
+    )
+    return plan, admission
+
+
 def stage_prepared_head(writer, matrix_id, prepared, *, stream=None, read_callback=None, launch_fn=None):
     """Write one head into its existing candidate, without committing the slot.
 
@@ -174,34 +234,20 @@ def stage_prepared_heads(
             if not protected:
                 raise ValueError("coordinated native execution requires a transaction envelope")
             authority.validate_source(writer.transaction, snapshot, coordinates)
-        if protected and (scratch is not None or backend.runtime.retain_backed_outputs):
-            raise ValueError("protected native execution requires single-slot managed state only")
+        if protected and (scratch is not None or (
+            backend.runtime.retain_backed_outputs and not getattr(authority, "retain_output", False)
+            and backend.runtime.device_residency._residency_authority is not None
+        )):
+            raise ValueError("protected native execution requires accounted output retention")
         if live_schedule or protected:
             # Preserve the existing MemoryStep transaction and layer barrier.
             # Source zero is the target transaction base; source one is the
             # pinned MemT recurrent source (possibly a different slot).
             from memt_stack.matrix_memory.adapters import (
                 BoundSource,
-                ReadRegion,
                 UpdateExecutionOptions,
                 UpdateSpec,
             )
-
-            class RecurrentHeadPolicy:
-                def validate_output(self, descriptor):
-                    plan.policy.validate_output(descriptor)
-
-                def read_regions(self, output):
-                    plan.policy.head_for(output)
-                    return (ReadRegion(1, output),)
-
-                def workspace_bytes(self, output):
-                    return plan.policy.workspace_bytes(output)
-
-                def consumers_of(self, version, bound):
-                    if version.page_key.object_id == plan.sources[0].handle.object_id:
-                        return (version.page_key.coordinate,)
-                    return ()
 
             spec = UpdateSpec(
                 writer.transaction.descriptor,
@@ -213,12 +259,12 @@ def stage_prepared_heads(
                 return kernel(inputs, out, workspace, tile, active_stream, *scope)
 
             report = writer.transaction.stage_update(
-                spec, RecurrentHeadPolicy(), update_kernel,
+                spec, _RecurrentHeadPolicy(plan), update_kernel,
                 sources=(BoundSource(plan.sources[0].handle, snapshot),),
                 coordinates=coordinates,
                 options=UpdateExecutionOptions(
                     schedule=("fifo" if protected else "ve-vabp"),
-                    pipeline_depth=(1 if protected else 2),
+                    pipeline_depth=(getattr(authority, "pipeline_depth", 1) if protected else 2),
                     ready_window=ready_window, scratch=scratch,
                     protected_window=protected, window_authority=authority,
                 ),

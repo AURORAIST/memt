@@ -40,12 +40,24 @@ MODE="${MEMT_CI_MODE:-resident}"
 EXTRA=()
 SESSIONS=2
 RUNNING=2
-if [ "${MODE}" = coordinated ]; then
+COMMITS=1
+PROBE_ARGS=()
+REPORT=u35-coordinated-http.json
+if [ "${MODE}" = coordinated ] || [ "${MODE}" = joint ]; then
   SESSIONS=3
   RUNNING=1
   EXTRA=(--coordinated-hbm-bytes 67108864 --coordinated-host-bytes 536870912
     --coordinated-ssd-bytes 4294967296
     --json-model-override-args '{"memt_runtime":{"tenant_budget_bytes":4294967296,"tenants":[["a",16777216,2147483648,null],["b",16777216,2147483648,null]],"tenant_sessions":[["a1","a"],["a2","a"],["b1","b"]],"tenant_default_id":"a"}}')
+  if [ "${MODE}" = joint ]; then
+    RUNNING=2
+    COMMITS=2
+    EXTRA+=(--coordinated-max-running-requests 2 --coordinated-resident-query
+      --coordinated-head-vabp --coordinated-pipeline-depth 2
+      --coordinated-pinned-bytes 16777216)
+    PROBE_ARGS+=(--joint)
+    REPORT=u36-coordinated-http.json
+  fi
 elif [ "${MODE}" != resident ]; then
   echo "unsupported CI mode: ${MODE}"
   exit 1
@@ -60,7 +72,7 @@ env -u LD_LIBRARY_PATH \
   --model-path "${MODEL}" \
   --host 127.0.0.1 --port "${PORT}" --state-directory "${STATE_DIR}" \
   --tp-size 1 --ep 1 --dp-size 1 --max-sessions-per-rank "${SESSIONS}" \
-  --max-inflight-commits-per-rank 1 --min-kv-tokens 256 \
+  --max-inflight-commits-per-rank "${COMMITS}" --min-kv-tokens 256 \
   --context-length 8192 --max-prefill-tokens 4096 --max-total-tokens 8192 \
   --max-running-requests "${RUNNING}" --mem-fraction-static 0.3 --dtype bfloat16 \
   --attention-backend triton --linear-attn-backend triton \
@@ -88,12 +100,12 @@ if [ "${ready}" != "1" ]; then
   exit 1
 fi
 
-if [ "${MODE}" = coordinated ]; then
+if [ "${MODE}" = coordinated ] || [ "${MODE}" = joint ]; then
   env -u LD_LIBRARY_PATH "${PY}" tests/inference/integration/coordinated_http.py \
-    --checkpoint "${MODEL}" --url "${BASE}" --output "${TMP}/u35-coordinated-http.json" \
+    --checkpoint "${MODEL}" --url "${BASE}" --output "${TMP}/${REPORT}" "${PROBE_ARGS[@]}" \
     >"${CLIENT_LOG}" 2>&1 || { tail -80 "${CLIENT_LOG}"; tail -80 "${SERVER_LOG}"; exit 1; }
   cat "${CLIENT_LOG}"
-  echo "U3.5 coordinated HTTP smoke PASSED"
+  echo "Coordinated HTTP smoke (${MODE}) PASSED"
   exit 0
 fi
 

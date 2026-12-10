@@ -146,13 +146,9 @@ class ConfigTests(unittest.TestCase):
     def test_backbone_source_shapes(self):
         shapes = native_weight_shapes(fixture()["backbone_configs"])
         self.assertEqual(shapes["backbone.layers.0.mixer.in_proj.weight"], (2056, 256))
-        self.assertEqual(
-            shapes["backbone.layers.1.mixer.experts.7.up_proj.weight"], (256, 128)
-        )
+        self.assertEqual(shapes["backbone.layers.1.mixer.experts.7.up_proj.weight"], (256, 128))
         self.assertEqual(shapes["backbone.layers.2.mixer.q_proj.weight"], (512, 256))
-        self.assertFalse(
-            any("memt" in name or name.startswith("mtp.") for name in shapes)
-        )
+        self.assertFalse(any("memt" in name or name.startswith("mtp.") for name in shapes))
 
 
 if __name__ == "__main__":

@@ -53,9 +53,7 @@ class ResidencyPinTests(unittest.TestCase):
         event = ControlledCompletion()
         self.manager.release(a, event)
         self.manager.release(b, event)
-        self.assertIsNone(
-            self.manager.try_acquire([ResidencyRequest(self.first, write=True)])
-        )
+        self.assertIsNone(self.manager.try_acquire([ResidencyRequest(self.first, write=True)]))
         event.ready = True
         self.manager.poll()
         writer = self.manager.acquire([ResidencyRequest(self.first, write=True)])
@@ -118,13 +116,9 @@ class ResidencyPinTests(unittest.TestCase):
         lease = self.manager.acquire([ResidencyRequest(self.first)], graph=True)
         self.assertTrue(lease.graph)
         self.assertTrue(self.manager.pins.pinned(self.first))
-        self.assertIsNone(
-            self.manager.try_acquire([ResidencyRequest(self.first, write=True)])
-        )
+        self.assertIsNone(self.manager.try_acquire([ResidencyRequest(self.first, write=True)]))
         with self.assertRaises(ValueError):
-            self.manager.try_acquire(
-                [ResidencyRequest(self.second, write=True)], graph=True
-            )
+            self.manager.try_acquire([ResidencyRequest(self.second, write=True)], graph=True)
         self.manager.release(lease, ImmediateCompletion())
 
     def test_pin_allocation_failure_rolls_back_physical_guards(self):
@@ -137,9 +131,7 @@ class ResidencyPinTests(unittest.TestCase):
 
         with patch.object(self.pool, "pin_slot", side_effect=pin):
             with self.assertRaises(RuntimeError):
-                self.manager.acquire(
-                    [ResidencyRequest(self.first), ResidencyRequest(self.second)]
-                )
+                self.manager.acquire([ResidencyRequest(self.first), ResidencyRequest(self.second)])
         for handle in (self.first, self.second):
             self.pool.validate_access(self.registry.resolve(handle).physical)
 

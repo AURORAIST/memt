@@ -1,11 +1,21 @@
 import numpy as np
 import pytest
 
-from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime, Region, StorageConfig
+from memt_stack.matrix_memory import (
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Region,
+    ResourceBudget,
+    Runtime,
+    StorageConfig,
+)
 from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning.update_admission import UpdateAdmission
-from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec, compile_snapshot_update
-from memt_stack.matrix_memory.planning.update_executor import stage_update
+from memt_stack.matrix_memory.planning.update.update_admission import UpdateAdmission
+from memt_stack.matrix_memory.planning.update.update_compiler import (
+    UpdateSpec,
+    compile_snapshot_update,
+)
+from memt_stack.matrix_memory.planning.update.update_executor import stage_update
 
 
 class Policy:
@@ -33,8 +43,9 @@ def test_pipeline_changed_pages(schedule):
                 order.append(tile.coordinate)
                 np.add(inputs.pages[0], 1, out=output)
 
-            report = stage_update(tx, UpdateAdmission(p, Policy()), kernel,
-                                  pipeline_depth=2, schedule=schedule)
+            report = stage_update(
+                tx, UpdateAdmission(p, Policy()), kernel, pipeline_depth=2, schedule=schedule
+            )
             assert report.depth == 2
             assert report.tile_count == 2
             assert sorted(order) == [(1,), (2,)]
@@ -81,8 +92,14 @@ def test_evolution_pipeline_discovers_warm_tail():
                 order.append(tile.coordinate)
                 np.add(inputs.pages[0], 1, out=output)
 
-            report = stage_update(tx, UpdateAdmission(p, Policy()), kernel,
-                                  pipeline_depth=2, schedule="ve-vabp", ready_window=2)
+            report = stage_update(
+                tx,
+                UpdateAdmission(p, Policy()),
+                kernel,
+                pipeline_depth=2,
+                schedule="ve-vabp",
+                ready_window=2,
+            )
             assert report.tile_count == 8
             assert order[0] == (7,)
             assert sorted(order) == [(i,) for i in range(8)]
@@ -106,8 +123,9 @@ def test_durable_update_pipeline_candidate_lifecycle(tmp_path, schedule, fault):
             armed[0] = False
             raise RuntimeError("injected journal fault")
 
-    storage = StorageConfig(directory=tmp_path / "store", durable=True,
-                            fsync=False, fault_hook=inject)
+    storage = StorageConfig(
+        directory=tmp_path / "store", durable=True, fsync=False, fault_hook=inject
+    )
     budget = ResourceBudget(device_bytes=256)
     with Runtime.open(device="cpu", budget=budget, storage=storage) as rt:
         rt.retain_backed_outputs = True
@@ -125,12 +143,18 @@ def test_durable_update_pipeline_candidate_lifecycle(tmp_path, schedule, fault):
 
             if fault == "kernel":
                 with pytest.raises(RuntimeError, match="injected kernel"):
-                    stage_update(tx, UpdateAdmission(plan, Policy()), kernel,
-                                 pipeline_depth=2, schedule=schedule)
+                    stage_update(
+                        tx,
+                        UpdateAdmission(plan, Policy()),
+                        kernel,
+                        pipeline_depth=2,
+                        schedule=schedule,
+                    )
                 tx.rollback()
             else:
-                report = stage_update(tx, UpdateAdmission(plan, Policy()), kernel,
-                                      pipeline_depth=2, schedule=schedule)
+                report = stage_update(
+                    tx, UpdateAdmission(plan, Policy()), kernel, pipeline_depth=2, schedule=schedule
+                )
                 assert report.tile_count == 4
                 assert sorted(calls) == [(1,), (2,), (3,), (4,)]
                 assert rt.device_residency.stats().retained_candidate_count == 4
@@ -180,12 +204,24 @@ def test_update_pipeline_planning_lease_released(schedule, depth, fail):
 
             if fail:
                 with pytest.raises(ValueError, match="planning lease fault"):
-                    stage_update(tx, UpdateAdmission(bound, Policy()), kernel,
-                                 pipeline_depth=depth, schedule=schedule, ready_window=2)
+                    stage_update(
+                        tx,
+                        UpdateAdmission(bound, Policy()),
+                        kernel,
+                        pipeline_depth=depth,
+                        schedule=schedule,
+                        ready_window=2,
+                    )
                 tx.rollback()
             else:
-                stage_update(tx, UpdateAdmission(bound, Policy()), kernel,
-                             pipeline_depth=depth, schedule=schedule, ready_window=2)
+                stage_update(
+                    tx,
+                    UpdateAdmission(bound, Policy()),
+                    kernel,
+                    pipeline_depth=depth,
+                    schedule=schedule,
+                    ready_window=2,
+                )
                 tx.commit()
             assert rt._planning_metadata_entries == baseline
             np.testing.assert_array_equal(h.read(snapshot=old), original)
@@ -194,30 +230,41 @@ def test_update_pipeline_planning_lease_released(schedule, depth, fail):
 
 def test_ready_window_shrinks_without_losing_coordinate():
     from types import SimpleNamespace
+
     from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
     from memt_stack.matrix_memory.execution.ready_window import DeferredReadyWindow
 
     used = 0
+
     def reserve(n):
         nonlocal used
         if used + n > 5:
             return False
         used += n
         return True
+
     def release(n):
         nonlocal used
         used -= n
         assert used >= 0
+
     def retain(tile):
         if not reserve(4):
             raise ResourceBudgetExceeded("test window budget")
+
     def tile(q):
         return SimpleNamespace(coordinate=q)
+
     plan = SimpleNamespace(tile=tile)
     cursor = DeferredReadyWindow(
-        plan, (tile((i,)) for i in range(5)), window=3,
-        reserve=reserve, release=release,
-        retain_tile=retain, release_tile=lambda _: release(4))
+        plan,
+        (tile((i,)) for i in range(5)),
+        window=3,
+        reserve=reserve,
+        release=release,
+        retain_tile=retain,
+        release_tile=lambda _: release(4),
+    )
     seen = []
     try:
         assert len(cursor.ready) == 1
@@ -234,29 +281,40 @@ def test_ready_window_shrinks_without_losing_coordinate():
 
 def test_ready_window_close_releases_retry_coordinate():
     from types import SimpleNamespace
+
     from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
     from memt_stack.matrix_memory.execution.ready_window import DeferredReadyWindow
 
     used = 0
+
     def reserve(n):
         nonlocal used
         if used + n > 5:
             return False
         used += n
         return True
+
     def release(n):
         nonlocal used
         used -= n
         assert used >= 0
+
     def retain(tile):
         if not reserve(4):
             raise ResourceBudgetExceeded("test window budget")
+
     def tile(q):
         return SimpleNamespace(coordinate=q)
+
     cursor = DeferredReadyWindow(
-        SimpleNamespace(tile=tile), (tile((i,)) for i in range(3)),
-        window=3, reserve=reserve, release=release,
-        retain_tile=retain, release_tile=lambda _: release(4))
+        SimpleNamespace(tile=tile),
+        (tile((i,)) for i in range(3)),
+        window=3,
+        reserve=reserve,
+        release=release,
+        retain_tile=retain,
+        release_tile=lambda _: release(4),
+    )
     assert used == 5
     cursor.close()
     cursor.close()

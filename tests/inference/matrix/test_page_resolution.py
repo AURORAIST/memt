@@ -25,9 +25,7 @@ def test_immutable_tuple_identity_preserves_order_and_duplicates():
     table = PageTable().updated({a: A, b: B})
     keys = (b, a, b)
     assert cache.resolve(table, keys) == (B, A, B)
-    with patch.object(
-        PageTable, "get", side_effect=AssertionError("unexpected lookup")
-    ):
+    with patch.object(PageTable, "get", side_effect=AssertionError("unexpected lookup")):
         assert cache.resolve(table, keys) == (B, A, B)
     assert cache.metrics()["hits"] == 1
 
@@ -139,10 +137,7 @@ def test_concurrent_readers_keep_results_and_capacity_consistent():
     table = PageTable().updated({key: A})
     keys = (key,)
     with ThreadPoolExecutor(max_workers=4) as executor:
-        assert (
-            list(executor.map(lambda _: cache.resolve(table, keys), range(100)))
-            == [(A,)] * 100
-        )
+        assert list(executor.map(lambda _: cache.resolve(table, keys), range(100))) == [(A,)] * 100
     assert cache.metrics()["hits"] == 99
     assert cache.metrics()["misses"] == 1
 
@@ -165,9 +160,7 @@ def test_cache_hits_still_pin_current_pages_and_record_reservations(bindings):
     runtime, keys, _ = bindings
     segments, pages = runtime.segments, runtime.pages
     with segments.snapshot("x") as snapshot:
-        with patch.object(
-            pages, "_record_reservation", wraps=pages._record_reservation
-        ) as record:
+        with patch.object(pages, "_record_reservation", wraps=pages._record_reservation) as record:
             for _ in range(2):
                 binding = MatrixBindings(segments, snapshot, AccessPlan())
                 binding._addresses(keys, write=False)
@@ -206,9 +199,7 @@ def test_cached_refs_keep_old_snapshots_and_published_candidates_isolated(bindin
         old_refs = segments.page_resolutions.resolve(old.table, keys)
         for publish in (False, True):
             with runtime.transactions.begin("x", UpdatePlan((full,))) as tx:
-                writer = MatrixBindings(
-                    segments, tx.base, AccessPlan(writes=(full,)), tx
-                )
+                writer = MatrixBindings(segments, tx.base, AccessPlan(writes=(full,)), tx)
                 candidate = writer._resolve_refs(tx.owned, keys)
                 assert candidate != old_refs
                 for key in keys:

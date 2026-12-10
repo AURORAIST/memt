@@ -1,16 +1,24 @@
 """Resource observation against the actual CPU-backed allocator and residency."""
+
 import unittest
 
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.device.device_pool import BytearrayDeviceBackend, DevicePool
+from memt_stack.matrix_memory.device.pool import BytearrayDeviceBackend, DevicePool
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 from memt_stack.matrix_memory.execution.compute_scope import ScratchLifetime, ScratchSpec
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.live_pages import execute_live_page_plan
-from memt_stack.matrix_memory.planning.resource_availability import ResourceObservation, observe_resources
-from memt_stack.matrix_memory.planning.tile_scratch import TileScratch
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning.batch.tile_scratch import TileScratch
+from memt_stack.matrix_memory.planning.live.live_pages import execute_live_page_plan
+from memt_stack.matrix_memory.planning.live.resource_availability import (
+    ResourceObservation,
+    observe_resources,
+)
 
 
 class Identity:
@@ -83,7 +91,11 @@ class ResourceAvailabilityTests(unittest.TestCase):
     def test_required_leased_page_is_not_double_charged(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=24)) as rt:
             h, d, data = matrix(rt, 4, 2)
-            with rt.device_pool.allocate(8), h.snapshot() as snap, h.lease_device_page((0,), snapshot=snap):
+            with (
+                rt.device_pool.allocate(8),
+                h.snapshot() as snap,
+                h.lease_device_page((0,), snapshot=snap),
+            ):
                 p = plan(rt, h, snap, d)
                 before = (rt.device_pool.stats(), rt.device_residency.stats())
                 observed = observe_resources(rt.device_residency)
@@ -101,16 +113,21 @@ class ResourceAvailabilityTests(unittest.TestCase):
     def test_residency_limit_and_reusable_leased_input(self):
         budget = ResourceBudget(device_bytes=32)
         with DevicePool(32, backend=BytearrayDeviceBackend(), alignment=1) as pool:
-            with Runtime(working_set_bytes=0, budget=budget, device_pool=pool,
-                         device_cache_bytes=8) as rt:
+            with Runtime(
+                working_set_bytes=0, budget=budget, device_pool=pool, device_cache_bytes=8
+            ) as rt:
                 h, d, data = matrix(rt, 2, 2)
                 other, _, _ = matrix(rt, 2, 2)
                 with h.lease_device_page((0,)), other.snapshot() as snap:
                     observed = observe_resources(rt.device_residency)
-                    self.assertEqual(observed.obstruction(plan(rt, other, snap, d).tile((0,)), d.dtype),
-                                     "residency capacity")
+                    self.assertEqual(
+                        observed.obstruction(plan(rt, other, snap, d).tile((0,)), d.dtype),
+                        "residency capacity",
+                    )
                     with h.begin_transaction() as tx:
-                        report = execute_live_page_plan(tx, plan(rt, h, tx.base_snapshot, d), increment)
+                        report = execute_live_page_plan(
+                            tx, plan(rt, h, tx.base_snapshot, d), increment
+                        )
                         self.assertEqual(report.observed_upload_bytes, 0)
                         tx.commit()
                     np.testing.assert_array_equal(h.read(), data + 1)
@@ -125,8 +142,10 @@ class ResourceAvailabilityTests(unittest.TestCase):
                 with h.snapshot() as snap:
                     obs = observe_resources(rt.device_residency)
                     self.assertEqual(obs.available_bytes, 48)
-                    self.assertEqual(obs.obstruction(plan(rt, h, snap, d).tile((0,)), d.dtype),
-                                     "aligned joint allocation")
+                    self.assertEqual(
+                        obs.obstruction(plan(rt, h, snap, d).tile((0,)), d.dtype),
+                        "aligned joint allocation",
+                    )
                 # Release the adjacent block too, creating a 40-byte range
                 # that can hold both simultaneous 16-byte allocations.
                 buffers[1].close()
@@ -142,9 +161,11 @@ class ResourceAvailabilityTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=40)) as rt:
             h, d, data = matrix(rt)
             order = []
+
             def kernel(inputs, out, workspace, tile, stream):
                 order.append(tile.coordinate)
                 increment(inputs, out, workspace, tile, stream)
+
             with rt.device_pool.allocate(16):
                 with h.lease_device_page((0,)):
                     pass
@@ -164,20 +185,27 @@ class ResourceAvailabilityTests(unittest.TestCase):
     def test_scratch_arena_included_in_observation(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=36)) as rt:
             h, d, data = matrix(rt, 2, 2)
-            scratch = TileScratch((ScratchSpec("s", "float32", (2,)),),
-                                  (ScratchLifetime("s", 0, 0),))
+            scratch = TileScratch(
+                (ScratchSpec("s", "float32", (2,)),), (ScratchLifetime("s", 0, 0),)
+            )
             called = []
+
             def kernel(inputs, out, workspace, tile, stream, scope):
                 called.append(tile.coordinate)
                 temp = scope.view("s")
                 np.add(inputs.pages[0], 1, out=temp)
                 out[:] = temp
+
             with rt.device_pool.allocate(16), h.begin_transaction() as tx:
                 with self.assertRaisesRegex(ResourceBudgetExceeded, "pool capacity"):
-                    execute_live_page_plan(tx, plan(rt, h, tx.base_snapshot, d), kernel, scratch=scratch)
+                    execute_live_page_plan(
+                        tx, plan(rt, h, tx.base_snapshot, d), kernel, scratch=scratch
+                    )
                 self.assertEqual(called, [])
             with h.begin_transaction() as tx:
-                execute_live_page_plan(tx, plan(rt, h, tx.base_snapshot, d), kernel, scratch=scratch)
+                execute_live_page_plan(
+                    tx, plan(rt, h, tx.base_snapshot, d), kernel, scratch=scratch
+                )
                 tx.commit()
             np.testing.assert_array_equal(h.read(), data + 1)
             self.assertIsNone(rt._compute_scope)

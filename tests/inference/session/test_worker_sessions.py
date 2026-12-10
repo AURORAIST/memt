@@ -65,9 +65,7 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(self.sessions.memory_read["b"])
         self.assertFalse(self.states.resolve(cloned).has_memory)
         for storage in self.pool.storage.values():
-            self.assertEqual(
-                torch.count_nonzero(storage[slot(self.sessions, cloned)]), 0
-            )
+            self.assertEqual(torch.count_nonzero(storage[slot(self.sessions, cloned)]), 0)
 
     def test_begin_idempotency_capacity_and_lazy_destination(self):
         before = self.pool.free_slots
@@ -98,15 +96,11 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(self.sessions.status("a")["has_memory"])
             self.sessions.fence("a", rid)
         self.assertEqual(self.states.resolve(candidate).content_version, 2)
-        with patch.object(
-            self.pool, "copy_slot", side_effect=AssertionError("publish copied")
-        ):
+        with patch.object(self.pool, "copy_slot", side_effect=AssertionError("publish copied")):
             self.sessions.publish("a", "t")
         self.assertEqual(self.sessions.sessions["a"], candidate)
         self.assertTrue(self.sessions.status("a")["has_memory"])
-        self.assertEqual(
-            self.sessions.status("a")["status"], TransactionStatus.PUBLISHED
-        )
+        self.assertEqual(self.sessions.status("a")["status"], TransactionStatus.PUBLISHED)
         with self.assertRaises(SessionError):
             self.states.resolve(self.published)
 
@@ -129,9 +123,7 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.sessions.advance(rid, 1)
         self.sessions.fence("a")
-        self.assertEqual(
-            self.sessions.transactions["a"].receipts["c"], ReceiptStatus.ABORTED
-        )
+        self.assertEqual(self.sessions.transactions["a"].receipts["c"], ReceiptStatus.ABORTED)
         with self.assertRaises(SessionError):
             self.sessions.publish("a", "t")
         with self.assertRaises(SessionError):
@@ -189,15 +181,11 @@ class SessionTests(unittest.TestCase):
         self.sessions.prepare(rid, "t")
         self.sessions.advance(rid, 1)
         self.sessions.fence("a")
-        with patch.object(
-            self.pool, "zero_slot", side_effect=RuntimeError("zero failed")
-        ):
+        with patch.object(self.pool, "zero_slot", side_effect=RuntimeError("zero failed")):
             with self.assertRaises(RuntimeError):
                 self.sessions.publish("a", "t")
         self.assertEqual(self.sessions.sessions["a"], candidate)
-        self.assertEqual(
-            self.sessions.status("a")["status"], TransactionStatus.PUBLISHED
-        )
+        self.assertEqual(self.sessions.status("a")["status"], TransactionStatus.PUBLISHED)
         with self.assertRaises(SessionError):
             self.sessions.abort("a", "t")
         self.states.resolve(candidate)
@@ -238,9 +226,7 @@ class SessionTests(unittest.TestCase):
     def test_reset_allocation_failure_preserves_published_and_transaction(self):
         self.sessions.begin("a", "t")
         candidate = self.sessions.transactions["a"].candidate
-        with patch.object(
-            self.states, "create_empty", side_effect=RuntimeError("reserve failed")
-        ):
+        with patch.object(self.states, "create_empty", side_effect=RuntimeError("reserve failed")):
             with self.assertRaisesRegex(RuntimeError, "reserve failed"):
                 self.sessions.reset("a")
         self.assertEqual(self.sessions.sessions["a"], self.published)
@@ -251,9 +237,7 @@ class SessionTests(unittest.TestCase):
         for tensor in self.pool.storage.values():
             tensor[slot(self.sessions, self.published)].fill_(9)
         self.states.mark_commit_applied(self.published)
-        with patch.object(
-            self.pool, "zero_slot", side_effect=RuntimeError("cleanup failed")
-        ):
+        with patch.object(self.pool, "zero_slot", side_effect=RuntimeError("cleanup failed")):
             with self.assertRaisesRegex(RuntimeError, "cleanup failed"):
                 self.sessions.reset("a")
         replacement = self.sessions.sessions["a"]
@@ -289,9 +273,7 @@ class SessionTests(unittest.TestCase):
     def test_close_failure_keeps_closing_tombstone_and_retries(self):
         self.states.materialize(self.published)
         before = self.pool.free_slots
-        with patch.object(
-            self.pool, "zero_slot", side_effect=RuntimeError("cleanup failed")
-        ):
+        with patch.object(self.pool, "zero_slot", side_effect=RuntimeError("cleanup failed")):
             with self.assertRaisesRegex(SessionError, "cleanup failed"):
                 self.sessions.reset("a", close=True)
         self.assertIn("a", self.sessions.sessions)
@@ -316,9 +298,7 @@ class SessionTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "registration failed") as raised:
                 self.sessions.create("b")
-        self.assertTrue(
-            any("cleanup failed" in note for note in raised.exception.__notes__)
-        )
+        self.assertTrue(any("cleanup failed" in note for note in raised.exception.__notes__))
         self.assertNotIn("b", self.sessions.sessions)
         for handle in set(self.states.records) - before:
             self.states.reclaimer.retire(handle)

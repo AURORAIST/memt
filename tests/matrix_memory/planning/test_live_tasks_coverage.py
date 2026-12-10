@@ -1,14 +1,18 @@
 """Coverage for prefix_cost, score_prefix edge cases, and LiveTaskReport aggregation."""
+
 import unittest
 
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.live_tasks import (
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning.live.live_tasks import (
     LiveTaskChoice,
     LiveTaskReport,
-    LiveTaskScheduler,
     TaskPrefixScore,
     TaskWindowBlocked,
     prefix_cost,
@@ -29,6 +33,7 @@ class Identity:
 
 class _AlwaysClear:
     """Observation that declares every tile feasible and no version resident."""
+
     available_versions = frozenset()
 
     def obstruction(self, tile, output_dtype, scratch_layout=None):
@@ -37,6 +42,7 @@ class _AlwaysClear:
 
 class _AlwaysBlocked:
     """Observation that declares every tile blocked."""
+
     available_versions = frozenset()
 
     def obstruction(self, tile, output_dtype, scratch_layout=None):
@@ -47,9 +53,7 @@ class LiveTasksCoverageTests(unittest.TestCase):
     def setUp(self):
         self.rt = Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=128))
         self.addCleanup(self.rt.close)
-        self.d = MatrixDescriptor(
-            "float32", (8,), (2,), LayoutDescriptor("c", (0,), 0)
-        )
+        self.d = MatrixDescriptor("float32", (8,), (2,), LayoutDescriptor("c", (0,), 0))
         self.data = np.arange(8, dtype=np.float32)
 
     def _matrix(self):
@@ -63,8 +67,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             with self.assertRaisesRegex(ValueError, "positive integer"):
                 score_prefix(plan, _AlwaysClear(), tile_window=0)
@@ -73,8 +79,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             with self.assertRaisesRegex(ValueError, "positive integer"):
                 score_prefix(plan, _AlwaysClear(), tile_window=1.5)
@@ -87,8 +95,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             # tile_window larger than total tiles → complete=True
             score = score_prefix(plan, _AlwaysClear(), tile_window=100)
@@ -105,8 +115,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             score = score_prefix(plan, _AlwaysClear(), tile_window=2)
         self.assertFalse(score.complete)
@@ -121,8 +133,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             cost = prefix_cost(plan, self.rt.device_residency, tile_window=2)
             # Two cold tiles; shared inputs counted once per unique version.
@@ -133,8 +147,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         with handle.lease_device_page((0,)):
             with handle.snapshot() as snap:
                 plan = PageOutputPlan(
-                    self.rt, (BoundSource(handle, snap),),
-                    handle.descriptor(snap), Identity(),
+                    self.rt,
+                    (BoundSource(handle, snap),),
+                    handle.descriptor(snap),
+                    Identity(),
                 )
                 cost_warm = prefix_cost(plan, self.rt.device_residency, tile_window=1)
                 # Tile (0,) is warm; its input bytes should not be counted.
@@ -144,8 +160,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
         handle = self._matrix()
         with handle.snapshot() as snap:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snap),),
-                handle.descriptor(snap), Identity(),
+                self.rt,
+                (BoundSource(handle, snap),),
+                handle.descriptor(snap),
+                Identity(),
             )
             cost_full = prefix_cost(plan, self.rt.device_residency, tile_window=100)
             # Must not raise; cost is non-negative.
@@ -161,10 +179,10 @@ class LiveTasksCoverageTests(unittest.TestCase):
             LiveTaskChoice("b", ("m2",), 4, 2, 1, (), 1, 3),
         )
         report = LiveTaskReport(choices, 0.01)
-        self.assertEqual(report.candidate_count, 3)          # 2+1
+        self.assertEqual(report.candidate_count, 3)  # 2+1
         self.assertEqual(report.resource_blocked_candidates, 1)  # len(("blocked-x",))
-        self.assertEqual(report.prefix_missing_bytes, 12)     # 8+4
-        self.assertEqual(report.feasibility_scanned_tiles, 3) # 0+3
+        self.assertEqual(report.prefix_missing_bytes, 12)  # 8+4
+        self.assertEqual(report.feasibility_scanned_tiles, 3)  # 0+3
 
     # ------------------------------------------------------------------
     # TaskWindowBlocked scanned_count default (L92)
@@ -187,8 +205,7 @@ class LiveTasksCoverageTests(unittest.TestCase):
         self.assertTrue(score.blocked)
 
     def test_task_prefix_score_not_blocked_when_incomplete(self):
-        score = TaskPrefixScore(0, 3, (("x", "cap"), ("y", "cap"), ("z", "cap")),
-                                False, 3, 0)
+        score = TaskPrefixScore(0, 3, (("x", "cap"), ("y", "cap"), ("z", "cap")), False, 3, 0)
         self.assertFalse(score.blocked)
 
     def test_task_prefix_score_not_blocked_when_no_tiles(self):

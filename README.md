@@ -22,12 +22,15 @@ memt_stack.training 依赖 memt_stack.inference
 | `memt_stack.snapshot_store` | 基于 matrix-memory group 的崩溃安全快照存储（原 `gmmr-store`） |
 | `memt_stack.inference` | MemT 在 SGLang 0.5.16 上的会话记忆运行时与客户端（原 `memt_sglang`） |
 | `memt_stack.training` | 训练、导出与评测流程（原 `memt_training`） |
+| `memt_stack.dashboard` | 只读观测看板（FastAPI）：指标采集、会话视图、透明代理时间线 |
+| `memt_stack.state_service` | 多用户状态控制面 P0（FastAPI + SQLite）：用户、会话、租约、事务、快照目录 |
 
 ## 目录
 
 ```
-src/memt_stack/         统一 Python 包（matrix_memory / snapshot_store / inference / training）
-tests/                  四个模块的单元测试
+src/memt_stack/         统一 Python 包（matrix_memory / snapshot_store / inference / training /
+                        dashboard / state_service）
+tests/                  各模块单元测试（dashboard 在 tests/dashboard）
 components/matrix_memory/        GMMR 的组件文档、基准与历史说明（不参与打包）
 memt/
   inference/            启动脚本、tools（含 experiments/）、examples、patches
@@ -36,17 +39,20 @@ memt/
   docs/                 设计、定位、基线、记忆保留、实验图表
   assets/               README 图片
 third_party/sglang/     SGLang 0.5.16 参考源码（本地副本，不入库）
-scripts/                安装与补丁脚本
-docs/                   MemT/GMMR 与 SGLang 的边界说明
+scripts/                安装、补丁与 dev-up 脚本
+docs/                   架构、设计、流程、模块边界说明
 LICENSES/               PolyForm、Apache-2.0、MIT 许可证汇总
 ```
 
 ## 快速开始
 
 ```bash
-make install          # 创建 .venv，editable 安装 memt-stack[dev,client]
-make test             # 四个模块单测
+make install          # 使用 workspace venv（默认 ../.venv-memt）安装 memt-stack[dev,client]
+make test             # 各模块单测（含 dashboard / state_service）
 make lint             # ruff
+make dev-up           # 启动本地推理服务（默认 30362）
+make dashboard        # 启动观测看板（默认 8099，代理 30362）
+make state-service    # 启动多用户状态控制面（默认 8098）
 ```
 
 服务端（需要 GPU 与 SGLang）：

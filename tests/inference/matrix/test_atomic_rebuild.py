@@ -37,17 +37,13 @@ def test_multi_object_invalidation_fence_failure_preserves_entire_set():
 
 def test_verified_conversion_publishes_data_schema_and_generation_together():
     runtime, contract, values, coordinator = setup()
-    target = replace(
-        contract, compatibility=replace(contract.compatibility, schema="transpose")
-    )
+    target = replace(contract, compatibility=replace(contract.compatibility, schema="transpose"))
     runtime.segments.policy.register(
         SchemaTransform(contract.compatibility.schema, "transpose", axis_order=(1, 0))
     )
     original = runtime.segments.active["x"]
     with runtime.segments.snapshot("x") as old:
-        root = coordinator.convert_and_publish(
-            "x", target, expected={"matrix": values["matrix"].T}
-        )
+        root = coordinator.convert_and_publish("x", target, expected={"matrix": values["matrix"].T})
         assert root.generation == original.generation + 1
         assert root.compatibility == target.compatibility
         out = torch.empty(4, 4)
@@ -60,27 +56,19 @@ def test_verified_conversion_publishes_data_schema_and_generation_together():
 def test_conversion_failure_and_rebuild_failure_keep_old_root_and_page_count():
     runtime, contract, _, coordinator = setup()
     before, count = runtime.segments.active["x"], len(runtime.pages.records)
-    target = replace(
-        contract, compatibility=replace(contract.compatibility, model_id="new-model")
-    )
+    target = replace(contract, compatibility=replace(contract.compatibility, model_id="new-model"))
     with pytest.raises(ValueError):
-        coordinator.convert_and_publish(
-            "x", target, expected={"matrix": torch.ones(4, 4)}
-        )
+        coordinator.convert_and_publish("x", target, expected={"matrix": torch.ones(4, 4)})
     assert runtime.segments.active["x"] is before
 
     def fail():
         raise OSError("before publication")
 
     with pytest.raises(OSError):
-        coordinator.rebuild(
-            "x", target, source=lambda _: {"matrix": torch.ones(4, 4)}, hook=fail
-        )
+        coordinator.rebuild("x", target, source=lambda _: {"matrix": torch.ones(4, 4)}, hook=fail)
     assert runtime.segments.active["x"] is before
     assert len(runtime.pages.records) == count
-    new = coordinator.rebuild(
-        "x", target, source=lambda _: {"matrix": torch.ones(4, 4)}
-    )
+    new = coordinator.rebuild("x", target, source=lambda _: {"matrix": torch.ones(4, 4)})
     assert new.compatibility.model_id == "new-model"
 
 

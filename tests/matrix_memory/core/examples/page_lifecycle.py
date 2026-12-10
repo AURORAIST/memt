@@ -18,9 +18,7 @@ def main():
     try:
         handle = runtime.create_matrix(descriptor, source)
         old_snapshot = handle.snapshot()
-        old_lease = handle.lease_page(
-            (0, 0), snapshot=old_snapshot, owner="example-reader"
-        )
+        old_lease = handle.lease_page((0, 0), snapshot=old_snapshot, owner="example-reader")
         old_page_version_id = old_lease.page_version_id
 
         replacement = source + 100
@@ -31,9 +29,7 @@ def main():
         # The old Snapshot is still a root, so its PageVersions remain readable.
         first_gc = runtime.collect_garbage()
         assert first_gc.page_versions_reclaimed == 0
-        np.testing.assert_array_equal(
-            handle.read(snapshot=old_snapshot), source
-        )
+        np.testing.assert_array_equal(handle.read(snapshot=old_snapshot), source)
 
         # Close the Snapshot, but keep one physical PageLease alive.
         old_snapshot.close()

@@ -1,14 +1,35 @@
 """R3.2c real CPU residency, dependency barriers and bounded lookahead."""
+
 import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.live_tasks import (
-    LiveTaskScheduler, TaskPrefixScore, TaskWindowBlocked, score_prefix,
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
 )
-from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, PageTaskOperation, TaskSpec, VABPExecutor, VABPPlanner
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning import (
+    BatchExecutionError,
+    BatchSpec,
+    PageTaskOperation,
+    TaskSpec,
+    VABPExecutor,
+    VABPPlanner,
+)
+from memt_stack.matrix_memory.planning.live.live_tasks import (
+    LiveTaskScheduler,
+    TaskPrefixScore,
+    TaskWindowBlocked,
+    score_prefix,
+)
 
 
 class Identity:
@@ -28,6 +49,7 @@ def op(scale=1, bias=0, fail=False):
         out += bias
         if fail and tile.coordinate == (1,):
             raise ValueError("injected")
+
     return PageTaskOperation(Identity(), kernel, ready_window=1)
 
 
@@ -72,9 +94,7 @@ class LiveTasksTests(unittest.TestCase):
             "c-independent-feasible": frozenset(),
         }
         scores = {
-            "a-blocked-prerequisite": TaskPrefixScore(
-                0, 1, (((0,), "pool capacity"),), True
-            ),
+            "a-blocked-prerequisite": TaskPrefixScore(0, 1, (((0,), "pool capacity"),), True),
             "b-not-ready": TaskPrefixScore(0, 1, (), True),
             "c-independent-feasible": TaskPrefixScore(8, 1, (), True),
         }
@@ -99,8 +119,10 @@ class LiveTasksTests(unittest.TestCase):
         }
         blocked = TaskPrefixScore(0, 1, ((("0",), "pool capacity"),), True)
         scheduler = LiveTaskScheduler(
-            dependencies, lambda task_id, observation: (blocked, ()),
-            window=2, observe=lambda: None,
+            dependencies,
+            lambda task_id, observation: (blocked, ()),
+            window=2,
+            observe=lambda: None,
         )
         with self.assertRaises(TaskWindowBlocked) as cm:
             scheduler.select(set())
@@ -117,8 +139,10 @@ class LiveTasksTests(unittest.TestCase):
         handle = self.matrix()
         with handle.snapshot() as snapshot:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snapshot),),
-                handle.descriptor(snapshot), Identity(),
+                self.rt,
+                (BoundSource(handle, snapshot),),
+                handle.descriptor(snapshot),
+                Identity(),
             )
             score = score_prefix(plan, FirstTwoBlocked(), tile_window=2)
         self.assertEqual(score.tile_count, 3)
@@ -137,8 +161,10 @@ class LiveTasksTests(unittest.TestCase):
         handle = self.matrix()
         with handle.snapshot() as snapshot:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snapshot),),
-                handle.descriptor(snapshot), Identity(),
+                self.rt,
+                (BoundSource(handle, snapshot),),
+                handle.descriptor(snapshot),
+                Identity(),
             )
             score = score_prefix(plan, AllBlocked(), tile_window=2)
 
@@ -158,8 +184,10 @@ class LiveTasksTests(unittest.TestCase):
         handle = self.matrix()
         with handle.snapshot() as snapshot:
             plan = PageOutputPlan(
-                self.rt, (BoundSource(handle, snapshot),),
-                handle.descriptor(snapshot), Identity(),
+                self.rt,
+                (BoundSource(handle, snapshot),),
+                handle.descriptor(snapshot),
+                Identity(),
             )
             blocked_score = score_prefix(plan, AllBlocked(), tile_window=2)
 
@@ -184,11 +212,13 @@ class LiveTasksTests(unittest.TestCase):
         cold, warm, x, y, z = (self.matrix() for _ in range(5))
         with warm.lease_device_page((0,)):
             pass
-        batch = BatchSpec((
-            TaskSpec("a-cold", "page", (cold,), op(), destination=x),
-            TaskSpec("b-warm", "page", (warm,), op(1, 1), destination=y),
-            TaskSpec("c-next", "page", (warm,), op(2), destination=z, after=("b-warm",)),
-        ))
+        batch = BatchSpec(
+            (
+                TaskSpec("a-cold", "page", (cold,), op(), destination=x),
+                TaskSpec("b-warm", "page", (warm,), op(1, 1), destination=y),
+                TaskSpec("c-next", "page", (warm,), op(2), destination=z, after=("b-warm",)),
+            )
+        )
         result = VABPExecutor(self.rt).execute(batch)
         self.assertEqual(result.plan.order, ("b-warm", "c-next", "a-cold"))
         self.assertEqual(result.plan.policy, "hierarchical-live-page-batch")
@@ -206,20 +236,28 @@ class LiveTasksTests(unittest.TestCase):
         with h.snapshot() as old:
             with h.lease_device_page((0,), snapshot=old):
                 pass
-            batch = BatchSpec((
-                TaskSpec("first", "page", (h,), op(1, 1), destination=h),
-                TaskSpec("second", "page", (h,), op(2), destination=h, read_mode="after_dependencies"),
-                TaskSpec("frozen", "page", (h,), op(), destination=frozen),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("first", "page", (h,), op(1, 1), destination=h),
+                    TaskSpec(
+                        "second", "page", (h,), op(2), destination=h, read_mode="after_dependencies"
+                    ),
+                    TaskSpec("frozen", "page", (h,), op(), destination=frozen),
+                )
+            )
             result = VABPExecutor(self.rt).execute(batch)
             self.assertEqual(result.plan.order, ("first", "second", "frozen"))
             first, second, last = result.live_tasks.choices
             self.assertEqual(first.source_manifest_ids, (old.manifest_id,))
-            self.assertEqual(second.source_manifest_ids, (result.results["first"].commit.manifest_id,))
+            self.assertEqual(
+                second.source_manifest_ids, (result.results["first"].commit.manifest_id,)
+            )
             self.assertEqual(second.prefix_missing_bytes, 8)
             self.assertEqual(last.source_manifest_ids, (old.manifest_id,))
             for choice in result.live_tasks.choices:
-                self.assertEqual(choice.source_manifest_ids, result.results[choice.task_id].source_manifest_ids)
+                self.assertEqual(
+                    choice.source_manifest_ids, result.results[choice.task_id].source_manifest_ids
+                )
             np.testing.assert_array_equal(h.read(), (self.data + 1) * 2)
             np.testing.assert_array_equal(frozen.read(), self.data)
             np.testing.assert_array_equal(h.read(snapshot=old), self.data)
@@ -228,8 +266,12 @@ class LiveTasksTests(unittest.TestCase):
         a, b, x, y = (self.matrix() for _ in range(4))
         with b.lease_device_page((0,)):
             pass
-        batch = BatchSpec((TaskSpec("a", "page", (a,), op(), destination=x),
-                           TaskSpec("b", "page", (b,), op(), destination=y)))
+        batch = BatchSpec(
+            (
+                TaskSpec("a", "page", (a,), op(), destination=x),
+                TaskSpec("b", "page", (b,), op(), destination=y),
+            )
+        )
         result = VABPExecutor(self.rt, live_task_window=1).execute(batch)
         self.assertEqual(result.plan.order, ("a", "b"))
         self.assertEqual([c.scored_count for c in result.live_tasks.choices], [1, 1])
@@ -243,11 +285,28 @@ class LiveTasksTests(unittest.TestCase):
 
     def test_failure_preserves_predecessor_and_does_not_run_successor(self):
         h, y = self.matrix(), self.matrix()
-        batch = BatchSpec((
-            TaskSpec("a", "page", (h,), op(1, 1), destination=h),
-            TaskSpec("b", "page", (h,), op(2, fail=True), destination=h, read_mode="after_dependencies"),
-            TaskSpec("c", "page", (h,), op(), destination=y, after=("b",), read_mode="after_dependencies"),
-        ))
+        batch = BatchSpec(
+            (
+                TaskSpec("a", "page", (h,), op(1, 1), destination=h),
+                TaskSpec(
+                    "b",
+                    "page",
+                    (h,),
+                    op(2, fail=True),
+                    destination=h,
+                    read_mode="after_dependencies",
+                ),
+                TaskSpec(
+                    "c",
+                    "page",
+                    (h,),
+                    op(),
+                    destination=y,
+                    after=("b",),
+                    read_mode="after_dependencies",
+                ),
+            )
+        )
         with self.assertRaises(BatchExecutionError) as cm:
             VABPExecutor(self.rt).execute(batch)
         self.assertEqual(cm.exception.committed_task_ids, ("a",))
@@ -256,13 +315,21 @@ class LiveTasksTests(unittest.TestCase):
 
     def test_cycle_rejected_before_any_commit_and_mixed_fallback(self):
         a, b = self.matrix(), self.matrix()
-        batch = BatchSpec((TaskSpec("a", "page", (a,), op(1, 1), destination=a, after=("b",)),
-                           TaskSpec("b", "page", (b,), op(1, 1), destination=b, after=("a",))))
+        batch = BatchSpec(
+            (
+                TaskSpec("a", "page", (a,), op(1, 1), destination=a, after=("b",)),
+                TaskSpec("b", "page", (b,), op(1, 1), destination=b, after=("a",)),
+            )
+        )
         with self.assertRaisesRegex(ValueError, "cycle"):
             VABPExecutor(self.rt).execute(batch)
         np.testing.assert_array_equal(a.read(), self.data)
-        mixed = BatchSpec((TaskSpec("a", "map", (a,), AffineOperation(1, 1), destination=a),
-                           TaskSpec("b", "page", (a,), op(2), destination=b, read_mode="after_dependencies")))
+        mixed = BatchSpec(
+            (
+                TaskSpec("a", "map", (a,), AffineOperation(1, 1), destination=a),
+                TaskSpec("b", "page", (a,), op(2), destination=b, read_mode="after_dependencies"),
+            )
+        )
         result = VABPExecutor(self.rt).execute(mixed)
         self.assertIsNone(result.live_tasks)
         np.testing.assert_array_equal(b.read(), (self.data + 1) * 2)

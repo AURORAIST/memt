@@ -31,21 +31,15 @@ class StateWriteFailureTests(unittest.TestCase):
         rid, candidate = self.prepare("a")
         self.runtime.begin(batch([rid]))
         for layer in self.runtime.pool.storage:
-            self.runtime.run_layer(
-                layer, torch.ones(1, 2), torch.empty(1, 2), Compute()
-            )
-        with patch(
-            "memt_stack.inference.runtime.execution.executor.record_completion"
-        ) as record:
+            self.runtime.run_layer(layer, torch.ones(1, 2), torch.empty(1, 2), Compute())
+        with patch("memt_stack.inference.runtime.execution.executor.record_completion") as record:
             event = record.return_value
             event.synchronize.side_effect = RuntimeError("completion unavailable")
             event.query.return_value = False
             with self.assertRaisesRegex(RuntimeError, "completion unavailable"):
                 self.runtime.finish(True)
             self.assertTrue(self.runtime.residency.pins.pinned(candidate))
-            self.assertEqual(
-                self.sessions.status("a")["receipts"]["c"], ReceiptStatus.PENDING
-            )
+            self.assertEqual(self.sessions.status("a")["receipts"]["c"], ReceiptStatus.PENDING)
             self.assertTrue(self.sessions.states.inspect(candidate).poisoned)
             event.query.return_value = True
             self.runtime.residency.poll()
@@ -78,7 +72,9 @@ class StateWriteFailureTests(unittest.TestCase):
             with self.assertRaises(SessionError):
                 action()
         for layer in self.runtime.pool.storage:
-            self.assertEqual(torch.count_nonzero(self.runtime.pool.read_layer(published_slot, layer)), 0)
+            self.assertEqual(
+                torch.count_nonzero(self.runtime.pool.read_layer(published_slot, layer)), 0
+            )
         self.assertFalse(self.sessions.status("a")["has_memory"])
         lease = record.gpu_slot
         self.sessions.fence("a")
@@ -127,15 +123,11 @@ class StateWriteFailureTests(unittest.TestCase):
         rid_b, handle_b = self.prepare("b")
         self.runtime.begin(batch([rid_a, rid_b]))
         for layer in (2, 5):
-            self.runtime.run_layer(
-                layer, torch.ones(2, 2), torch.empty(2, 2), Compute()
-            )
+            self.runtime.run_layer(layer, torch.ones(2, 2), torch.empty(2, 2), Compute())
         self.sessions.transactions["b"].receipts["c"] = ReceiptStatus.ABORTED
         with self.assertRaises(SessionError):
             self.runtime.finish(True)
-        self.assertEqual(
-            self.sessions.transactions["a"].receipts["c"], ReceiptStatus.PENDING
-        )
+        self.assertEqual(self.sessions.transactions["a"].receipts["c"], ReceiptStatus.PENDING)
         for handle in (handle_a, handle_b):
             record = self.sessions.states.inspect(handle)
             self.assertTrue(record.poisoned)
@@ -166,9 +158,7 @@ class StateWriteFailureTests(unittest.TestCase):
     def test_reset_failure_invalidates_metadata_without_advancing(self):
         handle = self.sessions.sessions["a"]
         self.sessions.states.materialize(handle)
-        with patch.object(
-            self.runtime.pool, "zero_slot", side_effect=RuntimeError("zero failed")
-        ):
+        with patch.object(self.runtime.pool, "zero_slot", side_effect=RuntimeError("zero failed")):
             with self.assertRaises(RuntimeError):
                 self.sessions.states.reset(handle)
         record = self.sessions.states.inspect(handle)

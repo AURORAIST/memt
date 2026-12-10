@@ -39,9 +39,7 @@ class StreamingExecutionTests(unittest.TestCase):
         self.runtime = MatrixRuntime(self.pages)
         self.segments = self.runtime.segments
         self.adapter = StreamingMatrixAdapter((8, 8))
-        self.segments.create(
-            "x", self.adapter.contract, {"matrix": torch.zeros(8, 8)}
-        )
+        self.segments.create("x", self.adapter.contract, {"matrix": torch.zeros(8, 8)})
         self.addCleanup(self.cleanup)
 
     def cleanup(self):
@@ -75,7 +73,9 @@ class StreamingExecutionTests(unittest.TestCase):
         target = torch.randn(8, 8)
         with self.segments.snapshot("x") as old:
             self.runtime.execute("x", self.adapter, {"target": target})
-            torch.testing.assert_close(_materialize(self.segments, self.segments.active["x"]), target)
+            torch.testing.assert_close(
+                _materialize(self.segments, self.segments.active["x"]), target
+            )
             # The pre-execution root is still readable and unchanged.
             torch.testing.assert_close(_materialize(self.segments, old), torch.zeros(8, 8))
 
@@ -92,9 +92,7 @@ class StreamingExecutionTests(unittest.TestCase):
         before = len(self.pages.records)
         # 64-byte window cannot hold a stage that reads+writes two stripes (128B).
         with self.assertRaises(MemoryError):
-            self.runtime.execute(
-                "x", self.adapter, {"target": target, "window_bytes": 64}
-            )
+            self.runtime.execute("x", self.adapter, {"target": target, "window_bytes": 64})
         # Nothing published and no candidate pages leaked.
         self.assertEqual(len(self.pages.records), before)
         torch.testing.assert_close(
@@ -137,9 +135,7 @@ class StreamingExecutionTests(unittest.TestCase):
         target = torch.randn(8, 8)
         before = len(self.pages.records)
         with self.assertRaises(RuntimeError):
-            self.runtime.execute(
-                "x", self.adapter, {"target": target, "fail_at": "s4"}
-            )
+            self.runtime.execute("x", self.adapter, {"target": target, "fail_at": "s4"})
         # Candidate not published; live page count returns to the snapshot baseline.
         self.assertEqual(len(self.pages.records), before)
         torch.testing.assert_close(
@@ -160,9 +156,7 @@ class StreamingExecutionTests(unittest.TestCase):
             # No execute_stage method.
 
         with self.assertRaises(ValueError):
-            self.runtime.execute(
-                "x", _NoStageAdapter(), {"target": torch.zeros(8, 8)}
-            )
+            self.runtime.execute("x", _NoStageAdapter(), {"target": torch.zeros(8, 8)})
 
 
 if __name__ == "__main__":

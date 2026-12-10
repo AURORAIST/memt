@@ -1,26 +1,29 @@
 """Four-mode controlled execution, with identical transaction boundaries."""
 import argparse
+import platform
+import subprocess
 from contextlib import nullcontext
 from dataclasses import asdict
-import platform
 from pathlib import Path
-import subprocess
-from uuid import uuid4
 from time import perf_counter
+from uuid import uuid4
 
 import numpy as np
 
 from memt_stack.matrix_memory import ResourceBudget, Runtime
-from memt_stack.matrix_memory.device.device_pool import BytearrayDeviceBackend, DevicePool
+from memt_stack.matrix_memory.device.pool import BytearrayDeviceBackend, DevicePool
 from memt_stack.matrix_memory.execution.page_output_executor import execute_page_output_plan
 from memt_stack.matrix_memory.execution.page_output_pipeline import execute_page_output_pipeline
 from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan
-from memt_stack.matrix_memory.planning.live_pages import execute_live_page_plan, execute_live_page_pipeline
+from memt_stack.matrix_memory.planning.live.live_pages import (
+    execute_live_page_pipeline,
+    execute_live_page_plan,
+)
+
 from .control import mode_order, require_clean_checkout, telemetry
 from .metrics import check_clean, counter_delta, resource_report
 from .schema import SCHEMA_VERSION, save_sample
-from .workloads import (PATTERNS, TracePolicy, Workload, page_index,
-                        source_chunks, verify_output)
+from .workloads import PATTERNS, TracePolicy, Workload, page_index, source_chunks, verify_output
 
 MODES = ("fifo-serial", "vabp-serial", "fifo-pipe2", "vabp-pipe2")
 

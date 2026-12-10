@@ -16,7 +16,14 @@ API_REFERENCE = ROOT / "docs" / "api.md"
 SPEC_V2 = ROOT / "docs" / "spec" / "v2.0" / "MatrixMemory_Specification_v2.0.md"
 
 VALID_LEVELS = frozenset({"stable", "experimental"})
-PRIVATE_NAMES = ("PageInfo", "PageFragment", "PageResolver", "ObjectRecord", "PlanningLease", "DeferredReadyWindow")
+PRIVATE_NAMES = (
+    "PageInfo",
+    "PageFragment",
+    "PageResolver",
+    "ObjectRecord",
+    "PlanningLease",
+    "DeferredReadyWindow",
+)
 REQUIRED_SPEC_SECTIONS = (
     "### 8.4",
     "### 8.6",
@@ -81,10 +88,15 @@ class FreezeListTests(unittest.TestCase):
     def test_surface_diff_reports_both_directions(self):
         # Self-check: a broken implementation that always returns empty sets must fail.
         frozen = {"memt_stack.matrix_memory.Runtime": "stable"}
-        missing, extra = surface_diff(frozen, {"memt_stack.matrix_memory.Runtime", "memt_stack.matrix_memory.NewThing"})
+        missing, extra = surface_diff(
+            frozen, {"memt_stack.matrix_memory.Runtime", "memt_stack.matrix_memory.NewThing"}
+        )
         self.assertIn("memt_stack.matrix_memory.NewThing", missing)
         self.assertEqual(extra, set())
-        missing, extra = surface_diff(frozen | {"memt_stack.matrix_memory.Gone": "stable"}, {"memt_stack.matrix_memory.Runtime"})
+        missing, extra = surface_diff(
+            frozen | {"memt_stack.matrix_memory.Gone": "stable"},
+            {"memt_stack.matrix_memory.Runtime"},
+        )
         self.assertIn("memt_stack.matrix_memory.Gone", extra)
         self.assertEqual(missing, set())
 
@@ -111,13 +123,19 @@ class FreezeListTests(unittest.TestCase):
                 for part in name.split(".")[2:]:
                     target = getattr(target, part)
                 module = getattr(target, "__module__", name.rsplit(".", 1)[0])
-                self.assertFalse(module.startswith("memt_stack.matrix_memory._"), f"{name} leaks a private module")
+                self.assertFalse(
+                    module.startswith("memt_stack.matrix_memory._"),
+                    f"{name} leaks a private module",
+                )
 
     def test_private_names_are_not_exported(self):
         for name in PRIVATE_NAMES:
             with self.subTest(name=name):
                 self.assertNotIn(name, memt_stack.matrix_memory.__all__)
-                self.assertFalse(hasattr(memt_stack.matrix_memory, name), f"memt_stack.matrix_memory.{name} must not be re-exported")
+                self.assertFalse(
+                    hasattr(memt_stack.matrix_memory, name),
+                    f"memt_stack.matrix_memory.{name} must not be re-exported",
+                )
 
     def test_every_stable_name_has_api_reference(self):
         missing = undocumented_names(load_freeze_list(), API_REFERENCE.read_text(encoding="utf-8"))
@@ -126,7 +144,10 @@ class FreezeListTests(unittest.TestCase):
     def test_undocumented_names_are_reported(self):
         # Self-check: an empty implementation would silently accept missing entries.
         missing = undocumented_names(
-            {"memt_stack.matrix_memory.Runtime": "stable", "memt_stack.matrix_memory.NotThere": "stable"},
+            {
+                "memt_stack.matrix_memory.Runtime": "stable",
+                "memt_stack.matrix_memory.NotThere": "stable",
+            },
             "::: memt_stack.matrix_memory.Runtime\n",
         )
         self.assertEqual(missing, ["memt_stack.matrix_memory.NotThere"])
@@ -135,7 +156,8 @@ class FreezeListTests(unittest.TestCase):
         frozen = load_freeze_list()
         self.assertEqual(len(adapters.__all__), 26)
         stable = [
-            name for name in adapters.__all__
+            name
+            for name in adapters.__all__
             if frozen[f"memt_stack.matrix_memory.adapters.{name}"] == "stable"
         ]
         self.assertEqual(len(stable), 15)
@@ -154,20 +176,26 @@ class FreezeListTests(unittest.TestCase):
             signature = inspect.signature(getattr(memt_stack.matrix_memory.Runtime, method))
             for keyword in keywords:
                 with self.subTest(method=method, keyword=keyword):
-                    self.assertEqual(signature.parameters[keyword].kind,
-                                     inspect.Parameter.KEYWORD_ONLY)
+                    self.assertEqual(
+                        signature.parameters[keyword].kind, inspect.Parameter.KEYWORD_ONLY
+                    )
 
     def test_update_spi_remains_explicitly_experimental(self):
         frozen = load_freeze_list()
         for name in ("UpdateOperator", "UpdateExecutionOptions", "UpdateSpec", "UpdateResult"):
             self.assertEqual(frozen[f"memt_stack.matrix_memory.adapters.{name}"], "experimental")
         options = adapters.UpdateExecutionOptions()
-        self.assertEqual((options.schedule, options.ready_window, options.pipeline_depth),
-                         ("fifo", 8, 1))
+        self.assertEqual(
+            (options.schedule, options.ready_window, options.pipeline_depth), ("fifo", 8, 1)
+        )
         for schedule in ("fifo", "vabp", "ve-vabp"):
             for depth in (1, 2):
-                self.assertEqual(adapters.UpdateExecutionOptions(
-                    schedule=schedule, pipeline_depth=depth).schedule, schedule)
+                self.assertEqual(
+                    adapters.UpdateExecutionOptions(
+                        schedule=schedule, pipeline_depth=depth
+                    ).schedule,
+                    schedule,
+                )
 
     def test_frozen_counts(self):
         frozen = load_freeze_list()
@@ -190,14 +218,14 @@ class ReduceContractTests(unittest.TestCase):
         )
         try:
             handle = runtime.create_matrix(descriptor, data)
-            sequential = memt_stack.matrix_memory.StreamingExecutor(runtime).reduce(handle, memt_stack.matrix_memory.SumReducer())
+            sequential = memt_stack.matrix_memory.StreamingExecutor(runtime).reduce(
+                handle, memt_stack.matrix_memory.SumReducer()
+            )
             with memt_stack.matrix_memory.OverlappedStreamingExecutor(runtime) as executor:
                 overlapped = executor.reduce(handle, memt_stack.matrix_memory.SumReducer())
             self.assertEqual(overlapped.value, sequential.value)
             self.assertEqual(overlapped.value, float(np.sum(data, dtype=np.float64)))
-            self.assertEqual(
-                overlapped.report.tiles_processed, sequential.report.tiles_processed
-            )
+            self.assertEqual(overlapped.report.tiles_processed, sequential.report.tiles_processed)
         finally:
             runtime.close()
 

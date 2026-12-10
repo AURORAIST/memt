@@ -19,9 +19,7 @@ def test_idle_save_uses_published_snapshot(has_memory):
     client.lease.return_value.__enter__.return_value = "lease"
     client.control.return_value = {"snapshot_id": "saved.safetensors"}
     client.transaction.side_effect = AssertionError("idle save must not begin a writer")
-    session = MemTSession(
-        client, SimpleNamespace(identity="model", encoding="test"), None
-    )
+    session = MemTSession(client, SimpleNamespace(identity="model", encoding="test"), None)
     session._has_memory = has_memory
     assert session.save_state() == {
         "path": "saved.safetensors",
@@ -46,9 +44,7 @@ def test_idle_save_requires_confirmed_snapshot_id():
     client.create_session.return_value = "session"
     client.lease.return_value = MagicMock()
     client.control.return_value = {}
-    session = MemTSession(
-        client, SimpleNamespace(identity="model", encoding="test"), None
-    )
+    session = MemTSession(client, SimpleNamespace(identity="model", encoding="test"), None)
     with pytest.raises(MemTClientError, match="Snapshot ID"):
         session.save_state()
     client.transaction.assert_not_called()

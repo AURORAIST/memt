@@ -1,11 +1,16 @@
 """Focused compute-scope ownership and admission on the CPU backend."""
+
 import unittest
 from unittest.mock import patch
 
 from memt_stack.matrix_memory import ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded, RuntimeCloseError
 from memt_stack.matrix_memory.execution.compute_scope import (
-    DeviceComputeScope, ExternalCudaEnvelope, ScratchLifetime, ScratchSpec, _add_cleanup_note,
+    DeviceComputeScope,
+    ExternalCudaEnvelope,
+    ScratchLifetime,
+    ScratchSpec,
+    _add_cleanup_note,
 )
 
 
@@ -41,16 +46,18 @@ class ComputeScopeTests(unittest.TestCase):
     def test_joint_admission_before_allocation(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
             with self.assertRaises(ResourceBudgetExceeded):
-                with DeviceComputeScope(rt, (ScratchSpec("read", "float32", (9,)),),
-                                        page_working_bytes=32):
+                with DeviceComputeScope(
+                    rt, (ScratchSpec("read", "float32", (9,)),), page_working_bytes=32
+                ):
                     self.fail("Over-budget scope")
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
 
     def test_exception_frees_scope(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
             with self.assertRaisesRegex(ValueError, "injected"):
-                with DeviceComputeScope(rt, (ScratchSpec("read", "float32", (4,)),),
-                                        page_working_bytes=32):
+                with DeviceComputeScope(
+                    rt, (ScratchSpec("read", "float32", (4,)),), page_working_bytes=32
+                ):
                     raise ValueError("injected")
             self.assertIsNone(rt._compute_scope)
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
@@ -71,8 +78,13 @@ class ComputeScopeTests(unittest.TestCase):
 
     def test_external_cuda_envelope_rejects_invalid_bounds(self):
         invalid = (
-            (0, 0), (-1, 0), (1, -1), (1, 2),
-            (True, 0), (1, False), (1.0, 0),
+            (0, 0),
+            (-1, 0),
+            (1, -1),
+            (1, 2),
+            (True, 0),
+            (1, False),
+            (1.0, 0),
         )
         for reserved_limit, incremental in invalid:
             with self.subTest(reserved_limit=reserved_limit, incremental=incremental):
@@ -183,7 +195,6 @@ class ComputeScopeTests(unittest.TestCase):
             self.assertIsNone(rt._compute_scope)
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
 
-
     def test_open_cleanup_failure_preserves_primary_error_and_allows_retry(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
             scope = DeviceComputeScope(
@@ -200,9 +211,12 @@ class ComputeScopeTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "allocation failure") as caught:
                     scope.open()
-            self.assertTrue(any(
-                "cleanup remains owned" in note for note in getattr(caught.exception, "__notes__", ())
-            ))
+            self.assertTrue(
+                any(
+                    "cleanup remains owned" in note
+                    for note in getattr(caught.exception, "__notes__", ())
+                )
+            )
             self.assertTrue(scope._active)
             original_close()
             self.assertIsNone(rt._compute_scope)
@@ -246,7 +260,8 @@ class ComputeScopeTests(unittest.TestCase):
             )
             scope.open()
             with patch.object(
-                scope, "check_external",
+                scope,
+                "check_external",
                 side_effect=ResourceBudgetExceeded("injected external boundary failure"),
             ):
                 with self.assertRaisesRegex(ResourceBudgetExceeded, "external boundary"):
@@ -263,14 +278,14 @@ class ComputeScopeTests(unittest.TestCase):
             body_error = ValueError("original body failure")
             with patch.object(scope, "close", side_effect=RuntimeError("injected cleanup failure")):
                 self.assertFalse(scope.__exit__(ValueError, body_error, None))
-            self.assertTrue(any(
-                "cleanup remains owned" in note
-                for note in getattr(body_error, "__notes__", ())
-            ))
+            self.assertTrue(
+                any(
+                    "cleanup remains owned" in note for note in getattr(body_error, "__notes__", ())
+                )
+            )
             scope.close()
             self.assertIsNone(rt._compute_scope)
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
-
 
     def test_context_exit_preserves_external_error_when_cleanup_fails(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64)) as rt:
@@ -281,7 +296,8 @@ class ComputeScopeTests(unittest.TestCase):
             original_close = scope.close
             with (
                 patch.object(
-                    scope, "check_external",
+                    scope,
+                    "check_external",
                     side_effect=ResourceBudgetExceeded("injected external check failure"),
                 ),
                 patch.object(scope, "close", side_effect=RuntimeError("injected cleanup failure")),
@@ -290,14 +306,15 @@ class ComputeScopeTests(unittest.TestCase):
                     ResourceBudgetExceeded, "external check failure"
                 ) as caught:
                     scope.__exit__(None, None, None)
-            self.assertTrue(any(
-                "cleanup remains owned" in note
-                for note in getattr(caught.exception, "__notes__", ())
-            ))
+            self.assertTrue(
+                any(
+                    "cleanup remains owned" in note
+                    for note in getattr(caught.exception, "__notes__", ())
+                )
+            )
             original_close()
             self.assertIsNone(rt._compute_scope)
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
-
 
     def test_cleanup_note_fallback_without_base_exception_add_note(self):
         class LegacyError(Exception):

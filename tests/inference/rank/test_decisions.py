@@ -29,10 +29,7 @@ IDENTITY = "decision-journal"
 
 
 def content(pool, slot):
-    return {
-        layer: pool.read_layer(slot, layer).clone()
-        for layer, tensor in pool.storage.items()
-    }
+    return {layer: pool.read_layer(slot, layer).clone() for layer, tensor in pool.storage.items()}
 
 
 class DecisionLogTests(unittest.TestCase):
@@ -79,9 +76,7 @@ class DecisionLogTests(unittest.TestCase):
             DecisionLog(self.path).entries()
 
         corrupted = self.decision(2, session="a", transaction="t")
-        self.path.write_bytes(
-            first.line() + corrupted.line().replace(b'"publish"', b'"publisX"')
-        )
+        self.path.write_bytes(first.line() + corrupted.line().replace(b'"publish"', b'"publisX"'))
         with self.assertRaisesRegex(DecisionLogError, "Invalid decision record"):
             DecisionLog(self.path).entries()
 
@@ -259,12 +254,13 @@ class SupervisorRecoveryTests(unittest.TestCase):
         recovered = self.runtime()
         restore = self.restore()
         restore = Restore(
-            restore.session, restore.incarnation, restore.snapshot, restore.options,
+            restore.session,
+            restore.incarnation,
+            restore.snapshot,
+            restore.options,
             base_sequence=1,
         )
-        self.assertEqual(
-            RankSupervisor(recovered, log=self.log).recover([restore]), []
-        )
+        self.assertEqual(RankSupervisor(recovered, log=self.log).recover([restore]), [])
         recovered.close()
 
     def test_two_publications_of_one_transaction_are_corrupt(self):

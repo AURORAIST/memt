@@ -89,9 +89,7 @@ class GMMRBackendTests(unittest.TestCase):
             reader = old.bindings((0,)).readers[0]
             with self.pool.step(AccessPlan((self.a,), (self.a,))) as step:
                 step.add_writer(0, 0, UpdatePlan((self.a,)))
-                step.bindings((0,), (0,)).writers[0].write(
-                    self.a, torch.ones(2, 3)
-                )
+                step.bindings((0,), (0,)).writers[0].write(self.a, torch.ones(2, 3))
                 step.commit()
                 self.pool.set_version(0, 1)
             torch.testing.assert_close(reader.read(self.a), torch.zeros(2, 3))
@@ -130,17 +128,13 @@ class GMMRBackendTests(unittest.TestCase):
         registry.mark_commit_applied(source, operation=op)
         clone = registry.clone(source)
         copy = registry.resolve(clone)
-        torch.testing.assert_close(
-            self.read(copy.external_slot.slot_id, self.a), torch.ones(2, 3)
-        )
+        torch.testing.assert_close(self.read(copy.external_slot.slot_id, self.a), torch.ones(2, 3))
         with self.pool._slot(copy.external_slot.slot_id).handle.snapshot() as snap:
             generation = snap.generation
         registry.reset(clone)
         with self.pool._slot(copy.external_slot.slot_id).handle.snapshot() as snap:
             self.assertEqual(snap.generation, generation + 1)
-        torch.testing.assert_close(
-            self.read(copy.external_slot.slot_id, self.a), torch.zeros(2, 3)
-        )
+        torch.testing.assert_close(self.read(copy.external_slot.slot_id, self.a), torch.zeros(2, 3))
         registry.release(clone)
         registry.release(source)
         self.assertEqual(pool.nbytes, 0)

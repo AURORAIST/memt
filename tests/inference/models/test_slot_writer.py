@@ -39,9 +39,7 @@ class SlotWriterTests(PinnedHardwareTestCase):
         leases = [pool.take_slot() for _ in range(3)]
         try:
             for lease in leases:
-                pool.write_layer(
-                    lease.slot_id, 0, torch.randn(1, 2, 32, 32, device="cuda") * 0.1
-                )
+                pool.write_layer(lease.slot_id, 0, torch.randn(1, 2, 32, 32, device="cuda") * 0.1)
             dense = torch.cat(
                 (
                     pool.read_layer(2, 0),
@@ -85,9 +83,7 @@ class SlotWriterTests(PinnedHardwareTestCase):
                 options = dict(lengths=lengths, scale=32**-0.5, chunk_tokens=64)
                 if writer is qwen:
                     options["erase"] = torch.ones_like(k)
-                expected_read, final = writer(
-                    q, k, v, decay, write, dense, dense, **options
-                )
+                expected_read, final = writer(q, k, v, decay, write, dense, dense, **options)
                 expected_pool.index_copy_(0, slots, final)
                 read, final = writer(
                     q,
@@ -128,9 +124,7 @@ class SlotWriterTests(PinnedHardwareTestCase):
                 options = dict(lengths=lengths, scale=32**-0.5, chunk_tokens=64)
                 if writer is qwen:
                     options["erase"] = torch.ones_like(k)
-                expected_read, final = writer(
-                    q, k, v, decay, write, dense, dense, **options
-                )
+                expected_read, final = writer(q, k, v, decay, write, dense, dense, **options)
                 expected_pool.index_copy_(0, destinations, final)
                 read, stored = writer(
                     q,
@@ -167,32 +161,25 @@ class SlotWriterTests(PinnedHardwareTestCase):
                     output_gate_softcap=20.0,
                 )
                 torch.manual_seed(917)
-                blocks = {
-                    layer: QwenMemoryBlock(config, device="cuda")
-                    for layer in config.layers
-                }
+                blocks = {layer: QwenMemoryBlock(config, device="cuda") for layer in config.layers}
                 pool = PagedStatePool(
                     {layer: (1, 2, 32, 32) for layer in blocks},
                     max_sessions_per_rank=1,
                     max_inflight_commits_per_rank=1,
                     device="cuda",
-                    backend_layout=layout, page_slab_bytes=4096,
+                    backend_layout=layout,
+                    page_slab_bytes=4096,
                 )
                 runtime = MemoryRuntime(pool)
                 self.addCleanup(runtime.close)
                 sessions = runtime.worker_sessions
                 sessions.create("a")
                 sessions.states.materialize(sessions.sessions["a"])
-                source = sessions.states.resolve(
-                    sessions.sessions["a"]
-                ).physical.slot_id
+                source = sessions.states.resolve(sessions.sessions["a"]).physical.slot_id
                 for layer, shape in pool.geometry.layer_shapes.items():
-                    pool.write_layer(
-                        source, layer, torch.randn(shape, device="cuda") * 0.1
-                    )
+                    pool.write_layer(source, layer, torch.randn(shape, device="cuda") * 0.1)
                 published = {
-                    layer: pool.read_layer(source, layer).clone()
-                    for layer in pool.storage
+                    layer: pool.read_layer(source, layer).clone() for layer in pool.storage
                 }
                 oracle = {layer: value.clone() for layer, value in published.items()}
                 sessions.begin("a", "t")
@@ -211,13 +198,9 @@ class SlotWriterTests(PinnedHardwareTestCase):
                         )
                         output = torch.empty_like(hidden)
                         runtime.run_layer(layer, hidden, output, block)
-                        torch.testing.assert_close(
-                            output, expected_read, rtol=0, atol=0
-                        )
+                        torch.testing.assert_close(output, expected_read, rtol=0, atol=0)
                     runtime.finish(True)
-                    candidate = sessions.states.resolve(
-                        sessions.transactions["a"].candidate
-                    )
+                    candidate = sessions.states.resolve(sessions.transactions["a"].candidate)
                     for layer, storage in pool.storage.items():
                         torch.testing.assert_close(
                             pool.read_layer(candidate.physical.slot_id, layer),
@@ -274,10 +257,7 @@ class SlotWriterTests(PinnedHardwareTestCase):
         torch.manual_seed(71)
         lengths = (65, 4)
         shape = (1, sum(lengths), 2, 32)
-        q, k = [
-            torch.randn(shape, device="cuda", dtype=torch.bfloat16) * 0.1
-            for _ in range(2)
-        ]
+        q, k = [torch.randn(shape, device="cuda", dtype=torch.bfloat16) * 0.1 for _ in range(2)]
         v, write = [
             torch.randn((*shape[:-1], 64), device="cuda", dtype=torch.bfloat16) * 0.1
             for _ in range(2)
@@ -311,9 +291,7 @@ class SlotWriterTests(PinnedHardwareTestCase):
                 options = dict(lengths=lengths, scale=32**-0.5, chunk_tokens=64)
                 if writer is qwen:
                     options["erase"] = torch.ones_like(k)
-                expected_read, final = writer(
-                    q, k, values, decay, gates, dense, dense, **options
-                )
+                expected_read, final = writer(q, k, values, decay, gates, dense, dense, **options)
                 expected = initial_state.clone()
                 expected[list(target_ids)] = final
                 read, result = writer(

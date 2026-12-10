@@ -3,9 +3,17 @@ import unittest
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    BytearrayDeviceBackend, DevicePool, HaloRegion, LayoutDescriptor,
-    MatrixDescriptor, ResourceBudget, ResourceBudgetExceeded, Runtime,
-    StencilOperation, StreamingExecutionError, StreamingExecutor,
+    BytearrayDeviceBackend,
+    DevicePool,
+    HaloRegion,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    Runtime,
+    StencilOperation,
+    StreamingExecutionError,
+    StreamingExecutor,
     StreamingPlanError,
 )
 
@@ -44,9 +52,7 @@ class FailingBackend(CountingBackend):
 class TransferBatchTests(unittest.TestCase):
     def setUp(self):
         self.backend = CountingBackend()
-        self.pool = DevicePool(
-            64 * 1024, backend=self.backend, device="cpu-test", alignment=1
-        )
+        self.pool = DevicePool(64 * 1024, backend=self.backend, device="cpu-test", alignment=1)
         self.buffer = self.pool.allocate(16 * 1024)
         self.lease = None
 
@@ -68,8 +74,11 @@ class TransferBatchTests(unittest.TestCase):
         batch = self.pool.begin_transfer_batch()
         for index in range(3):
             batch.copy_to_device(
-                lease, host, device_offset=index * 1024,
-                length=1024, host_offset=index * 1024,
+                lease,
+                host,
+                device_offset=index * 1024,
+                length=1024,
+                host_offset=index * 1024,
             )
         self.assertEqual(len(batch.entries), 3)
         event = batch.submit()
@@ -86,12 +95,8 @@ class TransferBatchTests(unittest.TestCase):
         lease = self.open_lease()
         host = bytes(4096)
         batch = self.pool.begin_transfer_batch()
-        batch.copy_to_device(
-            lease, host, device_offset=0, length=1024, host_offset=0
-        )
-        batch.copy_to_device(
-            lease, host, device_offset=4096, length=1024, host_offset=1024
-        )
+        batch.copy_to_device(lease, host, device_offset=0, length=1024, host_offset=0)
+        batch.copy_to_device(lease, host, device_offset=4096, length=1024, host_offset=1024)
         batch.submit()
         self.assertEqual(len(self.backend.copies), 2)
 
@@ -100,12 +105,8 @@ class TransferBatchTests(unittest.TestCase):
         other_lease = other.lease()
         try:
             batch = self.pool.begin_transfer_batch()
-            batch.copy_to_device(
-                lease, host, device_offset=0, length=1024, host_offset=0
-            )
-            batch.copy_to_device(
-                other_lease, host, device_offset=0, length=1024, host_offset=1024
-            )
+            batch.copy_to_device(lease, host, device_offset=0, length=1024, host_offset=0)
+            batch.copy_to_device(other_lease, host, device_offset=0, length=1024, host_offset=1024)
             batch.submit()
             self.assertEqual(len(self.backend.copies), 2)
         finally:
@@ -118,8 +119,11 @@ class TransferBatchTests(unittest.TestCase):
         batch = self.pool.begin_transfer_batch()
         for index in range(9):
             batch.copy_to_device(
-                lease, host, device_offset=index * 1024,
-                length=1024, host_offset=index * 1024,
+                lease,
+                host,
+                device_offset=index * 1024,
+                length=1024,
+                host_offset=index * 1024,
             )
         with self.assertRaises(ResourceBudgetExceeded):
             batch.submit()
@@ -136,8 +140,11 @@ class TransferBatchTests(unittest.TestCase):
             batch = pool.begin_transfer_batch()
             for index in range(2):
                 batch.copy_to_device(
-                    lease, bytes(4096), device_offset=index * 1024,
-                    length=1024, host_offset=index * 1024,
+                    lease,
+                    bytes(4096),
+                    device_offset=index * 1024,
+                    length=1024,
+                    host_offset=index * 1024,
                 )
             with self.assertRaises(RuntimeError):
                 batch.submit()
@@ -177,9 +184,7 @@ class RelayoutTests(unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime.open(device="cpu")
         self.data = np.arange(36, dtype=np.float32).reshape(6, 6)
-        self.handle = self.runtime.create_matrix(
-            descriptor((6, 6), (3, 3)), self.data
-        )
+        self.handle = self.runtime.create_matrix(descriptor((6, 6), (3, 3)), self.data)
 
     def tearDown(self):
         try:
@@ -187,8 +192,7 @@ class RelayoutTests(unittest.TestCase):
         except Exception:
             pass
 
-    def relayout_descriptor(self, page_shape=(2, 3), epoch=1, dtype="float32",
-                            shape=(6, 6)):
+    def relayout_descriptor(self, page_shape=(2, 3), epoch=1, dtype="float32", shape=(6, 6)):
         return descriptor(shape, page_shape, dtype, epoch)
 
     def test_relayout_preserves_values(self):
@@ -213,23 +217,17 @@ class RelayoutTests(unittest.TestCase):
             with self.handle.begin_transaction() as transaction:
                 transaction.relayout(self.relayout_descriptor())
                 transaction.commit()
-            np.testing.assert_array_equal(
-                self.handle.read(snapshot=snapshot), self.data
-            )
+            np.testing.assert_array_equal(self.handle.read(snapshot=snapshot), self.data)
         finally:
             snapshot.close()
 
     def test_relayout_rejects_shape_and_dtype_change(self):
         with self.assertRaises(ValueError):
             with self.handle.begin_transaction() as transaction:
-                transaction.relayout(
-                    self.relayout_descriptor(shape=(4, 6))
-                )
+                transaction.relayout(self.relayout_descriptor(shape=(4, 6)))
         with self.assertRaises(ValueError):
             with self.handle.begin_transaction() as transaction:
-                transaction.relayout(
-                    self.relayout_descriptor(dtype="float64")
-                )
+                transaction.relayout(self.relayout_descriptor(dtype="float64"))
         with self.assertRaises(ValueError):
             with self.handle.begin_transaction() as transaction:
                 transaction.relayout(self.relayout_descriptor(epoch=2))
@@ -264,9 +262,7 @@ class RelayoutTests(unittest.TestCase):
             )
             transaction = handle.begin_transaction()
             with self.assertRaises(StreamingPlanError):
-                transaction.relayout(
-                    descriptor((256, 256), (256, 256), epoch=1)
-                )
+                transaction.relayout(descriptor((256, 256), (256, 256), epoch=1))
             transaction.rollback()
             self.assertEqual(handle.descriptor().page_shape, (16, 16))
         finally:
@@ -282,9 +278,7 @@ class CompactionTests(unittest.TestCase):
             )
             transaction = handle.begin_transaction()
             for index in range(20):
-                transaction.overwrite(
-                    np.full((16, 16), float(index), np.float32)
-                )
+                transaction.overwrite(np.full((16, 16), float(index), np.float32))
             transaction.commit()
             before = runtime.disk_store.used_bytes
 
@@ -294,9 +288,7 @@ class CompactionTests(unittest.TestCase):
             self.assertEqual(compacted, 1)
             self.assertGreater(reclaimed, 0)
             self.assertLess(runtime.disk_store.used_bytes, before)
-            np.testing.assert_array_equal(
-                handle.read(), np.full((16, 16), 19.0, np.float32)
-            )
+            np.testing.assert_array_equal(handle.read(), np.full((16, 16), 19.0, np.float32))
         finally:
             runtime.close()
 
@@ -316,22 +308,16 @@ class CompactionTests(unittest.TestCase):
             transaction = handle.begin_transaction()
             try:
                 for index in range(3):
-                    transaction.overwrite(
-                        np.full((512, 512), float(index), np.float32)
-                    )
+                    transaction.overwrite(np.full((512, 512), float(index), np.float32))
                 transaction.commit()
             except BaseException:
                 transaction.rollback()
                 raise
 
-            compacted, _, skipped = runtime.disk_store.compact(
-                min_dead_ratio=0.1, min_dead_bytes=1
-            )
+            compacted, _, skipped = runtime.disk_store.compact(min_dead_ratio=0.1, min_dead_bytes=1)
             self.assertEqual(compacted, 0)
             self.assertEqual(skipped, 1)
-            np.testing.assert_array_equal(
-                handle.read(), np.full((512, 512), 2.0, np.float32)
-            )
+            np.testing.assert_array_equal(handle.read(), np.full((512, 512), 2.0, np.float32))
         finally:
             runtime.close()
 
@@ -344,17 +330,13 @@ class CompactionTests(unittest.TestCase):
             )
             transaction = handle.begin_transaction()
             for index in range(6):
-                transaction.overwrite(
-                    np.full((512, 512), float(index), np.float32)
-                )
+                transaction.overwrite(np.full((512, 512), float(index), np.float32))
             transaction.commit()
 
             report = runtime.collect_garbage()
             self.assertGreaterEqual(report.packs_compacted, 1)
             self.assertGreater(report.compaction_bytes_reclaimed, 0)
-            np.testing.assert_array_equal(
-                handle.read(), np.full((512, 512), 5.0, np.float32)
-            )
+            np.testing.assert_array_equal(handle.read(), np.full((512, 512), 5.0, np.float32))
         finally:
             runtime.close()
 
@@ -365,7 +347,7 @@ def stencil_reference(data):
     accumulator = np.zeros(data.shape, dtype=np.float64)
     for dy in range(3):
         for dx in range(3):
-            accumulator += padded[dy:dy + height, dx:dx + width]
+            accumulator += padded[dy : dy + height, dx : dx + width]
     return accumulator / 9.0
 
 
@@ -406,9 +388,7 @@ class DependencyOperatorTests(unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime.open(device="cpu")
         self.data = np.arange(36, dtype=np.float32).reshape(6, 6)
-        self.handle = self.runtime.create_matrix(
-            descriptor((6, 6), (3, 3)), self.data
-        )
+        self.handle = self.runtime.create_matrix(descriptor((6, 6), (3, 3)), self.data)
 
     def tearDown(self):
         try:
@@ -419,18 +399,14 @@ class DependencyOperatorTests(unittest.TestCase):
     def test_stencil_matches_numpy_reference(self):
         with StreamingExecutor(self.runtime) as executor:
             result = executor.transform(self.handle, StencilOperation())
-        np.testing.assert_allclose(
-            result.handle.read(), stencil_reference(self.data), rtol=1e-6
-        )
+        np.testing.assert_allclose(result.handle.read(), stencil_reference(self.data), rtol=1e-6)
 
     def test_stencil_halo_works_across_page_boundaries(self):
         data = np.arange(81, dtype=np.float32).reshape(9, 9)
         handle = self.runtime.create_matrix(descriptor((9, 9), (3, 3)), data)
         with StreamingExecutor(self.runtime) as executor:
             result = executor.transform(handle, StencilOperation())
-        np.testing.assert_allclose(
-            result.handle.read(), stencil_reference(data), rtol=1e-6
-        )
+        np.testing.assert_allclose(result.handle.read(), stencil_reference(data), rtol=1e-6)
 
     def test_dependency_closure_rejected_when_too_large(self):
         before = self.runtime.object_store.count()

@@ -1,9 +1,16 @@
 """The runtime must reject invalid planner output before any publication."""
+
 import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+)
 from memt_stack.matrix_memory.planning import BatchSpec, PlanReport, TaskSpec, VABPExecutor
 
 
@@ -21,14 +28,26 @@ class PlanValidationTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=128)) as rt:
             d = MatrixDescriptor("float32", (8,), (2,), LayoutDescriptor("c", (0,), 0))
             h = rt.create_matrix(d, data)
-            batch = BatchSpec((
-                TaskSpec("first", "map", (h,), AffineOperation(1, 1), destination=h),
-                TaskSpec("second", "map", (h,), AffineOperation(2, 0), destination=h,
-                         read_mode="after_dependencies"),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("first", "map", (h,), AffineOperation(1, 1), destination=h),
+                    TaskSpec(
+                        "second",
+                        "map",
+                        (h,),
+                        AffineOperation(2, 0),
+                        destination=h,
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             with h.snapshot() as old:
-                for order in (("first",), ("first", "first"), ("first", "unknown"),
-                              ("second", "first")):
+                for order in (
+                    ("first",),
+                    ("first", "first"),
+                    ("first", "unknown"),
+                    ("second", "first"),
+                ):
                     with self.subTest(order=order):
                         with self.assertRaisesRegex(ValueError, "Invalid planner order"):
                             VABPExecutor(rt, planner=FixedPlanner(order)).execute(batch)
@@ -46,11 +65,19 @@ class PlanValidationTests(unittest.TestCase):
             d = MatrixDescriptor("float32", (8,), (2,), LayoutDescriptor("c", (0,), 0))
             a = rt.create_matrix(d, data)
             b = rt.create_matrix(d, data)
-            batch = BatchSpec((
-                TaskSpec("first", "map", (a,), AffineOperation(1, 1), destination=a),
-                TaskSpec("second", "map", (b,), AffineOperation(1, 2), destination=b,
-                         after=("first",)),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("first", "map", (a,), AffineOperation(1, 1), destination=a),
+                    TaskSpec(
+                        "second",
+                        "map",
+                        (b,),
+                        AffineOperation(1, 2),
+                        destination=b,
+                        after=("first",),
+                    ),
+                )
+            )
             with self.assertRaisesRegex(ValueError, "Invalid planner order"):
                 VABPExecutor(rt, planner=FixedPlanner(("second", "first"))).execute(batch)
             np.testing.assert_array_equal(a.read(), data)

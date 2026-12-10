@@ -36,9 +36,7 @@ class ChecksumCacheTests(unittest.TestCase):
 
         self.assertGreaterEqual(first.checksum_verified_count, 4)
         self.assertEqual(second.checksum_verified_count, first.checksum_verified_count)
-        self.assertGreaterEqual(
-            second.checksum_skipped_count - first.checksum_skipped_count, 4
-        )
+        self.assertGreaterEqual(second.checksum_skipped_count - first.checksum_skipped_count, 4)
         self.assertGreater(second.verified_cache_entries, 0)
 
     def test_checksum_recomputed_after_invalidate(self):
@@ -83,7 +81,9 @@ class MetricsTests(unittest.TestCase):
 class LoggingTests(unittest.TestCase):
     def test_package_logger_does_not_touch_root_logger(self):
         logger = logging.getLogger("memt_stack.matrix_memory")
-        self.assertTrue(any(isinstance(handler, logging.NullHandler) for handler in logger.handlers))
+        self.assertTrue(
+            any(isinstance(handler, logging.NullHandler) for handler in logger.handlers)
+        )
         root = logging.getLogger()
         for handler in logger.handlers:
             self.assertNotIn(handler, root.handlers)

@@ -98,16 +98,10 @@ class LedgerApiTests(unittest.TestCase):
         self.ledger.release_reservation("a", "r1", ref)
         snap = self.ledger.snapshot()
         # Logical: each holder is attributed its own hold interval.
-        self.assertEqual(
-            snap["by_object"]["a"]["logical_hbm_byte_seconds"], nbytes * 4.0
-        )
-        self.assertEqual(
-            snap["by_object"]["b"]["logical_hbm_byte_seconds"], nbytes * 3.0
-        )
+        self.assertEqual(snap["by_object"]["a"]["logical_hbm_byte_seconds"], nbytes * 4.0)
+        self.assertEqual(snap["by_object"]["b"]["logical_hbm_byte_seconds"], nbytes * 3.0)
         # Physical: the page was resident once for 4s total.
-        self.assertEqual(
-            snap["totals"]["physical_hbm_byte_seconds"], nbytes * 4.0
-        )
+        self.assertEqual(snap["totals"]["physical_hbm_byte_seconds"], nbytes * 4.0)
         self.assertLess(
             snap["totals"]["physical_hbm_byte_seconds"],
             snap["by_object"]["a"]["logical_hbm_byte_seconds"]
@@ -240,15 +234,9 @@ class LedgerIntegrationTests(unittest.TestCase):
             bindings.close()
             expected = bindings.nbytes * 2.0
         snap = self.ledger.snapshot()
-        self.assertEqual(
-            snap["by_object"]["x"]["logical_hbm_byte_seconds"], expected
-        )
-        self.assertEqual(
-            snap["by_request"]["req1"]["logical_hbm_byte_seconds"], expected
-        )
-        self.assertEqual(
-            snap["totals"]["physical_hbm_byte_seconds"], expected
-        )
+        self.assertEqual(snap["by_object"]["x"]["logical_hbm_byte_seconds"], expected)
+        self.assertEqual(snap["by_request"]["req1"]["logical_hbm_byte_seconds"], expected)
+        self.assertEqual(snap["totals"]["physical_hbm_byte_seconds"], expected)
         self.assertGreater(snap["by_object"]["x"]["peak_bytes"], 0)
 
     def test_copy_and_generate_split_partial_vs_full_tile(self):
@@ -315,9 +303,7 @@ class LedgerIntegrationTests(unittest.TestCase):
     def test_invalidation_reason_recorded_on_incompatible_snapshot(self):
         adapter = DynamicMatrixAdapter((4, 4), (2, 2))
         self._create("x", adapter, {"matrix": torch.zeros(4, 4)})
-        foreign = CompatibilityDescriptor(
-            "other", "different-schema-v2", "different-semantics", ()
-        )
+        foreign = CompatibilityDescriptor("other", "different-schema-v2", "different-semantics", ())
         with self.assertRaises(ValueError):
             with self.segments.snapshot("x", consumer=foreign):
                 pass
@@ -342,25 +328,17 @@ class LedgerIntegrationTests(unittest.TestCase):
                 0.0,
             )
         snap = self.ledger.snapshot()
-        self.assertEqual(
-            snap["by_object"]["a"]["logical_hbm_byte_seconds"], nbytes * 3.0
-        )
-        self.assertEqual(
-            snap["by_object"]["b"]["logical_hbm_byte_seconds"], nbytes * 3.0
-        )
+        self.assertEqual(snap["by_object"]["a"]["logical_hbm_byte_seconds"], nbytes * 3.0)
+        self.assertEqual(snap["by_object"]["b"]["logical_hbm_byte_seconds"], nbytes * 3.0)
         # Physical residency counted once despite two logical holders.
-        self.assertEqual(
-            snap["totals"]["physical_hbm_byte_seconds"], nbytes * 3.0
-        )
+        self.assertEqual(snap["totals"]["physical_hbm_byte_seconds"], nbytes * 3.0)
 
 
 class LedgerOptionalInjectionTests(unittest.TestCase):
     """ledger=None must be a no-op: existing behaviour is unchanged."""
 
     def test_runtime_without_ledger_still_executes(self):
-        pages = PageManager(
-            {(2, 2): 64}, max_bytes=100_000, scratch_bytes=4096
-        )
+        pages = PageManager({(2, 2): 64}, max_bytes=100_000, scratch_bytes=4096)
         runtime = MatrixRuntime(pages)
         adapter = DynamicMatrixAdapter((4, 4), (2, 2))
         runtime.segments.create("x", adapter.contract, {"matrix": torch.zeros(4, 4)})

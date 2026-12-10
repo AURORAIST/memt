@@ -9,15 +9,11 @@ from benchmarks.preanalysis.vabp_trace_model import (
 class VABPTraceModelTests(unittest.TestCase):
     def test_pipeline_output_slots_reduce_effective_input_capacity(self):
         self.assertEqual(
-            max_input_pages_at_full_depth(
-                pool_pages=4, residency_pages=3, pipeline_depth=1
-            ),
+            max_input_pages_at_full_depth(pool_pages=4, residency_pages=3, pipeline_depth=1),
             3,
         )
         self.assertEqual(
-            max_input_pages_at_full_depth(
-                pool_pages=4, residency_pages=3, pipeline_depth=2
-            ),
+            max_input_pages_at_full_depth(pool_pages=4, residency_pages=3, pipeline_depth=2),
             2,
         )
 

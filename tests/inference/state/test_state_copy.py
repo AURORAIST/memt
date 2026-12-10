@@ -30,16 +30,12 @@ class HostCopyTests(PinnedHardwareTestCase):
             tensor[self.destination_lease.slot_id].fill_(-7)
 
     def test_clone_is_exact_independent_and_preserves_other_slots(self):
-        copy_host_to_host(
-            self.source, self.source_lease, self.destination, self.destination_lease
-        )
+        copy_host_to_host(self.source, self.source_lease, self.destination, self.destination_lease)
         for layer, tensor in self.source.storage.items():
             torch.testing.assert_close(
                 self.destination.storage[layer][0], tensor[1], rtol=0, atol=0
             )
-            self.assertEqual(
-                torch.count_nonzero(self.destination.storage[layer][1:]), 0
-            )
+            self.assertEqual(torch.count_nonzero(self.destination.storage[layer][1:]), 0)
         self.destination.zero_slot(self.destination_lease)
         self.assertTrue(torch.count_nonzero(self.source.storage[2][1]) > 0)
         self.source.validate_slot(self.source_lease)
@@ -136,10 +132,7 @@ class DeviceCopyTests(PinnedHardwareTestCase):
         expected = {}
         for layer, tensor in device.storage.items():
             expected[layer] = (
-                torch.arange(tensor[0].numel(), dtype=torch.float32).reshape(
-                    tensor[0].shape
-                )
-                / 7
+                torch.arange(tensor[0].numel(), dtype=torch.float32).reshape(tensor[0].shape) / 7
             )
             tensor[record.physical.slot_id].copy_(expected[layer])
         copy_device_to_host(device, record.physical, host, host_lease)
@@ -207,9 +200,7 @@ class PagedCopyTests(PinnedHardwareTestCase):
                     page_slab_bytes=slab_bytes,
                 )
                 target = gpu.take_slot()
-                buffers = validate_copy(
-                    host, source, gpu, target, devices=("cpu", "cuda")
-                )
+                buffers = validate_copy(host, source, gpu, target, devices=("cpu", "cuda"))
                 self.assertEqual(len(buffers), extents)
                 self.assertEqual(sum(b.source.numel() for b in buffers), 192)
                 host.write_layer(source.slot_id, 0, torch.randn(1, 3, 8, 8))
@@ -264,9 +255,7 @@ class PagedCopyTests(PinnedHardwareTestCase):
         ):
             copy_device_to_host(gpu, physical, host, target)
         gpu.validate_access(physical)
-        torch.testing.assert_close(
-            gpu.read_layer(physical.slot_id, 2), read, rtol=0, atol=0
-        )
+        torch.testing.assert_close(gpu.read_layer(physical.slot_id, 2), read, rtol=0, atol=0)
         gpu.return_slot(physical)
         host.return_slot(source)
         host.return_slot(target)

@@ -2,7 +2,7 @@ import pytest
 
 from memt_stack.matrix_memory.core.descriptor import LayoutDescriptor, MatrixDescriptor
 from memt_stack.matrix_memory.core.region import Region
-from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec, compile_update
+from memt_stack.matrix_memory.planning.update.update_compiler import UpdateSpec, compile_update
 
 
 def descriptor(shape, page=(2, 2), epoch=0):
@@ -15,8 +15,7 @@ def plan(base, target, writes=(), fill=False):
 
 def test_partial_and_full_pages():
     d = descriptor((4, 4))
-    transitions = list(plan(d, d, (Region((0, 0), (2, 2)),
-                                   Region((2, 2), (3, 3)))).transitions())
+    transitions = list(plan(d, d, (Region((0, 0), (2, 2)), Region((2, 2), (3, 3)))).transitions())
     assert [t.kind for t in transitions] == ["PRODUCE", "INHERIT", "INHERIT", "MERGE"]
     assert sum(r.size for r in transitions[-1].preserve) == 3
 
@@ -64,8 +63,7 @@ def test_relayout_source_fragments():
 
 def test_sparse_groups_and_duplicates():
     d = descriptor((4, 4))
-    p = compile_update(UpdateSpec(d, sparse=((0, 0), (1, 1), (3, 3))),
-                       d, base_manifest_id="m1")
+    p = compile_update(UpdateSpec(d, sparse=((0, 0), (1, 1), (3, 3))), d, base_manifest_id="m1")
     ts = list(p.transitions())
     assert [t.kind for t in ts] == ["MERGE", "INHERIT", "INHERIT", "MERGE"]
     assert sum(r.size for t in ts for r in t.writes) == 3
@@ -80,14 +78,13 @@ def test_sparse_groups_and_duplicates():
 
 def test_sparse_initializes_growth():
     old, new = descriptor((1, 2)), descriptor((2, 2))
-    p = compile_update(UpdateSpec(new, sparse=((1, 0), (1, 1))),
-                       old, base_manifest_id="m1")
+    p = compile_update(UpdateSpec(new, sparse=((1, 0), (1, 1))), old, base_manifest_id="m1")
     assert not list(p.transitions())[0].initialize
 
 
-
-@pytest.mark.parametrize("old_shape,new_shape", [((0, 2), (3, 3)), ((3, 3), (0, 2)),
-                                                   ((3, 5), (5, 3)), ((4, 4), (4, 4))])
+@pytest.mark.parametrize(
+    "old_shape,new_shape", [((0, 2), (3, 3)), ((3, 3), (0, 2)), ((3, 5), (5, 3)), ((4, 4), (4, 4))]
+)
 def test_element_partition(old_shape, new_shape):
     from itertools import product
 
@@ -111,17 +108,19 @@ def test_element_partition(old_shape, new_shape):
 
 def test_snapshot_binding_and_stale_transaction():
     import numpy as np
+
     from memt_stack.matrix_memory import Runtime
-    from memt_stack.matrix_memory.planning.update_compiler import compile_snapshot_update
+    from memt_stack.matrix_memory.planning.update.update_compiler import compile_snapshot_update
 
     d = descriptor((4, 4))
     with Runtime() as rt:
         h = rt.create_matrix(d, np.zeros(d.shape, dtype=np.float32))
         with h.snapshot() as snap:
-            p = compile_snapshot_update(
-                UpdateSpec(d, sparse=((0, 0),)), h, snap)
+            p = compile_snapshot_update(UpdateSpec(d, sparse=((0, 0),)), h, snap)
             before = list(p.transitions())
-            assert before[0][1] == (((0, 0), h._resolve_page_version((0, 0), snap).page_version_id),)
+            assert before[0][1] == (
+                ((0, 0), h._resolve_page_version((0, 0), snap).page_version_id),
+            )
             tx = h.begin_transaction()
             try:
                 p.validate_transaction(tx)
@@ -143,9 +142,10 @@ def test_snapshot_binding_and_stale_transaction():
 
 def test_snapshot_cross_object_and_runtime_rejected():
     import numpy as np
+
     from memt_stack.matrix_memory import Runtime
     from memt_stack.matrix_memory.errors import SnapshotObjectMismatch
-    from memt_stack.matrix_memory.planning.update_compiler import compile_snapshot_update
+    from memt_stack.matrix_memory.planning.update.update_compiler import compile_snapshot_update
 
     d = descriptor((2, 2))
     with Runtime() as rt, Runtime() as other:

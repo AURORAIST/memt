@@ -13,20 +13,26 @@ R4.2.3: Verifies that ObjectReadFootprint raises DataCorruption for:
 
 These are CPU-only tests.  No CUDA device is required.
 """
+
 import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+)
 from memt_stack.matrix_memory.errors import DataCorruption
 from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, TaskSpec, VABPExecutor
-from memt_stack.matrix_memory.planning.footprint import BatchBindings, ObjectReadFootprint
-from memt_stack.matrix_memory.core.metadata import PageKey
-
+from memt_stack.matrix_memory.planning.batch.footprint import BatchBindings, ObjectReadFootprint
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _rt(device_bytes=4096):
     return Runtime.open(
@@ -43,7 +49,9 @@ def _rt(device_bytes=4096):
 
 def _desc(shape=(4, 4), page=(2, 2)):
     return MatrixDescriptor(
-        "float32", shape, page,
+        "float32",
+        shape,
+        page,
         LayoutDescriptor("logical-c-order", tuple(range(len(shape))), 0),
     )
 
@@ -57,6 +65,7 @@ def _matrix(rt, shape=(4, 4), page=(2, 2)):
 # ---------------------------------------------------------------------------
 # R4.2.2 — Descriptor changed after preflight
 # ---------------------------------------------------------------------------
+
 
 class DescriptorChangedAfterPreflightTests(unittest.TestCase):
     """
@@ -96,6 +105,7 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
             # First task: resize the destination so its descriptor changes.
             class _Resizer:
                 name = "resizer"
+
                 def process_tile(self, inputs, output, workspace, tile, stream):
                     pass  # no-op; resize happens via transaction below
 
@@ -103,9 +113,6 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
             # the second task's dispatch.  The simplest approach: use two
             # separate batches.  Batch 1 commits a resize; batch 2 is
             # preflighted against the original shape.
-
-            # Save original shape for preflight
-            original_desc = dest.descriptor()
 
             # Execute batch 1: resize dest
             with dest.begin_transaction() as tx:
@@ -115,15 +122,17 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
             # Now dest has shape (6, 4) but we try to execute a map that was
             # designed for (4, 4).  Build a batch targeting the now-mismatched
             # destination.
-            batch = BatchSpec((
-                TaskSpec(
-                    "affine",
-                    "map",
-                    (src,),
-                    AffineOperation(1, 0),
-                    destination=dest,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "affine",
+                        "map",
+                        (src,),
+                        AffineOperation(1, 0),
+                        destination=dest,
+                    ),
+                )
+            )
             # This batch's preflight will discover the new (6, 4) descriptor and
             # the AffineOperation shape check (src=(4,4) vs dest=(6,4)) should
             # cause the executor to raise an error.
@@ -147,15 +156,17 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
                 tx.resize((6, 4))
                 tx.commit()
 
-            batch = BatchSpec((
-                TaskSpec(
-                    "affine",
-                    "map",
-                    (src,),
-                    AffineOperation(1, 0),
-                    destination=dest,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "affine",
+                        "map",
+                        (src,),
+                        AffineOperation(1, 0),
+                        destination=dest,
+                    ),
+                )
+            )
             with self.assertRaises((BatchExecutionError, ValueError)):
                 VABPExecutor(rt).execute(batch)
 
@@ -164,9 +175,9 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
         with _rt() as rt:
             src, data = _matrix(rt)
             dest, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("affine", "map", (src,), AffineOperation(2, 0), destination=dest),
-            ))
+            batch = BatchSpec(
+                (TaskSpec("affine", "map", (src,), AffineOperation(2, 0), destination=dest),)
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertEqual(result.committed_task_ids, ("affine",))
             np.testing.assert_array_equal(dest.read(), data * 2)
@@ -175,6 +186,7 @@ class DescriptorChangedAfterPreflightTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # R4.2.3 — DataCorruption: ObjectReadFootprint error paths
 # ---------------------------------------------------------------------------
+
 
 def _build_footprint(rt, handle, snapshot):
     """Build an ObjectReadFootprint for testing using internal store access."""
@@ -245,8 +257,8 @@ class DataCorruptionTests(unittest.TestCase):
             handle, _ = _matrix(rt)
             # Create a second handle with a different object_id.
             other, _ = _matrix(rt)
-            with handle.snapshot() as snap, other.snapshot() as other_snap:
-                good_fp = _build_footprint(rt, handle, snap)
+            with handle.snapshot() as snap, other.snapshot():
+                _build_footprint(rt, handle, snap)
                 # Build a footprint using handle's page_map but other's object_id.
                 # This simulates a corrupted page_map pointing to the wrong object.
                 manifest = rt.manifest_store.get_manifest(snap.manifest_id)
@@ -254,7 +266,7 @@ class DataCorruptionTests(unittest.TestCase):
                 descriptor = segment.require_descriptor()
                 bad_fp = ObjectReadFootprint(
                     runtime=rt,
-                    handle=other,        # wrong object
+                    handle=other,  # wrong object
                     snapshot=snap,
                     descriptor=descriptor,
                     segment_id=segment.segment_id,
@@ -268,15 +280,26 @@ class DataCorruptionTests(unittest.TestCase):
         with _rt() as rt:
             src, _ = _matrix(rt)
             dest, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("w", "map", (src,), AffineOperation(1, 0), destination=dest),
-                TaskSpec("r", "map", (dest,), AffineOperation(1, 0), destination=dest,
-                         after=("w",), read_mode="after_dependencies"),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("w", "map", (src,), AffineOperation(1, 0), destination=dest),
+                    TaskSpec(
+                        "r",
+                        "map",
+                        (dest,),
+                        AffineOperation(1, 0),
+                        destination=dest,
+                        after=("w",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             with BatchBindings(rt, batch) as bindings:
                 deferred = bindings.footprint_for("r")
                 self.assertTrue(deferred.deferred)
-                with self.assertRaisesRegex(RuntimeError, "must be bound after predecessor commits"):
+                with self.assertRaisesRegex(
+                    RuntimeError, "must be bound after predecessor commits"
+                ):
                     list(deferred.iter_pages())
 
     def test_page_version_footprint_key_property(self):

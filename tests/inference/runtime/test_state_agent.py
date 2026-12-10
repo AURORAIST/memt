@@ -128,9 +128,7 @@ class FakeControl:
     def delete_session(self, session_id, *, force=False):
         self.events.append(("delete_session", session_id, force))
 
-    def lease(
-        self, session_id, action, *, ttl=30.0, token=None, holder=None, force=False
-    ):
+    def lease(self, session_id, action, *, ttl=30.0, token=None, holder=None, force=False):
         self.events.append(("lease", action, session_id))
         if action == "acquire":
             self.lease_token = "ctl-token"
@@ -155,9 +153,7 @@ class FakeControl:
         tier="cold",
         ttl=None,
     ):
-        self.events.append(
-            ("create_snapshot", session_id, snapshot_id, version, content_hash)
-        )
+        self.events.append(("create_snapshot", session_id, snapshot_id, version, content_hash))
         self.snapshots[(session_id, snapshot_id)] = {
             "version": version,
             "bytes": size,
@@ -191,14 +187,10 @@ def test_session_service_mirrors_catalog_leases_and_transactions(monkeypatch):
     events = []
     channel = FakeChannel(events)
     control = FakeControl(events)
-    service = SessionService(
-        lambda: channel, identity(), dp_size=1, control_plane=control
-    )
+    service = SessionService(lambda: channel, identity(), dp_size=1, control_plane=control)
 
     async def scenario():
-        await service.control(
-            {"action": "create", "session": "a", "user_id": "u1"}
-        )
+        await service.control({"action": "create", "session": "a", "user_id": "u1"})
         await service.control({"action": "acquire", "session": "a", "ttl": 30})
         lease = service.sessions["a"].token
         await service.control(
@@ -320,9 +312,7 @@ def test_reattach_failure_keeps_catalog_session(monkeypatch):
 
 
 class StaleLeaseControl(FakeControl):
-    def lease(
-        self, session_id, action, *, ttl=30.0, token=None, holder=None, force=False
-    ):
+    def lease(self, session_id, action, *, ttl=30.0, token=None, holder=None, force=False):
         self.events.append(("lease", action, session_id, "force" if force else "normal"))
         if action == "acquire" and not force:
             raise AgentError("session already has an active lease", status=409)
@@ -373,9 +363,7 @@ def test_service_mode_catalogs_export_and_requires_cataloged_import(monkeypatch)
     events = []
     channel = SnapshotChannel(events)
     control = FakeControl(events)
-    service = SessionService(
-        lambda: channel, identity(), dp_size=1, control_plane=control
-    )
+    service = SessionService(lambda: channel, identity(), dp_size=1, control_plane=control)
 
     async def scenario():
         await service.control({"action": "create", "session": "a", "user_id": "u1"})

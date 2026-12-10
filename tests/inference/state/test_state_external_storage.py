@@ -8,7 +8,6 @@ import torch
 from memt_stack.inference.protocol import SessionError
 from memt_stack.inference.runtime.state.paged import PagedStatePool
 
-
 SHAPES = {0: (1, 2, 3, 4), 3: (1, 1, 2, 5)}
 
 
@@ -29,8 +28,7 @@ class FakeExternalBackend:
 
     def _create(self, object_id):
         self.objects[object_id] = {
-            layer: torch.zeros(shape, dtype=torch.float32)
-            for layer, shape in SHAPES.items()
+            layer: torch.zeros(shape, dtype=torch.float32) for layer, shape in SHAPES.items()
         }
 
     def _drop(self, object_id):
@@ -110,19 +108,13 @@ class ExternalPagedStatePoolTests(unittest.TestCase):
         torch.testing.assert_close(self.backend.objects[source.slot_id][0], expected)
 
         self.pool.copy_slot(source, target)
-        torch.testing.assert_close(
-            self.backend.objects[target.slot_id][0], expected
-        )
+        torch.testing.assert_close(self.backend.objects[target.slot_id][0], expected)
         self.pool.set_content_version(target, 4)
         self.pool.validate_content_version(target, 4)
 
         self.pool.zero_slot(target)
-        self.assertEqual(
-            torch.count_nonzero(self.backend.objects[target.slot_id][0]).item(), 0
-        )
-        self.assertEqual(
-            torch.count_nonzero(self.backend.objects[target.slot_id][3]).item(), 0
-        )
+        self.assertEqual(torch.count_nonzero(self.backend.objects[target.slot_id][0]).item(), 0)
+        self.assertEqual(torch.count_nonzero(self.backend.objects[target.slot_id][3]).item(), 0)
 
         self.pool.return_slot(target)
         self.pool.return_slot(source)

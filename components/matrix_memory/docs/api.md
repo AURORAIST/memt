@@ -220,7 +220,7 @@ never imports an adapter module.
 
 ::: memt_stack.matrix_memory.adapters.UpdateExecutionOptions
 
-::: memt_stack.matrix_memory.planning.update_runtime.UpdateResult
+::: memt_stack.matrix_memory.planning.update.update_runtime.UpdateResult
 
 ::: memt_stack.matrix_memory.adapters.build_update_operator
 

@@ -14,10 +14,10 @@ from memt_stack.matrix_memory import (
 from memt_stack.matrix_memory.errors import (
     DataCorruption,
     DeviceBufferLeased,
+    DeviceEventError,
     DeviceOutOfMemory,
     PageResidencyBusy,
     PageVersionNotFound,
-    DeviceEventError,
 )
 
 
@@ -53,11 +53,8 @@ class PageResidencyTests(unittest.TestCase):
         )
         return runtime, pool, backend
 
-
     def test_rank3_non_float_boundary_page_residency(self):
-        descriptor = self.descriptor(
-            shape=(3, 4, 5), page_shape=(2, 3, 2), dtype="int16"
-        )
+        descriptor = self.descriptor(shape=(3, 4, 5), page_shape=(2, 3, 2), dtype="int16")
         source = np.arange(60, dtype=np.int16).reshape(3, 4, 5)
         runtime, pool, _ = self.make_runtime(64)
         handle = runtime.create_matrix(descriptor, source)
@@ -69,9 +66,7 @@ class PageResidencyTests(unittest.TestCase):
                 view = lease.view()
                 self.assertEqual(view.dtype, np.dtype("int16"))
                 np.testing.assert_array_equal(view, source[2:3, 3:4, 4:5])
-            np.testing.assert_array_equal(
-                handle.read_device_page((1, 1, 2)), source[2:3, 3:4, 4:5]
-            )
+            np.testing.assert_array_equal(handle.read_device_page((1, 1, 2)), source[2:3, 3:4, 4:5])
         finally:
             runtime.close()
             pool.close()
@@ -86,9 +81,7 @@ class PageResidencyTests(unittest.TestCase):
             self.assertEqual(info1.replica_id, info2.replica_id)
             self.assertEqual(info1.page_version_id, info2.page_version_id)
             self.assertEqual(info1.shape, (2, 2))
-            np.testing.assert_array_equal(
-                handle.read_device_page((0, 0)), source[:2, :2]
-            )
+            np.testing.assert_array_equal(handle.read_device_page((0, 0)), source[:2, :2])
             stats = runtime.stats().device_residency
             self.assertEqual(stats.upload_count, 1)
             self.assertEqual(stats.upload_bytes, 16)
@@ -277,7 +270,6 @@ class PageResidencyTests(unittest.TestCase):
         runtime.close()
         self.assertTrue(pool.stats().closed)
 
-
     def test_event_query_failure_keeps_logical_page_lease_until_retry(self):
         runtime, pool, _ = self.make_runtime(64)
         handle = runtime.create_matrix(
@@ -328,7 +320,6 @@ class PageResidencyTests(unittest.TestCase):
         runtime.close(wait=True)
         self.assertTrue(pool.stats().closed)
 
-
     def test_runtime_close_reaps_completed_pending_device_lease_without_manual_poll(self):
         backend = ControlledEventBackend()
         pool = DevicePool(64, backend=backend, alignment=1)
@@ -364,7 +355,6 @@ class PageResidencyTests(unittest.TestCase):
             runtime.close()
             pool.close()
 
-
     def test_device_pool_can_be_attached_after_matrix_creation(self):
         runtime = Runtime(working_set_bytes=64)
         source = np.arange(16, dtype=np.float32).reshape(4, 4)
@@ -375,9 +365,7 @@ class PageResidencyTests(unittest.TestCase):
             self.assertIs(manager, runtime.device_residency)
             info = handle.prefetch_device_page((1, 1))
             self.assertEqual(info.shape, (2, 2))
-            np.testing.assert_array_equal(
-                handle.read_device_page((1, 1)), source[2:4, 2:4]
-            )
+            np.testing.assert_array_equal(handle.read_device_page((1, 1)), source[2:4, 2:4])
             runtime.close()
             self.assertFalse(pool.stats().closed)
         finally:

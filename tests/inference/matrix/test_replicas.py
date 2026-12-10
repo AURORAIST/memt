@@ -75,9 +75,7 @@ def test_partial_submission_preserves_authoritative_host_pages():
 def test_unconfirmed_completion_retains_lane_and_source_until_drain():
     pages, refs, windows = fixture()
     ticket = windows.prefetch(refs[:1])
-    with patch.object(
-        ticket.ready, "synchronize", side_effect=RuntimeError("unconfirmed")
-    ):
+    with patch.object(ticket.ready, "synchronize", side_effect=RuntimeError("unconfirmed")):
         with pytest.raises(RuntimeError, match="unconfirmed"):
             windows.finish(ticket)
     assert ticket.failed and not ticket.released
@@ -101,9 +99,7 @@ def test_finish_failure_skips_authoritative_commit_and_preserves_host_replica():
             committed.append(host.clone())
 
     windows.stage_write(ticket, _Tx(), slice(None), torch.full((2, 2), 7.0))
-    with patch.object(
-        ticket.ready, "synchronize", side_effect=RuntimeError("d2h failed")
-    ):
+    with patch.object(ticket.ready, "synchronize", side_effect=RuntimeError("d2h failed")):
         with pytest.raises(RuntimeError, match="d2h failed"):
             windows.finish(ticket)
     # The authoritative commit never ran, so the Host replica is untouched and

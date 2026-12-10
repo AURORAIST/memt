@@ -10,7 +10,10 @@ from __future__ import annotations
 import numpy as np
 
 from memt_stack.matrix_memory.adapters.contract import (
-    MemoryDescriptor, NumericalPolicy, OperatorDescriptor, ResourceProfile,
+    MemoryDescriptor,
+    NumericalPolicy,
+    OperatorDescriptor,
+    ResourceProfile,
 )
 from memt_stack.matrix_memory.execution.streaming import AffineOperation
 
@@ -101,7 +104,9 @@ def main():  # pragma: no cover - example entry
 
     adapter = build_adapter()
     descriptor = MatrixDescriptor(
-        "float32", (2, 4, 4), (1, 4, 4),
+        "float32",
+        (2, 4, 4),
+        (1, 4, 4),
         LayoutDescriptor("logical-c-order", (0, 1, 2), 0),
     )
     data = np.arange(32, dtype=np.float32).reshape(2, 4, 4)

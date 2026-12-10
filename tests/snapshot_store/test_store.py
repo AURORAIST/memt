@@ -10,7 +10,6 @@ from unittest import mock
 import numpy as np
 
 from memt_stack.matrix_memory.errors import DataUnavailable
-
 from memt_stack.snapshot_store import (
     INDEX_FORMAT,
     SnapshotConflict,
@@ -44,7 +43,10 @@ class StoreTestCase(unittest.TestCase):
 
     def open_store(self, *, spec=SPEC, metadata=None, **kwargs):
         store = TensorSnapshotStore(
-            self.directory, spec=spec, metadata=self.tags if metadata is None else metadata, **kwargs
+            self.directory,
+            spec=spec,
+            metadata=self.tags if metadata is None else metadata,
+            **kwargs,
         )
         self._stores.append(store)
         return store
@@ -56,9 +58,7 @@ class StoreTestCase(unittest.TestCase):
         return json.loads(path.read_text(encoding="utf-8"))
 
     def write_index(self, payload):
-        (self.directory / "index.json").write_text(
-            json.dumps(payload, indent=2), encoding="utf-8"
-        )
+        (self.directory / "index.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     def object_count(self, store):
         return store._runtime.stats().object_count
@@ -138,7 +138,9 @@ class GenericStoreTest(StoreTestCase):
     def test_page_shape_accepts_uniform_and_per_tensor_forms(self):
         uniform = self.open_store(page_shape=(2, 2))
         uniform.put("paged", payload(1))
-        np.testing.assert_array_equal(uniform.get("paged").tensors["layer.0"], payload(1)["layer.0"])
+        np.testing.assert_array_equal(
+            uniform.get("paged").tensors["layer.0"], payload(1)["layer.0"]
+        )
         uniform.close()
         self._stores.remove(uniform)
 
@@ -240,9 +242,7 @@ class ValidationTest(StoreTestCase):
         with self.assertRaises(ValueError):
             TensorSnapshotStore(self.directory / "spec-empty", spec={})
         with self.assertRaises(ValueError):
-            TensorSnapshotStore(
-                self.directory / "spec-dtype", spec={"x": ("not-a-dtype", (2,))}
-            )
+            TensorSnapshotStore(self.directory / "spec-dtype", spec={"x": ("not-a-dtype", (2,))})
         with self.assertRaises(TypeError):
             TensorSnapshotStore(self.directory / "spec-type", spec=["x"])
 
@@ -318,9 +318,7 @@ class OwnershipAndCorruptionTest(StoreTestCase):
             def read(self, *, snapshot=None):
                 raise DataUnavailable("backing file missing")
 
-        with mock.patch.object(
-            store._runtime, "open_matrix", return_value=BrokenHandle()
-        ):
+        with mock.patch.object(store._runtime, "open_matrix", return_value=BrokenHandle()):
             with self.assertRaises(SnapshotCorrupt) as caught:
                 store.get("lost-pages")
         self.assertIsInstance(caught.exception.__cause__, DataUnavailable)

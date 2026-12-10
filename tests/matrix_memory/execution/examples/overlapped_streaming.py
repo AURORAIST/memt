@@ -3,6 +3,7 @@
 This validates bounded staging ownership and pipeline scheduling. It does not
 simulate CUDA transfer/compute overlap.
 """
+
 import numpy as np
 
 from memt_stack.matrix_memory import (
@@ -40,9 +41,7 @@ def main():
     try:
         source = runtime.create_matrix(descriptor, data)
         with OverlappedStreamingExecutor(runtime) as executor:
-            result = executor.transform(
-                source, AffineOperation(scale=1.25, bias=2.0)
-            )
+            result = executor.transform(source, AffineOperation(scale=1.25, bias=2.0))
         expected = data * 1.25 + 2.0
         np.testing.assert_array_equal(result.handle.read(), expected)
         assert result.report.pipeline_depth == 2

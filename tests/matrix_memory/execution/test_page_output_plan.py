@@ -1,11 +1,21 @@
 """Semantic read dependencies resolve to immutable physical pages."""
+
 import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, Region, ResourceBudget, Runtime
+from memt_stack.matrix_memory import (
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+)
 from memt_stack.matrix_memory.errors import StreamingPlanError
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
 
 
 class Policy:
@@ -38,8 +48,9 @@ class PageOutputPlanTests(unittest.TestCase):
                     tx.overwrite(np.ones((4, 4), dtype=np.float32))
                     tx.commit()
                 with h.snapshot() as new:
-                    plan = PageOutputPlan(rt, (BoundSource(h, old), BoundSource(h, new)),
-                                          descriptor((4, 2)), Policy())
+                    plan = PageOutputPlan(
+                        rt, (BoundSource(h, old), BoundSource(h, new)), descriptor((4, 2)), Policy()
+                    )
                     tile = plan.tile((0, 0))
                     self.assertEqual(len(tile.input_pages), 4)
                     self.assertEqual(len(tile.fragments), 6)

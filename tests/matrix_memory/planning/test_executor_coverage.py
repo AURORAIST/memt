@@ -11,6 +11,7 @@ Focuses on branches that require specific setup:
 - BatchBindings closed/unknown-task error paths
 - VersionAwareCostModel without manager / deferred footprint
 """
+
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from memt_stack.matrix_memory import (
     Runtime,
     SumReducer,
 )
+from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
 from memt_stack.matrix_memory.planning import (
     BatchExecutionError,
     BatchSpec,
@@ -34,14 +36,13 @@ from memt_stack.matrix_memory.planning import (
     VersionAwareCostModel,
     execute_batch,
 )
-from memt_stack.matrix_memory.planning.footprint import BatchBindings
-from memt_stack.matrix_memory.planning.vabp import PlanReport
-from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-
+from memt_stack.matrix_memory.planning.batch.footprint import BatchBindings
+from memt_stack.matrix_memory.planning.batch.vabp import PlanReport
 
 # ---------------------------------------------------------------------------
 # Minimal helpers
 # ---------------------------------------------------------------------------
+
 
 def _rt(device_bytes=4096):
     return Runtime.open(
@@ -58,8 +59,7 @@ def _rt(device_bytes=4096):
 
 def _desc(shape=(4,), page=(2,)):
     dims = tuple(range(len(shape)))
-    return MatrixDescriptor("float32", shape, page,
-                            LayoutDescriptor("c", dims, 0))
+    return MatrixDescriptor("float32", shape, page, LayoutDescriptor("c", dims, 0))
 
 
 def _matrix(rt, shape=(4,), page=(2,)):
@@ -69,20 +69,27 @@ def _matrix(rt, shape=(4,), page=(2,)):
 
 
 class _Identity:
-    def validate_output(self, descriptor): pass
-    def read_regions(self, output): return (ReadRegion(0, output),)
-    def workspace_bytes(self, output): return 0
+    def validate_output(self, descriptor):
+        pass
+
+    def read_regions(self, output):
+        return (ReadRegion(0, output),)
+
+    def workspace_bytes(self, output):
+        return 0
 
 
 def _page_op():
     def kernel(inputs, out, workspace, tile, stream):
         np.add(inputs.pages[0], 1, out=out)
+
     return PageTaskOperation(_Identity(), kernel, ready_window=1)
 
 
 # ---------------------------------------------------------------------------
 # VABPExecutor constructor validation (L124)
 # ---------------------------------------------------------------------------
+
 
 class VABPExecutorConstructorTests(unittest.TestCase):
     def test_bad_live_task_window_raises(self):
@@ -110,6 +117,7 @@ class VABPExecutorConstructorTests(unittest.TestCase):
 # _validate_plan error paths (L383, L400)
 # ---------------------------------------------------------------------------
 
+
 class ValidatePlanTests(unittest.TestCase):
     def test_non_plan_report_raises(self):
         with _rt() as rt:
@@ -124,9 +132,14 @@ class ValidatePlanTests(unittest.TestCase):
         with _rt() as rt:
             handle, _ = _matrix(rt)
             batch = BatchSpec((TaskSpec("a", "reduce", (handle,), SumReducer()),))
-            bad_plan = PlanReport(order=("wrong-id",), policy="x",
-                                  estimated_transfer_bytes=0, scheduler_seconds=0.0,
-                                  candidate_count=0, fallback_reason=None)
+            bad_plan = PlanReport(
+                order=("wrong-id",),
+                policy="x",
+                estimated_transfer_bytes=0,
+                scheduler_seconds=0.0,
+                candidate_count=0,
+                fallback_reason=None,
+            )
             bad_planner = VABPPlanner()
             with patch.object(bad_planner, "plan", return_value=bad_plan):
                 with self.assertRaisesRegex(ValueError, "Invalid planner order"):
@@ -135,13 +148,20 @@ class ValidatePlanTests(unittest.TestCase):
     def test_plan_with_dependency_violation_raises(self):
         with _rt() as rt:
             handle, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("a", "reduce", (handle,), SumReducer()),
-                TaskSpec("b", "reduce", (handle,), SumReducer(), after=("a",)),
-            ))
-            bad_plan = PlanReport(order=("b", "a"), policy="x",
-                                  estimated_transfer_bytes=0, scheduler_seconds=0.0,
-                                  candidate_count=0, fallback_reason=None)
+            batch = BatchSpec(
+                (
+                    TaskSpec("a", "reduce", (handle,), SumReducer()),
+                    TaskSpec("b", "reduce", (handle,), SumReducer(), after=("a",)),
+                )
+            )
+            bad_plan = PlanReport(
+                order=("b", "a"),
+                policy="x",
+                estimated_transfer_bytes=0,
+                scheduler_seconds=0.0,
+                candidate_count=0,
+                fallback_reason=None,
+            )
             bad_planner = VABPPlanner()
             with patch.object(bad_planner, "plan", return_value=bad_plan):
                 with self.assertRaisesRegex(ValueError, "Invalid planner order"):
@@ -152,44 +172,40 @@ class ValidatePlanTests(unittest.TestCase):
 # map task shape/page mismatch in preflight (L165, L204 area)
 # ---------------------------------------------------------------------------
 
+
 class MapPreflightTests(unittest.TestCase):
     def test_incompatible_source_shapes_raises(self):
         """Two sources with different shapes must be rejected in preflight."""
         with _rt() as rt:
             a, _ = _matrix(rt, (4,), (2,))
-            b_desc = MatrixDescriptor("float32", (6,), (2,),
-                                      LayoutDescriptor("c", (0,), 0))
+            b_desc = MatrixDescriptor("float32", (6,), (2,), LayoutDescriptor("c", (0,), 0))
             b = rt.create_matrix(b_desc, np.zeros(6, dtype=np.float32))
 
             class _TwoInput:
                 name = "two-input"
+
                 def process_tile(self, inputs, output, workspace, tile, stream):
                     pass
 
-            batch = BatchSpec((
-                TaskSpec("bad-map", "map", (a, b), _TwoInput(), destination=a),
-            ))
+            batch = BatchSpec((TaskSpec("bad-map", "map", (a, b), _TwoInput(), destination=a),))
             with self.assertRaisesRegex(ValueError, "incompatible"):
                 VABPExecutor(rt).execute(batch)
 
     def test_incompatible_page_shapes_raises(self):
         """Sources with same shape but different page shapes must be rejected."""
         with _rt() as rt:
-            a_desc = MatrixDescriptor("float32", (4,), (2,),
-                                      LayoutDescriptor("c", (0,), 0))
-            b_desc = MatrixDescriptor("float32", (4,), (4,),
-                                      LayoutDescriptor("c", (0,), 0))
+            a_desc = MatrixDescriptor("float32", (4,), (2,), LayoutDescriptor("c", (0,), 0))
+            b_desc = MatrixDescriptor("float32", (4,), (4,), LayoutDescriptor("c", (0,), 0))
             a = rt.create_matrix(a_desc, np.zeros(4, dtype=np.float32))
             b = rt.create_matrix(b_desc, np.zeros(4, dtype=np.float32))
 
             class _TwoInput:
                 name = "two-input"
+
                 def process_tile(self, inputs, output, workspace, tile, stream):
                     pass
 
-            batch = BatchSpec((
-                TaskSpec("bad-map", "map", (a, b), _TwoInput(), destination=a),
-            ))
+            batch = BatchSpec((TaskSpec("bad-map", "map", (a, b), _TwoInput(), destination=a),))
             with self.assertRaisesRegex(ValueError, "aligned"):
                 VABPExecutor(rt).execute(batch)
 
@@ -201,6 +217,7 @@ class MapPreflightTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # reduce task has no output descriptor (executor.py L237)
 # ---------------------------------------------------------------------------
+
 
 class ReduceTaskTests(unittest.TestCase):
     def test_reduce_task_completes_without_destination(self):
@@ -217,6 +234,7 @@ class ReduceTaskTests(unittest.TestCase):
 # live_order re-raises BatchExecutionError from score (executor.py L443-444)
 # ---------------------------------------------------------------------------
 
+
 class LiveOrderErrorTests(unittest.TestCase):
     def test_live_score_error_reported_as_batch_execution_error(self):
         """A scoring failure inside live_order must surface as BatchExecutionError."""
@@ -228,14 +246,15 @@ class LiveOrderErrorTests(unittest.TestCase):
             # preflight and execution is not feasible here, so instead we
             # use a task window that forces deferred scanning and arrange
             # for TaskWindowBlocked to propagate as BatchExecutionError.
-            from memt_stack.matrix_memory.planning.live_tasks import TaskWindowBlocked
-            batch = BatchSpec((
-                TaskSpec("only", "page", (handle,), _page_op(), destination=handle),
-            ))
-            original_select = None
+            from memt_stack.matrix_memory.planning.live.live_tasks import TaskWindowBlocked
+
+            batch = BatchSpec(
+                (TaskSpec("only", "page", (handle,), _page_op(), destination=handle),)
+            )
 
             class _FailScheduler:
                 """Wraps LiveTaskScheduler and injects a failure on first select."""
+
                 def __init__(self, inner):
                     self._inner = inner
                     self._calls = 0
@@ -250,7 +269,8 @@ class LiveOrderErrorTests(unittest.TestCase):
                     return self._inner.report()
 
             # Patch LiveTaskScheduler construction to inject our wrapper.
-            import memt_stack.matrix_memory.planning.executor as _exec_mod
+            import memt_stack.matrix_memory.planning.batch.executor as _exec_mod
+
             _orig = _exec_mod.LiveTaskScheduler
 
             def _patched_scheduler(deps, score, *, window, observe):
@@ -268,6 +288,7 @@ class LiveOrderErrorTests(unittest.TestCase):
 # execute_batch convenience wrapper (L521 area)
 # ---------------------------------------------------------------------------
 
+
 class ExecuteBatchWrapperTests(unittest.TestCase):
     def test_execute_batch_returns_same_result_as_executor(self):
         with _rt() as rt:
@@ -280,9 +301,7 @@ class ExecuteBatchWrapperTests(unittest.TestCase):
         with _rt(512) as rt:
             handle, data = _matrix(rt)
             dest, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("p", "page", (handle,), _page_op(), destination=dest),
-            ))
+            batch = BatchSpec((TaskSpec("p", "page", (handle,), _page_op(), destination=dest),))
             result = execute_batch(rt, batch, live_task_window=4)
             self.assertIsNotNone(result.live_tasks)
 
@@ -290,6 +309,7 @@ class ExecuteBatchWrapperTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # BatchBindings closed / unknown-task error paths
 # ---------------------------------------------------------------------------
+
 
 class BatchBindingsErrorTests(unittest.TestCase):
     def test_non_batch_spec_raises(self):
@@ -361,6 +381,7 @@ class BatchBindingsErrorTests(unittest.TestCase):
 # VersionAwareCostModel without DevicePool / deferred footprint
 # ---------------------------------------------------------------------------
 
+
 class VersionAwareCostModelTests(unittest.TestCase):
     def test_non_bindings_raises(self):
         with self.assertRaisesRegex(TypeError, "BatchBindings"):
@@ -376,8 +397,7 @@ class VersionAwareCostModelTests(unittest.TestCase):
         # calling commit() is a no-op (it checks self.manager is None, which
         # is False for a no-budget runtime that still has a residency object).
         with Runtime.open(device="cpu") as rt:
-            handle_desc = MatrixDescriptor("float32", (4,), (2,),
-                                           LayoutDescriptor("c", (0,), 0))
+            handle_desc = MatrixDescriptor("float32", (4,), (2,), LayoutDescriptor("c", (0,), 0))
             handle = rt.create_matrix(handle_desc, np.zeros(4, dtype=np.float32))
             batch = BatchSpec((TaskSpec("a", "reduce", (handle,), SumReducer()),))
             with BatchBindings(rt, batch) as bindings:
@@ -388,11 +408,19 @@ class VersionAwareCostModelTests(unittest.TestCase):
     def test_deferred_footprint_returns_estimated_cold_bytes(self):
         with _rt() as rt:
             handle, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("w", "map", (handle,), AffineOperation(1, 0), destination=handle),
-                TaskSpec("r", "reduce", (handle,), SumReducer(),
-                         after=("w",), read_mode="after_dependencies"),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("w", "map", (handle,), AffineOperation(1, 0), destination=handle),
+                    TaskSpec(
+                        "r",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("w",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             with BatchBindings(rt, batch) as bindings:
                 model = VersionAwareCostModel(bindings)
                 cost = model(batch.by_id()["r"], frozenset())
@@ -402,11 +430,19 @@ class VersionAwareCostModelTests(unittest.TestCase):
     def test_commit_with_deferred_footprint_is_noop(self):
         with _rt() as rt:
             handle, _ = _matrix(rt)
-            batch = BatchSpec((
-                TaskSpec("w", "map", (handle,), AffineOperation(1, 0), destination=handle),
-                TaskSpec("r", "reduce", (handle,), SumReducer(),
-                         after=("w",), read_mode="after_dependencies"),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("w", "map", (handle,), AffineOperation(1, 0), destination=handle),
+                    TaskSpec(
+                        "r",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("w",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             with BatchBindings(rt, batch) as bindings:
                 model = VersionAwareCostModel(bindings)
                 model.commit(batch.by_id()["r"])  # Must not raise.
@@ -414,8 +450,7 @@ class VersionAwareCostModelTests(unittest.TestCase):
     def test_commit_without_manager_is_noop(self):
         """VersionAwareCostModel.commit() on a no-budget runtime must not raise."""
         with Runtime.open(device="cpu") as rt:
-            handle_desc = MatrixDescriptor("float32", (4,), (2,),
-                                           LayoutDescriptor("c", (0,), 0))
+            handle_desc = MatrixDescriptor("float32", (4,), (2,), LayoutDescriptor("c", (0,), 0))
             handle = rt.create_matrix(handle_desc, np.zeros(4, dtype=np.float32))
             batch = BatchSpec((TaskSpec("a", "reduce", (handle,), SumReducer()),))
             with BatchBindings(rt, batch) as bindings:

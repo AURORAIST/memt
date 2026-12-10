@@ -49,9 +49,7 @@ def _project(block, hidden):
     """Mirror QwenMemoryBlock._reference_packed projection exactly."""
     hidden_batch = hidden.unsqueeze(0)
     weight, dim = block.in_proj.weight, block.head_dim
-    q, k, v = F.linear(hidden_batch, weight[: block.qkv_width]).split(
-        block.qkv_rows, dim=-1
-    )
+    q, k, v = F.linear(hidden_batch, weight[: block.qkv_width]).split(block.qkv_rows, dim=-1)
     q, k, v = [p.view(1, len(hidden), block.num_heads, dim) for p in (q, k, v)]
     output_gate = block.g_down(F.linear(hidden_batch, weight[-block.gate_rank :]))
     return q, k, v, output_gate
@@ -65,9 +63,7 @@ def bounded_query_ref(block, hidden, states, lengths, v_block):
     read_full = torch.empty(hidden.shape[0], block.num_heads, v_dim, dtype=states.dtype)
     for v0 in range(0, v_dim, v_block):
         v1 = min(v0 + v_block, v_dim)
-        read_full[..., v0:v1] = snapshot_read(
-            qn, states[..., v0:v1], lengths, block.read_scale
-        )
+        read_full[..., v0:v1] = snapshot_read(qn, states[..., v0:v1], lengths, block.read_scale)
     return block._reference_output(read_full, output_gate)
 
 
@@ -124,7 +120,9 @@ def test_bounded_query_equivalent_to_full_oracle():
 
 def test_bounded_commit_equivalent_to_full_oracle():
     block, hidden, states, lengths = _case()
-    _o, oracle_state = block.packed(hidden, states, lengths=lengths, commit=True, write_states=states)
+    _o, oracle_state = block.packed(
+        hidden, states, lengths=lengths, commit=True, write_states=states
+    )
     _out, bounded_state = bounded_commit_ref(block, hidden, states, lengths, v_block=2)
     torch.testing.assert_close(oracle_state, bounded_state, atol=1e-5, rtol=0.0)
 

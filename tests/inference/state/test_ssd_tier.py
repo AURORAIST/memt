@@ -31,9 +31,7 @@ class SsdBackedHostPoolTests(unittest.TestCase):
             for layer, shape in SHAPES.items():
                 path = Path(directory) / f"layer-{layer}.state"
                 self.assertTrue(path.exists())
-                self.assertEqual(
-                    path.stat().st_size, 2 * torch.tensor(shape).prod().item() * 4
-                )
+                self.assertEqual(path.stat().st_size, 2 * torch.tensor(shape).prod().item() * 4)
                 self.assertFalse(pool.storage[layer].is_pinned())
             self.assertFalse(pool.storage[2].is_contiguous() is False)
 
@@ -48,9 +46,7 @@ class SsdBackedHostPoolTests(unittest.TestCase):
             for layer, shape in SHAPES.items():
                 path = Path(directory) / f"layer-{layer}.state"
                 numel = 2 * torch.tensor(shape).prod().item()
-                view = torch.from_file(str(path), shared=False, size=numel).view(
-                    2, *shape
-                )
+                view = torch.from_file(str(path), shared=False, size=numel).view(2, *shape)
                 torch.testing.assert_close(
                     view[lease.slot_id],
                     pool.storage[layer][lease.slot_id],
@@ -65,9 +61,7 @@ class SsdBackedHostPoolTests(unittest.TestCase):
             pool.storage[2][lease.slot_id] = 3.0
             pool.return_slot(lease)
             path = Path(directory) / "layer-2.state"
-            view = torch.from_file(str(path), shared=False, size=2 * 30).view(
-                2, 1, 2, 3, 5
-            )
+            view = torch.from_file(str(path), shared=False, size=2 * 30).view(2, 1, 2, 3, 5)
             self.assertTrue(torch.all(view[lease.slot_id] == 0))
 
     def test_a_fresh_run_does_not_inherit_a_stale_file(self):

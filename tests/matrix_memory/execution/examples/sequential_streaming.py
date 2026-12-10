@@ -35,9 +35,7 @@ def main():
     try:
         source = runtime.create_matrix(descriptor, source_array)
         with StreamingExecutor(runtime) as executor:
-            transformed = executor.transform(
-                source, AffineOperation(scale=2.0, bias=1.0)
-            )
+            transformed = executor.transform(source, AffineOperation(scale=2.0, bias=1.0))
             queried = executor.reduce(source, SumReducer())
 
         expected = source_array * 2.0 + 1.0

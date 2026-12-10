@@ -18,6 +18,8 @@ COMMANDS = {
     "client": ("memt_stack.inference.client.__main__", "main"),
     "train": ("memt_stack.training.pipeline.flow", "main"),
     "deploy": ("memt_stack.training.serving.serve", "main"),
+    "dashboard": ("memt_stack.dashboard.server", "main"),
+    "state-service": ("memt_stack.state_service.main", "main"),
 }
 
 

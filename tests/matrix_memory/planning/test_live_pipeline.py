@@ -1,17 +1,29 @@
 """R3.4: VABP selection inside the existing two-slot semantic Page pipeline."""
+
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory.device.pool import BytearrayDeviceBackend, DevicePool
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded, StreamingPlanError
-from memt_stack.matrix_memory.device.device_pool import BytearrayDeviceBackend, DevicePool
 from memt_stack.matrix_memory.execution.compute_scope import ScratchLifetime, ScratchSpec
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, PageTaskOperation, TaskSpec, TileScratch, VABPExecutor
-from memt_stack.matrix_memory.planning.live_pages import execute_live_page_pipeline
-from memt_stack.matrix_memory.planning.tile_scratch import preflight_tile_scratch
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning import (
+    BatchExecutionError,
+    BatchSpec,
+    PageTaskOperation,
+    TaskSpec,
+    TileScratch,
+    VABPExecutor,
+)
+from memt_stack.matrix_memory.planning.batch.tile_scratch import preflight_tile_scratch
+from memt_stack.matrix_memory.planning.live.live_pages import execute_live_page_pipeline
 
 
 class Identity:
@@ -31,6 +43,7 @@ class ReuseOneInput:
 
     def read_regions(self, output):
         from memt_stack.matrix_memory.core.region import Region
+
         return (ReadRegion(0, Region((0,), (2,))),)
 
     def workspace_bytes(self, output):
@@ -43,6 +56,7 @@ class ReuseFirstThenSecondInput:
 
     def read_regions(self, output):
         from memt_stack.matrix_memory.core.region import Region
+
         start = 0 if output.starts[0] < 4 else 2
         return (ReadRegion(0, Region((start,), (start + 2,))),)
 
@@ -72,8 +86,10 @@ class LivePipelineTests(unittest.TestCase):
             )
             with handle.begin_transaction() as tx:
                 plan = PageOutputPlan(
-                    rt, (BoundSource(handle, tx.base_snapshot),),
-                    handle.descriptor(tx.base_snapshot), Identity(),
+                    rt,
+                    (BoundSource(handle, tx.base_snapshot),),
+                    handle.descriptor(tx.base_snapshot),
+                    Identity(),
                 )
 
                 def kernel(inputs, output, workspace, tile, stream, scope):
@@ -84,7 +100,11 @@ class LivePipelineTests(unittest.TestCase):
                     output[:] = operand
 
                 report = execute_live_page_pipeline(
-                    tx, plan, kernel, coordinates=((0,), (2,)), ready_window=2,
+                    tx,
+                    plan,
+                    kernel,
+                    coordinates=((0,), (2,)),
+                    ready_window=2,
                     scratch=scratch,
                 )
                 self.assertEqual(order, [(2,), (0,)])
@@ -107,14 +127,14 @@ class LivePipelineTests(unittest.TestCase):
             order = []
             with handle.begin_transaction() as tx:
                 plan = PageOutputPlan(
-                    rt, (BoundSource(handle, tx.base_snapshot),),
-                    handle.descriptor(tx.base_snapshot), Identity(),
+                    rt,
+                    (BoundSource(handle, tx.base_snapshot),),
+                    handle.descriptor(tx.base_snapshot),
+                    Identity(),
                 )
                 full_admission = preflight_tile_scratch(plan, scratch)
                 subset = ((0,), (2,))
-                subset_admission = preflight_tile_scratch(
-                    plan, scratch, coordinates=subset
-                )
+                subset_admission = preflight_tile_scratch(plan, scratch, coordinates=subset)
                 self.assertIsNone(full_admission.coordinates)
                 self.assertEqual(subset_admission.coordinates, subset)
 
@@ -127,13 +147,23 @@ class LivePipelineTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     execute_live_page_pipeline(
-                        tx, plan, kernel, coordinates=subset, ready_window=2,
-                        scratch=scratch, scratch_admission=full_admission,
+                        tx,
+                        plan,
+                        kernel,
+                        coordinates=subset,
+                        ready_window=2,
+                        scratch=scratch,
+                        scratch_admission=full_admission,
                     )
                 execution_order = tuple(reversed(subset))
                 report = execute_live_page_pipeline(
-                    tx, plan, kernel, coordinates=execution_order, ready_window=2,
-                    scratch=scratch, scratch_admission=subset_admission,
+                    tx,
+                    plan,
+                    kernel,
+                    coordinates=execution_order,
+                    ready_window=2,
+                    scratch=scratch,
+                    scratch_admission=subset_admission,
                 )
                 self.assertEqual(order, [(2,), (0,)])
                 self.assertEqual(report.scratch_admission, subset_admission)
@@ -146,9 +176,13 @@ class LivePipelineTests(unittest.TestCase):
 
     def test_pipeline_scans_past_blocked_window_and_retries_deferred_coordinates(self):
         pool = DevicePool(80, backend=BytearrayDeviceBackend(), alignment=1)
-        with Runtime(working_set_bytes=0, budget=ResourceBudget(device_bytes=80),
-                     device_pool=pool, device_cache_bytes=80,
-                     owns_device_pool=True) as rt:
+        with Runtime(
+            working_set_bytes=0,
+            budget=ResourceBudget(device_bytes=80),
+            device_pool=pool,
+            device_cache_bytes=80,
+            owns_device_pool=True,
+        ) as rt:
             descriptor = MatrixDescriptor(
                 "float32", (10,), (4,), LayoutDescriptor("r4-deferred", (0,), 0)
             )
@@ -161,8 +195,10 @@ class LivePipelineTests(unittest.TestCase):
                 order = []
                 with handle.begin_transaction() as tx:
                     plan = PageOutputPlan(
-                        rt, (BoundSource(handle, tx.base_snapshot),),
-                        descriptor, Identity(),
+                        rt,
+                        (BoundSource(handle, tx.base_snapshot),),
+                        descriptor,
+                        Identity(),
                     )
 
                     def kernel(inputs, output, workspace, tile, stream):
@@ -173,7 +209,10 @@ class LivePipelineTests(unittest.TestCase):
                             external["buffer"] = None
 
                     report = execute_live_page_pipeline(
-                        tx, plan, kernel, coordinates=((0,), (1,), (2,)),
+                        tx,
+                        plan,
+                        kernel,
+                        coordinates=((0,), (1,), (2,)),
                         ready_window=2,
                     )
                     self.assertEqual(order, [(2,), (0,), (1,)])
@@ -189,9 +228,13 @@ class LivePipelineTests(unittest.TestCase):
 
     def test_coordinate_subset_scan_never_escapes_to_feasible_outside_page(self):
         pool = DevicePool(80, backend=BytearrayDeviceBackend(), alignment=1)
-        with Runtime(working_set_bytes=0, budget=ResourceBudget(device_bytes=80),
-                     device_pool=pool, device_cache_bytes=80,
-                     owns_device_pool=True) as rt:
+        with Runtime(
+            working_set_bytes=0,
+            budget=ResourceBudget(device_bytes=80),
+            device_pool=pool,
+            device_cache_bytes=80,
+            owns_device_pool=True,
+        ) as rt:
             descriptor = MatrixDescriptor(
                 "float32", (10,), (4,), LayoutDescriptor("r4-subset", (0,), 0)
             )
@@ -204,17 +247,24 @@ class LivePipelineTests(unittest.TestCase):
                     pass
                 with handle.begin_transaction() as tx:
                     plan = PageOutputPlan(
-                        rt, (BoundSource(handle, tx.base_snapshot),),
-                        descriptor, Identity(),
+                        rt,
+                        (BoundSource(handle, tx.base_snapshot),),
+                        descriptor,
+                        Identity(),
                     )
+
                     def kernel(inputs, output, workspace, tile, stream):
                         called.append(tile.coordinate)
                         np.add(inputs.pages[0], 1, out=output)
+
                     with self.assertRaisesRegex(
                         ResourceBudgetExceeded, "No resource-feasible Tile exists"
                     ) as blocked:
                         execute_live_page_pipeline(
-                            tx, plan, kernel, coordinates=((0,), (1,)),
+                            tx,
+                            plan,
+                            kernel,
+                            coordinates=((0,), (1,)),
                             ready_window=2,
                         )
                     self.assertEqual(blocked.exception.scanned_candidates, 0)
@@ -273,14 +323,15 @@ class LivePipelineTests(unittest.TestCase):
                 output[:] = k
                 addresses[tile.coordinate] = address
 
-            op = PageTaskOperation(Identity(), kernel, ready_window=3,
-                                   scratch=scratch, pipeline_depth=2)
-            batch = BatchSpec((TaskSpec("scratch-update", "page", (handle,), op,
-                                        destination=handle),))
+            op = PageTaskOperation(
+                Identity(), kernel, ready_window=3, scratch=scratch, pipeline_depth=2
+            )
+            batch = BatchSpec(
+                (TaskSpec("scratch-update", "page", (handle,), op, destination=handle),)
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertNotEqual(addresses[(0,)], addresses[(1,)])
-            self.assertEqual(result.results["scratch-update"].live.scratch_admission.arena_bytes,
-                             8)
+            self.assertEqual(result.results["scratch-update"].live.scratch_admission.arena_bytes, 8)
             np.testing.assert_array_equal(handle.read(), (data + 1) * 2)
             self.assertIsNone(rt._compute_scope)
 
@@ -295,19 +346,25 @@ class LivePipelineTests(unittest.TestCase):
                 output[:] = inputs.pages[0]
 
             op = PageTaskOperation(ReuseOneInput(), kernel, ready_window=2, pipeline_depth=2)
-            batch = BatchSpec((TaskSpec("fanout", "page", (source,), op,
-                                        destination=destination),))
+            batch = BatchSpec((TaskSpec("fanout", "page", (source,), op, destination=destination),))
             result = VABPExecutor(rt).execute(batch)
             live = result.results["fanout"].live
             self.assertEqual(order, [(0,), (1,)])
             self.assertEqual(live.observed_upload_count, 1)
             self.assertEqual(live.estimated_missing_input_bytes, source_data.nbytes)
-            np.testing.assert_array_equal(destination.read(), np.concatenate((source_data, source_data)))
+            np.testing.assert_array_equal(
+                destination.read(), np.concatenate((source_data, source_data))
+            )
 
     def test_backpressure_drains_one_inflight_tile_then_replans(self):
         pool = DevicePool(44, backend=BytearrayDeviceBackend(), alignment=1)
-        with Runtime(working_set_bytes=0, budget=ResourceBudget(device_bytes=44),
-                     device_pool=pool, device_cache_bytes=44, owns_device_pool=True) as rt:
+        with Runtime(
+            working_set_bytes=0,
+            budget=ResourceBudget(device_bytes=44),
+            device_pool=pool,
+            device_cache_bytes=44,
+            owns_device_pool=True,
+        ) as rt:
             source, source_data = matrix(rt, 4)
             destination, _ = matrix(rt, 6)
             order = []
@@ -316,10 +373,12 @@ class LivePipelineTests(unittest.TestCase):
                 order.append(tile.coordinate)
                 output[:] = inputs.pages[0]
 
-            op = PageTaskOperation(ReuseFirstThenSecondInput(), kernel,
-                                   ready_window=3, pipeline_depth=2)
-            batch = BatchSpec((TaskSpec("pressure", "page", (source,), op,
-                                        destination=destination),))
+            op = PageTaskOperation(
+                ReuseFirstThenSecondInput(), kernel, ready_window=3, pipeline_depth=2
+            )
+            batch = BatchSpec(
+                (TaskSpec("pressure", "page", (source,), op, destination=destination),)
+            )
             # Static two-slot admission still fits the 44-byte pool, but this
             # unrelated owner leaves only 12 bytes after the first Tile launches.
             external = rt.device_pool.allocate(16, owner="external-fixed")
@@ -355,8 +414,9 @@ class LivePipelineTests(unittest.TestCase):
             self.assertEqual(calls, [(0,), (1,)])
             np.testing.assert_array_equal(handle.read(), data)
             self.assertIsNone(rt._compute_scope)
-            self.assertEqual(rt.device_pool.stats().allocated_bytes,
-                             rt.device_residency.stats().resident_bytes)
+            self.assertEqual(
+                rt.device_pool.stats().allocated_bytes, rt.device_residency.stats().resident_bytes
+            )
 
     def test_two_slot_capacity_is_rejected_before_any_transaction(self):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=24)) as rt:
@@ -368,8 +428,7 @@ class LivePipelineTests(unittest.TestCase):
                 np.add(inputs.pages[0], 1, out=output)
 
             op = PageTaskOperation(Identity(), kernel, ready_window=2, pipeline_depth=2)
-            batch = BatchSpec((TaskSpec("too-large", "page", (handle,), op,
-                                        destination=handle),))
+            batch = BatchSpec((TaskSpec("too-large", "page", (handle,), op, destination=handle),))
             with patch.object(type(handle), "begin_transaction", autospec=True) as begin:
                 with self.assertRaisesRegex(StreamingPlanError, "Two-slot Page pipeline"):
                     VABPExecutor(rt).execute(batch)

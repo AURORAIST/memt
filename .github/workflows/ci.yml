@@ -25,6 +25,8 @@ jobs:
         run: python -m pip install -e ".[dev,client]"
       - name: Architecture and CPU unit tests
         run: python -m pytest tests/matrix_memory tests/snapshot_store tests/test_architecture.py -q
+      - name: U3 release evidence unit tests
+        run: python -m pytest tests/test_u3_release_evidence.py -q
       - name: Lint
         run: ruff check src/memt_stack memt/inference/tools memt/training
 
@@ -43,6 +45,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preflight
         run: |
+          rm -f "${RUNNER_TEMP}"/u3-coordinated-checkpoint.json \
+            "${RUNNER_TEMP}"/u35-coordinated-http.json \
+            "${RUNNER_TEMP}"/u36-coordinated-http.json \
+            "${RUNNER_TEMP}"/u3-deepseek-checkpoint.json \
+            "${RUNNER_TEMP}"/u3-release-evidence.json
           nvidia-smi
           test -x "${MEMT_CI_PYTHON:?runner .env must set MEMT_CI_PYTHON}"
           "${MEMT_CI_PYTHON}" -V
@@ -57,7 +64,7 @@ jobs:
       - name: U3 real checkpoint multi-tenant regression
         run: |
           MODEL="${MEMT_MODEL_PATH:-$HOME/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial}"
-          PYTHONPATH="${GITHUB_WORKSPACE}:${PYTHONPATH}" env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MODEL}" --output "${RUNNER_TEMP}/u3-coordinated-checkpoint.json"
+          PYTHONPATH="${GITHUB_WORKSPACE}:${PYTHONPATH}" env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MODEL}" --output "${RUNNER_TEMP}/u3-coordinated-checkpoint.json" --u4-ablation
       - name: Upload U3 checkpoint evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -75,4 +82,37 @@ jobs:
         with:
           name: u35-coordinated-http
           path: ${{ runner.temp }}/u35-coordinated-http.json
+          if-no-files-found: warn
+      - name: U3.6 joint HTTP regression (100-round release soak)
+        env:
+          MEMT_CI_SOAK_ROUNDS: "100"
+        run: MEMT_CI_MODE=joint bash scripts/ci/run_inference_smoke.sh
+      - name: Upload U3.6 HTTP evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u36-coordinated-http
+          path: ${{ runner.temp }}/u36-coordinated-http.json
+          if-no-files-found: warn
+
+      - name: U3 DeepSeek trained-memory checkpoint regression
+        run: |
+          if [ -z "${MEMT_DEEPSEEK_MODEL_PATH:-}" ]; then
+            echo "::notice::DeepSeek checkpoint not configured; cross-model acceptance remains unverified"
+          else
+            test -f "${MEMT_DEEPSEEK_MODEL_PATH}/config.json"
+            PYTHONPATH="${GITHUB_WORKSPACE}:${PYTHONPATH}" env -u LD_LIBRARY_PATH "${MEMT_CI_PYTHON}" tests/inference/integration/coordinated_checkpoint.py --checkpoint "${MEMT_DEEPSEEK_MODEL_PATH}" --output "${RUNNER_TEMP}/u3-deepseek-checkpoint.json"
+          fi
+      - name: U3 release evidence gate
+        run: |
+          "${MEMT_CI_PYTHON}" scripts/ci/check_u3_evidence.py --directory "${RUNNER_TEMP}" --sha "${GITHUB_SHA}" --run-id "${GITHUB_RUN_ID}" --output "${RUNNER_TEMP}/u3-release-evidence.json"
+          "${MEMT_CI_PYTHON}" -c 'import json, os; from pathlib import Path; report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "u3-release-evidence.json").read_text()); assert report["extended_soak_passed"] is True, "Extended release soak evidence missing"'
+      - name: Upload U3 release evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u3-release-evidence
+          path: |
+            ${{ runner.temp }}/u3-release-evidence.json
+            ${{ runner.temp }}/u3-deepseek-checkpoint.json
           if-no-files-found: warn

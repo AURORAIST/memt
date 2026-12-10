@@ -23,9 +23,7 @@ class StateShutdownTests(unittest.TestCase):
         self.scheduler_class = Scheduler
         self.scheduler = Scheduler()
         self.scheduler.tp_worker = SimpleNamespace(
-            model_runner=SimpleNamespace(
-                model=SimpleNamespace(memt_runtime=self.runtime)
-            )
+            model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=self.runtime))
         )
         self.scheduler.forward_stream = Mock()
         self.scheduler.native_cleanup = Mock()

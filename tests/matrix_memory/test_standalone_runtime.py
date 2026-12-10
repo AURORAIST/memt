@@ -4,20 +4,35 @@ from unittest.mock import patch
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    AddOperation, AffineOperation, LayoutDescriptor, MatrixDescriptor, Region,
-    ResourceBudget, ResourceBudgetExceeded, Runtime, StreamingExecutionError,
-    StreamingPlanError, TransactionConflict,
+    AddOperation,
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Region,
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    Runtime,
+    StreamingExecutionError,
+    StreamingPlanError,
+    TransactionConflict,
 )
 from memt_stack.matrix_memory.errors import DataCorruption, ObjectNotFound
 
 
 def matrix(shape, pages, dtype="float32"):
-    return MatrixDescriptor(dtype, shape, pages, LayoutDescriptor("logical-c", tuple(range(len(shape))), 0))
+    return MatrixDescriptor(
+        dtype, shape, pages, LayoutDescriptor("logical-c", tuple(range(len(shape))), 0)
+    )
 
 
 def open_cpu(**limits):
-    values = dict(device_bytes=4096, host_payload_bytes=16_384, pinned_bytes=0,
-                  storage_bytes=1 << 20, cached_metadata_entries=1024)
+    values = dict(
+        device_bytes=4096,
+        host_payload_bytes=16_384,
+        pinned_bytes=0,
+        storage_bytes=1 << 20,
+        cached_metadata_entries=1024,
+    )
     values.update(limits)
     return Runtime.open(device="cpu", budget=ResourceBudget(**values))
 
@@ -33,7 +48,11 @@ class StandaloneRuntimeTests(unittest.TestCase):
                 self.assertEqual(len(list(runtime.disk_store.directory.glob("*.pack"))), 1)
                 with handle.begin_transaction() as tx:
                     tx.overwrite(data + 1)
-                    with patch.object(runtime.disk_store, "read_extent", side_effect=AssertionError("commit reread")):
+                    with patch.object(
+                        runtime.disk_store,
+                        "read_extent",
+                        side_effect=AssertionError("commit reread"),
+                    ):
                         commit = tx.commit()
                 self.assertTrue(commit.committed)
                 self.assertEqual(commit.candidate_payload_bytes_written, data.nbytes)
@@ -177,7 +196,9 @@ class StandaloneRuntimeTests(unittest.TestCase):
                     writer.commit()
                     return begin()
 
-                with patch.object(destination, "begin_transaction", side_effect=after_competing_publish):
+                with patch.object(
+                    destination, "begin_transaction", side_effect=after_competing_publish
+                ):
                     with self.assertRaises(TransactionConflict):
                         runtime.map(AffineOperation(2, 0), source, destination=destination)
             np.testing.assert_array_equal(destination.read(), data + 7)
@@ -212,11 +233,15 @@ class StandaloneRuntimeTests(unittest.TestCase):
             self.assertFalse(result.report.overlap_enabled)
             self.assertLessEqual(result.report.peak_pool_allocated_bytes, budget.device_bytes)
             np.testing.assert_array_equal(result.handle.read(), data * 2 + 1)
-            self.assertEqual(runtime.reduce(result.handle).value, float((data * 2 + 1).sum(dtype=np.float64)))
+            self.assertEqual(
+                runtime.reduce(result.handle).value, float((data * 2 + 1).sum(dtype=np.float64))
+            )
             with self.assertRaises(StreamingPlanError):
                 runtime.map(AffineOperation(), source, execution="overlapped")
 
-        budget = ResourceBudget(device_bytes=64 << 10, host_payload_bytes=1 << 20, pinned_bytes=64 << 10)
+        budget = ResourceBudget(
+            device_bytes=64 << 10, host_payload_bytes=1 << 20, pinned_bytes=64 << 10
+        )
         with Runtime.open(device="cuda:0", budget=budget) as runtime:
             source = runtime.create_matrix(matrix(data.shape, (32, 64)), data)
             result = runtime.map(AffineOperation(2, 1), source)

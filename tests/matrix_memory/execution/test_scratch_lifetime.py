@@ -1,19 +1,27 @@
 """R2e.2: lifetime planning and same-arena views."""
+
 import unittest
+
 import numpy as np
 
 from memt_stack.matrix_memory import ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 from memt_stack.matrix_memory.execution.compute_scope import (
-    DeviceComputeScope, ScratchLifetime, ScratchLifetimePlan, ScratchSpec,
+    DeviceComputeScope,
+    ScratchLifetime,
+    ScratchLifetimePlan,
+    ScratchSpec,
 )
 
 
 class ScratchLifetimeTests(unittest.TestCase):
     def test_disjoint_reuse_and_overlapping_values(self):
         specs = tuple(ScratchSpec(name, "float32", (4,)) for name in ("read", "q", "k"))
-        life = (ScratchLifetime("read", 1, 3), ScratchLifetime("q", 1, 1),
-                ScratchLifetime("k", 2, 2))
+        life = (
+            ScratchLifetime("read", 1, 3),
+            ScratchLifetime("q", 1, 1),
+            ScratchLifetime("k", 2, 2),
+        )
         plan = ScratchLifetimePlan.build(specs, life, alignment=1)
         places = {p.name: p.offset for p in plan.placements}
         self.assertEqual(places["q"], places["k"])
@@ -44,7 +52,7 @@ class ScratchLifetimeTests(unittest.TestCase):
                     scope.view("q")
                 self.assertEqual(scope.view("k").ctypes.data, qptr)
                 scope.view("k").fill(9)
-                np.testing.assert_array_equal(scope.view("read"), [3]*4)
+                np.testing.assert_array_equal(scope.view("read"), [3] * 4)
                 with self.assertRaises(ValueError):
                     scope.advance(1)
             self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
@@ -78,8 +86,12 @@ class ScratchLifetimeTests(unittest.TestCase):
 
     def test_scratch_lifetime_rejects_invalid_bounds(self):
         invalid = (
-            ("", 0, 0), (None, 0, 0), ("x", -1, 0),
-            ("x", 2, 1), ("x", False, 1), ("x", 0, 1.0),
+            ("", 0, 0),
+            (None, 0, 0),
+            ("x", -1, 0),
+            ("x", 2, 1),
+            ("x", False, 1),
+            ("x", 0, 1.0),
         )
         for name, first, last in invalid:
             with self.subTest(name=name, first=first, last=last):
@@ -100,13 +112,9 @@ class ScratchLifetimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ScratchLifetimePlan.build((spec, spec), (life,), alignment=1)
         with self.assertRaises(ValueError):
-            ScratchLifetimePlan.build(
-                (spec,), (life, ScratchLifetime("a", 2, 3)), alignment=1
-            )
+            ScratchLifetimePlan.build((spec,), (life, ScratchLifetime("a", 2, 3)), alignment=1)
         with self.assertRaises(ValueError):
-            ScratchLifetimePlan.build(
-                (spec,), (ScratchLifetime("extra", 0, 1),), alignment=1
-            )
+            ScratchLifetimePlan.build((spec,), (ScratchLifetime("extra", 0, 1),), alignment=1)
 
 
 if __name__ == "__main__":

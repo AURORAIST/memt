@@ -3,6 +3,7 @@
 These tests are skipped on CPU-only hosts. Passing them proves CUDA-path
 correctness and cleanup, not a performance speedup or physical overlap ratio.
 """
+
 import unittest
 
 import numpy as np
@@ -13,8 +14,13 @@ except ImportError:  # PyTorch is an optional GMMR dependency.
     torch = None
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, PageTaskOperation, TaskSpec, VABPExecutor
-
+from memt_stack.matrix_memory.planning import (
+    BatchExecutionError,
+    BatchSpec,
+    PageTaskOperation,
+    TaskSpec,
+    VABPExecutor,
+)
 
 CUDA_AVAILABLE = torch is not None and torch.cuda.is_available()
 
@@ -25,6 +31,7 @@ class Identity:
 
     def read_regions(self, output):
         from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
+
         return (ReadRegion(0, output),)
 
     def workspace_bytes(self, output):
@@ -38,6 +45,7 @@ class ReuseFirstPage:
     def read_regions(self, output):
         from memt_stack.matrix_memory.core.region import Region
         from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
+
         return (ReadRegion(0, Region((0,), (16 * 1024,))),)
 
     def workspace_bytes(self, output):
@@ -53,12 +61,8 @@ def _make_matrix(runtime, values):
 
 
 def _run(runtime, handle, task_id, *, depth, kernel):
-    operation = PageTaskOperation(
-        Identity(), kernel, ready_window=8, pipeline_depth=depth
-    )
-    batch = BatchSpec((
-        TaskSpec(task_id, "page", (handle,), operation, destination=handle),
-    ))
+    operation = PageTaskOperation(Identity(), kernel, ready_window=8, pipeline_depth=depth)
+    batch = BatchSpec((TaskSpec(task_id, "page", (handle,), operation, destination=handle),))
     return VABPExecutor(runtime).execute(batch).results[task_id]
 
 
@@ -70,9 +74,7 @@ class LivePipelineCudaTests(unittest.TestCase):
         values = np.arange(64 * 16 * 1024, dtype=np.float32)
         expected = values + 1
 
-        with Runtime.open(
-            device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)
-        ) as runtime:
+        with Runtime.open(device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)) as runtime:
             serial_handle = _make_matrix(runtime, values)
             pipeline_handle = _make_matrix(runtime, values)
 
@@ -103,9 +105,7 @@ class LivePipelineCudaTests(unittest.TestCase):
         destination_values = np.zeros(4 * page_elements, dtype=np.float32)
         expected = np.tile(source_values, 4)
 
-        with Runtime.open(
-            device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)
-        ) as runtime:
+        with Runtime.open(device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)) as runtime:
             source = _make_matrix(runtime, source_values)
             destination = _make_matrix(runtime, destination_values)
 
@@ -115,9 +115,9 @@ class LivePipelineCudaTests(unittest.TestCase):
             operation = PageTaskOperation(
                 ReuseFirstPage(), fanout, ready_window=4, pipeline_depth=2
             )
-            batch = BatchSpec((
-                TaskSpec("fanout", "page", (source,), operation, destination=destination),
-            ))
+            batch = BatchSpec(
+                (TaskSpec("fanout", "page", (source,), operation, destination=destination),)
+            )
             result = VABPExecutor(runtime).execute(batch).results["fanout"]
 
             self.assertEqual(result.live.completed_tiles, 4)
@@ -145,9 +145,7 @@ class LivePipelineCudaTests(unittest.TestCase):
             (ScratchSpec("tmp", "float32", (16 * 1024,)),),
             (ScratchLifetime("tmp", 0, 0),),
         )
-        with Runtime.open(
-            device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)
-        ) as runtime:
+        with Runtime.open(device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)) as runtime:
             handle = _make_matrix(runtime, values)
 
             def transform(inputs, output, workspace, tile, stream, scope):
@@ -158,9 +156,9 @@ class LivePipelineCudaTests(unittest.TestCase):
             operation = PageTaskOperation(
                 Identity(), transform, ready_window=8, scratch=scratch, pipeline_depth=2
             )
-            batch = BatchSpec((
-                TaskSpec("scratch", "page", (handle,), operation, destination=handle),
-            ))
+            batch = BatchSpec(
+                (TaskSpec("scratch", "page", (handle,), operation, destination=handle),)
+            )
             result = VABPExecutor(runtime).execute(batch).results["scratch"]
 
             self.assertTrue(result.live.cuda_pipeline)
@@ -178,9 +176,7 @@ class LivePipelineCudaTests(unittest.TestCase):
     def test_cuda_kernel_failure_fences_inflight_work_and_rolls_back(self):
         values = np.arange(4 * 16 * 1024, dtype=np.float32)
 
-        with Runtime.open(
-            device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)
-        ) as runtime:
+        with Runtime.open(device="cuda:0", budget=ResourceBudget(device_bytes=16 << 20)) as runtime:
             handle = _make_matrix(runtime, values)
             calls = []
 

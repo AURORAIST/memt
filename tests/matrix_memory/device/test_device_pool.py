@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from memt_stack.matrix_memory.device.device_pool import (
+from memt_stack.matrix_memory.device.pool import (
     BytearrayDeviceBackend,
     DevicePool,
 )
@@ -200,7 +200,6 @@ class DevicePoolTests(unittest.TestCase):
         finally:
             pool.close()
 
-
     def test_bfloat16_storage_view_uses_two_bytes_per_element(self):
         pool = self.make_pool(64)
         try:
@@ -251,7 +250,6 @@ class DevicePoolTests(unittest.TestCase):
             first.close()
             second.close()
 
-
     def test_default_backend_requires_real_cuda_and_never_silently_falls_back(self):
         try:
             import torch
@@ -298,7 +296,6 @@ class DevicePoolTests(unittest.TestCase):
         finally:
             pool.close()
 
-
     def test_pool_release_marks_the_buffer_closed(self):
         pool = self.make_pool(64)
         try:
@@ -323,7 +320,6 @@ class DevicePoolTests(unittest.TestCase):
         finally:
             pool.close()
 
-
     def test_pool_allocates_one_backing_region_and_suballocates_inside_it(self):
         class CountingBackend(BytearrayDeviceBackend):
             def __init__(self):
@@ -344,7 +340,6 @@ class DevicePoolTests(unittest.TestCase):
                 block.close()
         finally:
             pool.close()
-
 
     def test_logical_pool_base_is_physically_aligned(self):
         import ctypes

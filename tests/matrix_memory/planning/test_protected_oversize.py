@@ -1,19 +1,28 @@
 """U1-F: same bounded-window acceptance at CPU scale and opt-in CUDA scale."""
+
 import os
+
 import numpy as np
 import pytest
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.adapters.contract import NumericalPolicy, OperatorDescriptor, ResourceProfile
+from memt_stack.matrix_memory.adapters.contract import (
+    NumericalPolicy,
+    OperatorDescriptor,
+    ResourceProfile,
+)
 from memt_stack.matrix_memory.adapters.update import UpdateExecutionOptions
 from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec
+from memt_stack.matrix_memory.planning.update.update_compiler import UpdateSpec
 
 
-@pytest.mark.parametrize("device,side,page,pool_bytes", [
-    ("cpu", 1024, 256, 1 << 20),
-    ("cuda:0", 32768, 2048, 1 << 30),
-])
+@pytest.mark.parametrize(
+    "device,side,page,pool_bytes",
+    [
+        ("cpu", 1024, 256, 1 << 20),
+        ("cuda:0", 32768, 2048, 1 << 30),
+    ],
+)
 def test_protected_oversize_update(device, side, page, pool_bytes):
     cuda = device.startswith("cuda")
     if cuda:
@@ -23,14 +32,18 @@ def test_protected_oversize_update(device, side, page, pool_bytes):
         assert torch.cuda.is_available(), "explicit CUDA acceptance requires a real GPU"
     else:
         torch = None
-    desc = MatrixDescriptor("float32", (side, side), (page, page), LayoutDescriptor("logical-c", (0, 1), 0))
+    desc = MatrixDescriptor(
+        "float32", (side, side), (page, page), LayoutDescriptor("logical-c", (0, 1), 0)
+    )
     nbytes = side * side * 4
     page_bytes = page * page * 4
-    budget = ResourceBudget(device_bytes=pool_bytes,
-                            host_payload_bytes=32 * page_bytes,
-                            pinned_bytes=8 * page_bytes if cuda else 0,
-                            storage_bytes=3 * nbytes,
-                            cached_metadata_entries=16384)
+    budget = ResourceBudget(
+        device_bytes=pool_bytes,
+        host_payload_bytes=32 * page_bytes,
+        pinned_bytes=8 * page_bytes if cuda else 0,
+        storage_bytes=3 * nbytes,
+        cached_metadata_entries=16384,
+    )
     coords = tuple(np.ndindex(desc.page_grid))
     regions = tuple(desc.page_valid_region(q) for q in coords)
 
@@ -40,18 +53,23 @@ def test_protected_oversize_update(device, side, page, pool_bytes):
     class Policy:
         def validate_output(self, descriptor):
             assert descriptor == desc
+
         def read_regions(self, output):
             return (ReadRegion(0, output),)
+
         def workspace_bytes(self, output):
             return 0
 
     class Operation:
         policy = Policy()
+
         def __init__(self, fail_at=None):
             self.fail_at = fail_at
             self.calls = 0
+
         def describe_update(self, base, sources):
             return UpdateSpec(base, regions)
+
         def kernel(self, inputs, output, workspace, tile, stream, transition):
             self.calls += 1
             if cuda:
@@ -62,14 +80,22 @@ def test_protected_oversize_update(device, side, page, pool_bytes):
                 raise RuntimeError("oversize injected tile failure")
 
     def op(fail_at=None):
-        return OperatorDescriptor("oversize-protected", "update", 1,
-                                  lambda: Operation(fail_at), Policy(),
-                                  NumericalPolicy(), ResourceProfile(lambda shape: 0, nbytes))
+        return OperatorDescriptor(
+            "oversize-protected",
+            "update",
+            1,
+            lambda: Operation(fail_at),
+            Policy(),
+            NumericalPolicy(),
+            ResourceProfile(lambda shape: 0, nbytes),
+        )
 
     # Chunked creation and Page-wise independent verification: never construct
     # the full 4 GiB matrix in Host RAM.
     with Runtime.open(device=device, budget=budget) as rt:
-        h = rt.create_matrix(desc, chunks=((r, np.full(r.shape, value(r), np.float32)) for r in regions))
+        h = rt.create_matrix(
+            desc, chunks=((r, np.full(r.shape, value(r), np.float32)) for r in regions)
+        )
         opts = UpdateExecutionOptions(protected_window=True, pipeline_depth=2, schedule="ve-vabp")
         with h.snapshot() as old:
             with pytest.raises(RuntimeError, match="oversize injected tile failure"):
@@ -86,8 +112,12 @@ def test_protected_oversize_update(device, side, page, pool_bytes):
             assert rt.device_pool.stats().allocated_bytes == 0
             assert rt.disk_store.reserved_payload_bytes == rt._planning_metadata_entries == 0
             for region in regions:
-                np.testing.assert_array_equal(h.read(region), np.full(region.shape, value(region) + 1, np.float32))
-                np.testing.assert_array_equal(h.read(region, snapshot=old), np.full(region.shape, value(region), np.float32))
+                np.testing.assert_array_equal(
+                    h.read(region), np.full(region.shape, value(region) + 1, np.float32)
+                )
+                np.testing.assert_array_equal(
+                    h.read(region, snapshot=old), np.full(region.shape, value(region), np.float32)
+                )
             assert rt.disk_store.used_bytes == 2 * nbytes
         rt.collect_garbage()
         assert rt.disk_store.used_bytes == nbytes

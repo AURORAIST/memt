@@ -27,9 +27,7 @@ class RuntimeResidencyTests(unittest.TestCase):
         self.runtime.begin(batch([self.rid]))
         if success:
             for layer in self.runtime.pool.storage:
-                self.runtime.run_layer(
-                    layer, torch.ones(1, 2), torch.empty(1, 2), Compute()
-                )
+                self.runtime.run_layer(layer, torch.ones(1, 2), torch.empty(1, 2), Compute())
         self.runtime.finish(success)
 
     def test_success_and_failure_retain_pins_until_completion(self):
@@ -84,9 +82,7 @@ class RuntimeResidencyTests(unittest.TestCase):
         self.sessions.abort("a", "t")
 
     def test_retired_only_step_needs_no_execution_event(self):
-        with patch(
-            "memt_stack.inference.runtime.execution.executor.record_completion"
-        ) as record:
+        with patch("memt_stack.inference.runtime.execution.executor.record_completion") as record:
             self.runtime.begin(batch(["retired"]))
             self.runtime.finish(True)
             record.assert_not_called()

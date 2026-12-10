@@ -11,8 +11,13 @@ from time import perf_counter_ns
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning.resource_availability import observe_resources
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning.live.resource_availability import observe_resources
+
 from .runner import git_sha
 from .schema import save_sample, summarize
 

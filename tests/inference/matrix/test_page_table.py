@@ -48,9 +48,7 @@ class PageTableBridgeTests(unittest.TestCase):
             bindings = MatrixBindings(self.segments, snap, AccessPlan())
             table = bindings.read_page_table(keys, "cpu")
             for key, address in zip(keys, table.tolist()):
-                self.assertEqual(
-                    address, self.pages._view(snap.table.get(key)).data_ptr()
-                )
+                self.assertEqual(address, self.pages._view(snap.table.get(key)).data_ptr())
             # An open pin keeps the physical page alive after the object is dropped.
             self.segments.drop("x")
             self.assertTrue(self.pages.records)
@@ -64,15 +62,11 @@ class PageTableBridgeTests(unittest.TestCase):
         with self.segments.snapshot("x") as old:
             base = {k: self.pages._view(old.table.get(k)).data_ptr() for k in keys}
             with self.runtime.transactions.begin("x", UpdatePlan((full,))) as tx:
-                bindings = MatrixBindings(
-                    self.segments, old, AccessPlan(writes=(full,)), tx
-                )
+                bindings = MatrixBindings(self.segments, old, AccessPlan(writes=(full,)), tx)
                 table = bindings.write_page_table(keys, "cpu")
                 for key, address in zip(keys, table.tolist()):
                     self.assertNotEqual(address, base[key])
-                    self.assertEqual(
-                        address, self.pages._view(tx.owned[key]).data_ptr()
-                    )
+                    self.assertEqual(address, self.pages._view(tx.owned[key]).data_ptr())
                     # Simulate a kernel writing through the candidate pointers.
                     self.pages._view(tx.owned[key]).fill_(float(key.row + key.column))
                 bindings.close()
@@ -86,9 +80,7 @@ class PageTableBridgeTests(unittest.TestCase):
                 torch.testing.assert_close(
                     block, torch.full_like(block, float(key.row + key.column))
                 )
-            torch.testing.assert_close(
-                _materialize(self.segments, old), torch.zeros(4, 4)
-            )
+            torch.testing.assert_close(_materialize(self.segments, old), torch.zeros(4, 4))
 
     def test_rollback_discards_candidate_pages_without_publishing(self):
         descriptor = self.segments.active["x"].descriptors["matrix"]
@@ -113,9 +105,7 @@ class PageTableBridgeTests(unittest.TestCase):
 @unittest.skipUnless(torch.cuda.is_available(), "CUDA required")
 class PageTableBridgeCudaTests(unittest.TestCase):
     def setUp(self):
-        self.pages = PageManager(
-            {(2, 2): 8}, max_bytes=4000, scratch_bytes=512, device="cuda"
-        )
+        self.pages = PageManager({(2, 2): 8}, max_bytes=4000, scratch_bytes=512, device="cuda")
         self.runtime = MatrixRuntime(self.pages)
         self.segments = self.runtime.segments
         self.adapter = DynamicMatrixAdapter((4, 4))
@@ -148,22 +138,16 @@ class PageTableBridgeCudaTests(unittest.TestCase):
         source = torch.arange(16, dtype=torch.float32).view(4, 4)
         descriptor = self.adapter.contract.matrices[0]
         for index, (key, tile) in enumerate(descriptor.tiles()):
-            block = source[
-                tile.row_start : tile.row_stop, tile.column_start : tile.column_stop
-            ]
+            block = source[tile.row_start : tile.row_stop, tile.column_start : tile.column_stop]
             torch.testing.assert_close(gathered[index].cpu(), block, rtol=0, atol=0)
 
         full = descriptor.region
         with self.segments.snapshot("x") as old:
             with self.runtime.transactions.begin("x", UpdatePlan((full,))) as tx:
-                bindings = MatrixBindings(
-                    self.segments, old, AccessPlan(writes=(full,)), tx
-                )
+                bindings = MatrixBindings(self.segments, old, AccessPlan(writes=(full,)), tx)
                 bindings.write_page_table(keys, "cuda")
                 for key in keys:
-                    self.pages._view(tx.owned[key]).fill_(
-                        float(key.row * 10 + key.column)
-                    )
+                    self.pages._view(tx.owned[key]).fill_(float(key.row * 10 + key.column))
                 bindings.close()
                 tx.mark_written(full)
                 tx.commit()
@@ -200,9 +184,7 @@ def test_large_matrix_update_copies_only_radix_path_and_retains_one_page():
         while stack:
             current = stack.pop()
             result.add(current)
-            stack.extend(
-                child for child in current.children.values() if isinstance(child, Node)
-            )
+            stack.extend(child for child in current.children.values() if isinstance(child, Node))
         return result
 
     before = nodes(table.root)
@@ -230,9 +212,7 @@ def test_large_matrix_update_copies_only_radix_path_and_retains_one_page():
     new = pages.allocate((1, 1))
     with segments.snapshot("x"):
         with patch.object(pages, "retain_many", wraps=pages.retain_many) as retain:
-            segments.publish(
-                "x", base, base.descriptors, base.table.updated({changed: new})
-            )
+            segments.publish("x", base, base.descriptors, base.table.updated({changed: new}))
         assert sum(len(call.args[0]) for call in retain.call_args_list) == 1
     pages.release(new)
     segments.drop("x")

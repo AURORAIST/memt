@@ -196,9 +196,7 @@ class RankAgreementTests(unittest.TestCase):
 
             with patch("torch.distributed.all_gather_object", self.gather_same):
                 with self.assertRaises(kind):
-                    agreement.run(
-                        "publish", reject, mutating=True, unchanged=lambda: True
-                    )
+                    agreement.run("publish", reject, mutating=True, unchanged=lambda: True)
                 self.assertFalse(agreement.failed)
                 self.assertEqual(agreement.run("status", lambda: "ready"), "ready")
 

@@ -117,12 +117,16 @@ class ExternalForwardTests(unittest.TestCase):
             MemoryRuntime(pool, gmmr_runtime=self.store, matrix_memory_vabp=True)
         with self.assertRaisesRegex(ValueError, "two-slot pipeline"):
             MemoryRuntime(
-                pool, gmmr_runtime=self.store, gmmr_native=True,
+                pool,
+                gmmr_runtime=self.store,
+                gmmr_native=True,
                 matrix_memory_vabp=True,
             )
         with self.assertRaisesRegex(ValueError, "positive integer"):
             MemoryRuntime(
-                pool, gmmr_runtime=self.store, gmmr_ready_window=0,
+                pool,
+                gmmr_runtime=self.store,
+                gmmr_ready_window=0,
             )
 
     def test_graph_and_multiple_writers_rejected_before_admission(self):

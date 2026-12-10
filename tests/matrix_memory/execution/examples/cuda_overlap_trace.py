@@ -1,10 +1,9 @@
 """CUPTI activity collection for the Windows x64 CUDA Toolkit 12.6."""
 
-from contextlib import contextmanager
 import ctypes as c
 import json
+from contextlib import contextmanager
 from pathlib import Path
-
 
 _MEMCPY = 1
 _CONCURRENT_KERNEL = 10
@@ -15,21 +14,35 @@ _COPY_KIND = {1: "h2d", 2: "d2h"}
 class _Memcpy(c.Structure):
     # Prefix of CUpti_ActivityMemcpy5 from cupti_activity.h.
     _fields_ = [
-        ("kind", c.c_int), ("copy_kind", c.c_uint8), ("source", c.c_uint8),
-        ("destination", c.c_uint8), ("flags", c.c_uint8), ("bytes", c.c_uint64),
-        ("start", c.c_uint64), ("end", c.c_uint64), ("device", c.c_uint32),
-        ("context", c.c_uint32), ("stream", c.c_uint32),
+        ("kind", c.c_int),
+        ("copy_kind", c.c_uint8),
+        ("source", c.c_uint8),
+        ("destination", c.c_uint8),
+        ("flags", c.c_uint8),
+        ("bytes", c.c_uint64),
+        ("start", c.c_uint64),
+        ("end", c.c_uint64),
+        ("device", c.c_uint32),
+        ("context", c.c_uint32),
+        ("stream", c.c_uint32),
     ]
 
 
 class _Kernel(c.Structure):
     # Prefix of CUpti_ActivityKernel9 from cupti_activity.h.
     _fields_ = [
-        ("kind", c.c_int), ("cache", c.c_uint8), ("shared", c.c_uint8),
-        ("registers", c.c_uint16), ("partition_request", c.c_int),
-        ("partition_execution", c.c_int), ("start", c.c_uint64),
-        ("end", c.c_uint64), ("completed", c.c_uint64), ("device", c.c_uint32),
-        ("context", c.c_uint32), ("stream", c.c_uint32),
+        ("kind", c.c_int),
+        ("cache", c.c_uint8),
+        ("shared", c.c_uint8),
+        ("registers", c.c_uint16),
+        ("partition_request", c.c_int),
+        ("partition_execution", c.c_int),
+        ("start", c.c_uint64),
+        ("end", c.c_uint64),
+        ("completed", c.c_uint64),
+        ("device", c.c_uint32),
+        ("context", c.c_uint32),
+        ("stream", c.c_uint32),
     ]
 
 
@@ -68,16 +81,19 @@ class CuptiTrace:
         self._records = []
         self._windows = []
         self._errors = []
-        request = c.WINFUNCTYPE(None, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t),
-                                c.POINTER(c.c_size_t))
+        request = c.WINFUNCTYPE(
+            None, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t), c.POINTER(c.c_size_t)
+        )
         complete = c.WINFUNCTYPE(None, c.c_void_p, c.c_uint32, c.c_void_p, c.c_size_t, c.c_size_t)
         self._request = request(self._request_buffer)
         self._complete = complete(self._complete_buffer)
         self._register = self._function("cuptiActivityRegisterCallbacks", request, complete)
-        self._next = self._function("cuptiActivityGetNextRecord", c.c_void_p, c.c_size_t,
-                                    c.POINTER(c.c_void_p))
-        self._dropped = self._function("cuptiActivityGetNumDroppedRecords", c.c_void_p, c.c_uint32,
-                                       c.POINTER(c.c_size_t))
+        self._next = self._function(
+            "cuptiActivityGetNextRecord", c.c_void_p, c.c_size_t, c.POINTER(c.c_void_p)
+        )
+        self._dropped = self._function(
+            "cuptiActivityGetNumDroppedRecords", c.c_void_p, c.c_uint32, c.POINTER(c.c_size_t)
+        )
         self._enable = self._function("cuptiActivityEnable", c.c_int)
         self._disable = self._function("cuptiActivityDisable", c.c_int)
         self._flush = self._function("cuptiActivityFlushAll", c.c_uint32)
@@ -121,7 +137,9 @@ class CuptiTrace:
                 else:
                     continue
                 if item.start and item.end > item.start:
-                    self._records.append((category, item.start, item.end, item.stream, bytes_copied))
+                    self._records.append(
+                        (category, item.start, item.end, item.stream, bytes_copied)
+                    )
             dropped = c.c_size_t()
             self._check(self._dropped(context, stream, c.byref(dropped)))
             if dropped.value:
@@ -143,19 +161,23 @@ class CuptiTrace:
         return stamp.value
 
     @contextmanager
-    def window(self, label, expected_bytes=None, *, expected_h2d_bytes=None,
-               expected_d2h_bytes=None):
+    def window(
+        self, label, expected_bytes=None, *, expected_h2d_bytes=None, expected_d2h_bytes=None
+    ):
         if expected_bytes is not None:
             if expected_h2d_bytes is not None or expected_d2h_bytes is not None:
                 raise ValueError("use either symmetric or independent byte counts")
             expected_h2d_bytes = expected_d2h_bytes = expected_bytes
-        if any(type(value) is not int or value < 0
-               for value in (expected_h2d_bytes, expected_d2h_bytes)):
+        if any(
+            type(value) is not int or value < 0
+            for value in (expected_h2d_bytes, expected_d2h_bytes)
+        ):
             raise ValueError("both transfer byte counts must be non-negative integers")
         start = self._time_ns()
         yield
-        self._windows.append((label, start, self._time_ns(),
-                              expected_h2d_bytes, expected_d2h_bytes))
+        self._windows.append(
+            (label, start, self._time_ns(), expected_h2d_bytes, expected_d2h_bytes)
+        )
 
     def __exit__(self, exc_type, exc, tb):
         self._check(self._flush(0))
@@ -187,20 +209,33 @@ class CuptiTrace:
                 stream_ids[kind].add(stream)
                 if kind in totals:
                     totals[kind] += size
-                events.append({
-                    "ph": "X", "pid": label, "tid": stream, "name": kind,
-                    "ts": (begin - origin) / 1_000, "dur": (finish - begin) / 1_000,
-                    "args": {"bytes": size},
-                })
-            if totals != {"h2d": expected_h2d_bytes, "d2h": expected_d2h_bytes} or not groups["kernel"]:
-                raise RuntimeError(f"Incomplete GPU trace in {label}: {totals}, kernels={len(groups['kernel'])}")
+                events.append(
+                    {
+                        "ph": "X",
+                        "pid": label,
+                        "tid": stream,
+                        "name": kind,
+                        "ts": (begin - origin) / 1_000,
+                        "dur": (finish - begin) / 1_000,
+                        "args": {"bytes": size},
+                    }
+                )
+            if (
+                totals != {"h2d": expected_h2d_bytes, "d2h": expected_d2h_bytes}
+                or not groups["kernel"]
+            ):
+                raise RuntimeError(
+                    f"Incomplete GPU trace in {label}: {totals}, kernels={len(groups['kernel'])}"
+                )
             h2d, kernels, d2h = (_union(groups[key]) for key in ("h2d", "kernel", "d2h"))
             h2d_compute = list(_intersection(h2d, kernels))
             summaries[label] = {
                 "counts": {kind: len(records) for kind, records in groups.items()},
                 "streams": {kind: sorted(ids) for kind, ids in stream_ids.items()},
                 "device_ms": {
-                    "h2d": _duration_ms(h2d), "compute": _duration_ms(kernels), "d2h": _duration_ms(d2h),
+                    "h2d": _duration_ms(h2d),
+                    "compute": _duration_ms(kernels),
+                    "d2h": _duration_ms(d2h),
                     "h2d_compute_overlap": _duration_ms(h2d_compute),
                     "d2h_compute_overlap": _duration_ms(_intersection(d2h, kernels)),
                     "all_three_overlap": _duration_ms(_intersection(h2d_compute, d2h)),

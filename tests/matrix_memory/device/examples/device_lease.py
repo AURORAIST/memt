@@ -5,7 +5,7 @@ simulator. The same lease/reap contract is used by TorchCudaBackend with real
 CUDA Events when a CUDA-enabled PyTorch build and GPU are available.
 """
 
-from memt_stack.matrix_memory import DevicePool, ManualDeviceEvent, BytearrayDeviceBackend
+from memt_stack.matrix_memory import BytearrayDeviceBackend, DevicePool, ManualDeviceEvent
 
 
 def main():

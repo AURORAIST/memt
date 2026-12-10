@@ -1,4 +1,5 @@
 """Small real-runtime control for the resource microbenchmark."""
+
 import unittest
 
 from benchmarks.vabp.resource_microbench import measure

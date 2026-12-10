@@ -60,14 +60,8 @@ def main():
 
         stats = runtime.stats()
         print("\nAfter region update:")
-        print(
-            f"  Host resident={stats.host_bytes:,} / "
-            f"{stats.working_set_limit_bytes:,} bytes"
-        )
-        print(
-            f"  backing={stats.disk_bytes:,} bytes; "
-            f"resident Pages={stats.resident_page_count}"
-        )
+        print(f"  Host resident={stats.host_bytes:,} / {stats.working_set_limit_bytes:,} bytes")
+        print(f"  backing={stats.disk_bytes:,} bytes; resident Pages={stats.resident_page_count}")
         print(
             f"  cache hits={stats.cache_hit_count}; "
             f"misses={stats.cache_miss_count}; "

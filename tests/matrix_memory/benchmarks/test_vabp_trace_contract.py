@@ -1,8 +1,9 @@
 """Synthetic trace validation: no CUDA DLL or device required."""
+
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from execution.examples.cuda_overlap_trace import CuptiTrace
 
@@ -13,8 +14,7 @@ class TraceContractTests(unittest.TestCase):
         trace._output = Path(directory) / "trace.json"
         trace._errors = []
         trace._windows = [("execution", 0, 100, 4, 8)]
-        trace._records = [("h2d", 1, 20, 1, 4), ("kernel", 10, 50, 2, 0),
-                          ("d2h", 40, 70, 3, 8)]
+        trace._records = [("h2d", 1, 20, 1, 4), ("kernel", 10, 50, 2, 0), ("d2h", 40, 70, 3, 8)]
         return trace
 
     def test_asymmetric_and_overlap(self):

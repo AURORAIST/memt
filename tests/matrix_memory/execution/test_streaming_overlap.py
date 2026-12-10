@@ -41,7 +41,7 @@ class DeferredUploadBackend(BytearrayDeviceBackend):
         self.upload_events = []
 
     def copy_from_host_async(self, storage, offset, host_buffer, length, stream=None):
-        storage[offset:offset + length] = bytes(host_buffer[:length])
+        storage[offset : offset + length] = bytes(host_buffer[:length])
         event = ManualDeviceEvent(complete=False)
         self.upload_events.append(event)
         return event
@@ -74,9 +74,7 @@ class Step10OverlapTests(unittest.TestCase):
         )
 
     def make_runtime(self, pool_bytes=64, cache_bytes=32, alignment=1):
-        pool = DevicePool(
-            pool_bytes, backend=BytearrayDeviceBackend(), alignment=alignment
-        )
+        pool = DevicePool(pool_bytes, backend=BytearrayDeviceBackend(), alignment=alignment)
         runtime = Runtime(
             working_set_bytes=128,
             device_pool=pool,
@@ -91,9 +89,7 @@ class Step10OverlapTests(unittest.TestCase):
         source = runtime.create_matrix(self.make_descriptor(), data)
         try:
             with OverlappedStreamingExecutor(runtime) as executor:
-                result = executor.transform(
-                    source, AffineOperation(scale=2.5, bias=-3.0)
-                )
+                result = executor.transform(source, AffineOperation(scale=2.5, bias=-3.0))
             np.testing.assert_array_equal(result.handle.read(), data * 2.5 - 3.0)
             self.assertEqual(result.report.tiles_processed, 16)
             self.assertEqual(result.report.pipeline_depth, 2)
@@ -102,7 +98,9 @@ class Step10OverlapTests(unittest.TestCase):
             self.assertEqual(result.report.pinned_staging_capacity_bytes, 0)
             self.assertGreater(result.report.host_staging_capacity_bytes, 0)
             self.assertLessEqual(result.report.peak_pool_allocated_bytes, pool.capacity_bytes)
-            self.assertEqual(pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes)
+            self.assertEqual(
+                pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes
+            )
         finally:
             runtime.close()
             pool.close()
@@ -137,13 +135,22 @@ class Step10OverlapTests(unittest.TestCase):
                     events.append(("readback", pending.tile.coordinate))
                     return original_readback(pending, staging)
 
-                with patch.object(source, "lease_device_page_async", side_effect=upload), \
-                     patch.object(executor, "_queue_readback", side_effect=readback):
+                with (
+                    patch.object(source, "lease_device_page_async", side_effect=upload),
+                    patch.object(executor, "_queue_readback", side_effect=readback),
+                ):
                     executor.transform(source, AffineOperation())
-                self.assertEqual(events[:6], [
-                    ("upload", (0, 0)), ("upload", (0, 1)), ("readback", (0, 0)),
-                    ("upload", (0, 2)), ("readback", (0, 1)), ("upload", (0, 3)),
-                ])
+                self.assertEqual(
+                    events[:6],
+                    [
+                        ("upload", (0, 0)),
+                        ("upload", (0, 1)),
+                        ("readback", (0, 0)),
+                        ("upload", (0, 2)),
+                        ("readback", (0, 1)),
+                        ("upload", (0, 3)),
+                    ],
+                )
                 self.assertEqual(events[-1], ("readback", (3, 3)))
         finally:
             runtime.close()
@@ -156,9 +163,7 @@ class Step10OverlapTests(unittest.TestCase):
         ha = runtime.create_matrix(self.make_descriptor(), a)
         hb = runtime.create_matrix(self.make_descriptor(), b)
         try:
-            result = OverlappedStreamingExecutor(runtime).transform(
-                (ha, hb), AddOperation()
-            )
+            result = OverlappedStreamingExecutor(runtime).transform((ha, hb), AddOperation())
             np.testing.assert_array_equal(result.handle.read(), a + b)
             self.assertLessEqual(result.report.peak_pool_allocated_bytes, pool.capacity_bytes)
         finally:
@@ -175,9 +180,7 @@ class Step10OverlapTests(unittest.TestCase):
         executor = OverlappedStreamingExecutor(runtime)
         try:
             with self.assertRaises(Exception):
-                executor.transform(
-                    source, FailOnTile(fail_at=3), destination=destination
-                )
+                executor.transform(source, FailOnTile(fail_at=3), destination=destination)
             with destination.snapshot() as snap:
                 self.assertEqual(snap.manifest_id, before_manifest)
             runtime.device_residency.reap(wait=True)
@@ -207,9 +210,6 @@ class Step10OverlapTests(unittest.TestCase):
             runtime.close()
             pool.close()
 
-
-
-
     def test_page_residency_retains_h2d_staging_until_upload_event(self):
         backend = DeferredUploadBackend()
         pool = DevicePool(64, backend=backend, alignment=1)
@@ -223,14 +223,10 @@ class Step10OverlapTests(unittest.TestCase):
         data = np.arange(4, dtype=np.float32).reshape(2, 2)
         handle = runtime.create_matrix(self.make_descriptor(shape=(2, 2), page_shape=(2, 2)), data)
         try:
-            lease = handle.lease_device_page_async(
-                (0, 0), staging_pool=staging, copy_stream=None
-            )
+            lease = handle.lease_device_page_async((0, 0), staging_pool=staging, copy_stream=None)
             self.assertEqual(staging.stats()["active_slots"], 1)
             self.assertEqual(lease.pending_event_count, 1)
-            self.assertIsNone(
-                runtime.device_residency.get_replica(lease.page_version_id)
-            )
+            self.assertIsNone(runtime.device_residency.get_replica(lease.page_version_id))
             lease.wait_ready_on(None)
             self.assertEqual(backend.upload_events[0].waited_on_streams, [None])
 
@@ -258,8 +254,10 @@ class Step10OverlapTests(unittest.TestCase):
             self.make_descriptor(shape=(2, 2), page_shape=(2, 2)), np.ones((2, 2), np.float32)
         )
         try:
-            with patch.object(backend, "copy_from_host_async", side_effect=OSError("record failed")), \
-                 patch.object(backend, "synchronize_device", side_effect=OSError("wait failed")):
+            with (
+                patch.object(backend, "copy_from_host_async", side_effect=OSError("record failed")),
+                patch.object(backend, "synchronize_device", side_effect=OSError("wait failed")),
+            ):
                 with self.assertRaisesRegex(OSError, "wait failed"):
                     handle.lease_device_page_async((0, 0), staging_pool=staging, copy_stream=None)
             self.assertEqual(staging.stats()["active_slots"], 1)
@@ -330,15 +328,11 @@ class Step10OverlapTests(unittest.TestCase):
         d2h_slot = staging.acquire()
         try:
             nbytes = h2d_slot.write_array(source)
-            h2d_event = lease.copy_from_host_async(
-                h2d_slot.host_buffer, nbytes, stream=None
-            )
+            h2d_event = lease.copy_from_host_async(h2d_slot.host_buffer, nbytes, stream=None)
             h2d_event.synchronize()
             h2d_slot.close()
 
-            d2h_event = lease.copy_to_host_async(
-                d2h_slot.host_buffer, nbytes, stream=None
-            )
+            d2h_event = lease.copy_to_host_async(d2h_slot.host_buffer, nbytes, stream=None)
             d2h_event.synchronize()
             actual = d2h_slot.to_numpy("float32", (4,), nbytes)
             np.testing.assert_array_equal(actual, source)

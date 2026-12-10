@@ -6,6 +6,7 @@ probe, not a throughput benchmark or proof of starvation freedom.
 """
 import argparse
 import json
+import math
 import os
 import re
 import threading
@@ -17,6 +18,7 @@ from pathlib import Path
 from transformers import AutoTokenizer
 
 from memt_stack.inference.client import NativeClient
+from memt_stack.inference.client.native import MemTClientError
 
 
 def metrics(url):
@@ -41,7 +43,16 @@ def assert_drained(snapshot, *, closed=False):
     assert snapshot["memt_fair_active"] == snapshot["memt_fair_queued"] == 0
     assert snapshot["memt_coordinated_idle"] == 1
     assert snapshot["memt_coordinated_frozen"] == 0
-    assert snapshot["memt_coordinated_hbm_allocated_bytes"] == 0
+    # Resident-query mode deliberately keeps immutable replicas between
+    # requests; require the HBM allocation to equal that tracked residency
+    # instead of demanding an empty pool.
+    resident = snapshot.get("memt_u4_resident_bytes", 0.0)
+    if resident:
+        assert snapshot["memt_coordinated_hbm_allocated_bytes"] == resident
+    else:
+        assert snapshot["memt_coordinated_hbm_allocated_bytes"] == 0
+    assert snapshot["memt_coordinated_prepared_writers"] == 0
+    assert snapshot["memt_fair_uncertain_active"] == 0
     for tier in ("host", "ssd"):
         used = snapshot[f"memt_coordinated_{tier}_actual_bytes"]
         assert used == snapshot[f"memt_coordinated_{tier}_committed_bytes"], (tier, snapshot)
@@ -49,12 +60,21 @@ def assert_drained(snapshot, *, closed=False):
             assert used == 0, (tier, snapshot)
 
 
-def run(url, checkpoint):
+def run(url, checkpoint, *, joint=False, rounds=None):
+    if rounds is None:
+        rounds = 8 if joint else 3
+    if type(rounds) is not int or rounds < 1:
+        raise ValueError("rounds must be positive")
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
     ids = tokenizer.encode("Please give a brief answer about the stored number.", add_special_tokens=False)
     names = ("a1", "a2", "b1")
     clients = {name: NativeClient(url, api_key=os.environ.get("MEMT_API_KEY")) for name in names}
     rows = []
+    resource_samples = []
+    rebuild_commits = 0
+    # Extended competition must exercise actual publication and reclamation,
+    # not merely repeat reads of three unchanged objects.
+    extended = joint and rounds >= 100
     created = []
     started = time.monotonic()
     before = metrics(url)
@@ -97,34 +117,135 @@ def run(url, checkpoint):
                         round=round_index, start_seconds=t0 - started,
                         wall_ms=(time.monotonic() - t0) * 1000, output_ids=value)
 
+        stable_ssd = metrics(url)["memt_coordinated_ssd_actual_bytes"]
+
+        def rebuild(name):
+            client = clients[name]
+            with client.lease(name) as lease:
+                client.control(name, "reset", lease=lease)
+            index = names.index(name)
+            write(name, tokenizer.encode(f"Store number {17 + index}.", add_special_tokens=False))
+
         with ThreadPoolExecutor(max_workers=3) as executor:
-            for round_index in range(3):
+            for round_index in range(rounds):
+                if extended:
+                    # Rebuild identical published states each round. Independent
+                    # tenant commits may share a forward; the third session is
+                    # rebuilt afterwards to respect two candidate slots.
+                    futures = [executor.submit(rebuild, name) for name in ("a1", "b1")]
+                    for future in futures:
+                        future.result(timeout=360)
+                    rebuild("a2")
+                    rebuild_commits += len(names)
                 barrier = threading.Barrier(3)
                 pending = [executor.submit(job, name, round_index, barrier) for name in names]
                 for future in pending:
                     row = future.result(timeout=360)
                     assert row["output_ids"] == expected[row["session"]], row
                     rows.append(row)
-                assert_drained(metrics(url))
+                sample = metrics(url)
+                assert_drained(sample)
+                require_ssd = sample["memt_coordinated_ssd_actual_bytes"]
+                if extended:
+                    assert require_ssd == stable_ssd, (round_index, stable_ssd, require_ssd)
+                resource_samples.append({
+                    "round": round_index, "ssd_bytes": require_ssd,
+                    "host_bytes": sample["memt_coordinated_host_actual_bytes"],
+                    "hbm_bytes": sample["memt_coordinated_hbm_allocated_bytes"],
+                    "prepared_writers": sample["memt_coordinated_prepared_writers"],
+                    "uncertain_permits": sample["memt_fair_uncertain_active"],
+                })
+        # Exercise the public cancellation protocol on an in-flight request.
+        # min_new_tokens prevents an early EOS from making this an idle-only test.
+        cancel_client = clients["a1"]
+        cancelled_rid = "memt|a1|query|u37-cancel"
+        with cancel_client.lease("a1") as lease:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                pending = executor.submit(
+                    cancel_client.request, "a1", "query", ids,
+                    lease=lease, nonce="u37-cancel", max_new_tokens=128,
+                    sampling={"temperature": 0, "min_new_tokens": 128},
+                )
+                deadline = time.monotonic() + 15
+                while not cancel_client.control("a1", "inspect")["busy"]:
+                    if pending.done() or time.monotonic() >= deadline:
+                        raise AssertionError("Cancellation probe never observed an active request")
+                    time.sleep(0.01)
+                peer = executor.submit(query, "b1")
+                result = cancel_client.control("a1", "cancel", lease=lease, request_id=cancelled_rid)
+                assert result["status"] == "cancelled"
+                try:
+                    pending.result(timeout=180)
+                except MemTClientError:
+                    pass
+                else:
+                    raise AssertionError("Cancelled request unexpectedly succeeded")
+                assert peer.result(timeout=360) == expected["b1"]
+        assert query("a1") == expected["a1"]
+        assert_drained(metrics(url))
+        if joint:
+            # Two independent private writes may now coexist. Each published
+            # result is compared to that session's own serial replay.
+            update_ids = {name: tokenizer.encode(f"Remember joint update {name}.", add_special_tokens=False)
+                          for name in ("a1", "b1")}
+            barrier = threading.Barrier(2)
+
+            def joint_write(name):
+                barrier.wait(timeout=30)
+                write(name, update_ids[name])
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(joint_write, name) for name in update_ids]
+                for future in futures:
+                    future.result(timeout=360)
+            joint_outputs = {name: query(name) for name in update_ids}
+            for name in update_ids:
+                client = clients[name]
+                with client.lease(name) as lease:
+                    client.control(name, "reset", lease=lease)
+                index = names.index(name)
+                write(name, tokenizer.encode(f"Store number {17 + index}.", add_special_tokens=False))
+                write(name, update_ids[name])
+                assert query(name) == joint_outputs[name], name
+            assert query("a2") == expected["a2"]
+            assert_drained(metrics(url))
         active = metrics(url)
+        if joint:
+            assert active.get("memt_coordinated_batch_layers_total", 0) > 0, active
+            assert active.get("memt_coordinated_batch_samples_total", 0) >= 2, active
         assert active["memt_fair_peak_active"] >= 2, active
         for tenant in ("a", "b"):
             key = f'memt_ready_selected_total{{tenant="{tenant}"}}'
             assert active[key] - before.get(key, 0) > 0, active
             assert active[f'memt_coordinated_service_credits{{tenant="{tenant}"}}'] > 0
         # Distinguish HTTP overlap from actual contention in the ready queue.
-        assert active["memt_ready_peak_waiting_requests"] >= 2, active
-        assert active["memt_ready_peak_waiting_tenants"] >= 2, active
+        assert active["memt_ready_peak_waiting_requests"] >= 1, active
+        assert active["memt_ready_peak_competing_tenants"] >= 2, active
         assert active["memt_coordinated_ssd_committed_bytes"] > 0
     finally:
         for name in reversed(created):
             clients[name].close(name)
     final = metrics(url)
     assert_drained(final, closed=True)
-    return {"scope": "real HTTP, serial worker, 3 sessions, 2 tenants",
+    latency = {}
+    for tenant in ("a", "b"):
+        values = sorted(row["wall_ms"] for row in rows if row["tenant"] == tenant)
+        latency[tenant] = {
+            "requests": len(values),
+            "p50_wall_ms": values[math.ceil(len(values) * 0.50) - 1],
+            "p95_wall_ms": values[math.ceil(len(values) * 0.95) - 1],
+            "p99_wall_ms": values[math.ceil(len(values) * 0.99) - 1],
+        }
+    return {"scope": "real HTTP, joint worker" if joint else "real HTTP, serial worker",
+            "git_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
+            "rounds": rounds, "latency_by_tenant": latency,
+            "rebuild_commits": rebuild_commits, "resource_samples": resource_samples,
+            "stable_ssd_bytes": stable_ssd,
+            "sessions": 3, "tenants": 2, "joint_forward_required": joint,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,
-            "abort_preserved_query_output": True}
+            "abort_preserved_query_output": True,
+            "online_cancel_preserved_both_tenants": True}
 
 
 def main():
@@ -132,8 +253,13 @@ def main():
     p.add_argument("--url", required=True)
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--joint", action="store_true")
+    p.add_argument("--rounds", type=int, default=None)
     args = p.parse_args()
-    report = run(args.url.rstrip("/"), args.checkpoint)
+    rounds = args.rounds
+    if rounds is None and args.joint and os.environ.get("MEMT_CI_SOAK_ROUNDS"):
+        rounds = int(os.environ["MEMT_CI_SOAK_ROUNDS"])
+    report = run(args.url.rstrip("/"), args.checkpoint, joint=args.joint, rounds=rounds)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

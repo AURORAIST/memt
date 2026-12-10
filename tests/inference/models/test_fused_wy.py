@@ -31,9 +31,7 @@ class FusedWyTests(PinnedHardwareTestCase):
 
     def run_scan(self, fused, inputs):
         q, k, v, write, erase, decay, states = inputs
-        with patch.dict(
-            os.environ, {"MEMT_EXPERIMENT_FUSED_WY_U": "1" if fused else "0"}
-        ):
+        with patch.dict(os.environ, {"MEMT_EXPERIMENT_FUSED_WY_U": "1" if fused else "0"}):
             read, final = token_memory_packed(
                 q,
                 k,
@@ -62,9 +60,7 @@ class FusedWyTests(PinnedHardwareTestCase):
         write_slots = torch.tensor([4, 2], device="cuda", dtype=torch.int64)
         outcomes = {}
         for fused in (False, True):
-            with patch.dict(
-                os.environ, {"MEMT_EXPERIMENT_FUSED_WY_U": "1" if fused else "0"}
-            ):
+            with patch.dict(os.environ, {"MEMT_EXPERIMENT_FUSED_WY_U": "1" if fused else "0"}):
                 state_pool = pool.clone()
                 read, final = token_memory_packed(
                     q,
@@ -84,9 +80,7 @@ class FusedWyTests(PinnedHardwareTestCase):
         self.assertTrue(torch.equal(outcomes[True][1], outcomes[False][1]))
         self.assertTrue(torch.equal(outcomes[True][0], outcomes[False][0]))
         # Only the candidates advanced; the readable sources keep their contents.
-        self.assertTrue(
-            torch.equal(outcomes[True][1][read_slots[0]], pool[read_slots[0]])
-        )
+        self.assertTrue(torch.equal(outcomes[True][1][read_slots[0]], pool[read_slots[0]]))
 
 
 if __name__ == "__main__":

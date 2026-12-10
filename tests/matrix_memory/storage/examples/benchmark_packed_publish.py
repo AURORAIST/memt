@@ -7,16 +7,25 @@ from statistics import median
 import numpy as np
 
 from memt_stack.matrix_memory import (
-    AffineOperation, DevicePool, LayoutDescriptor, MatrixDescriptor,
-    OverlappedStreamingExecutor, ResourceBudget, Runtime,
+    AffineOperation,
+    DevicePool,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    OverlappedStreamingExecutor,
+    ResourceBudget,
+    Runtime,
 )
 
 
 def run_once(data, descriptor, packed):
     capacity = 64 << 10
     if packed:
-        budget = ResourceBudget(device_bytes=capacity, host_payload_bytes=(2 << 20) + capacity,
-                                pinned_bytes=capacity, storage_bytes=128 << 20)
+        budget = ResourceBudget(
+            device_bytes=capacity,
+            host_payload_bytes=(2 << 20) + capacity,
+            pinned_bytes=capacity,
+            storage_bytes=128 << 20,
+        )
         runtime = Runtime.open(device="cuda:0", budget=budget)
     else:
         pool = DevicePool(capacity)
@@ -59,7 +68,9 @@ def main():
     torch.zeros(1, device="cuda").add_(1)
     torch.cuda.synchronize()
     data = np.arange(2048**2, dtype=np.float32).reshape(2048, 2048)
-    descriptor = MatrixDescriptor("float32", data.shape, (64, 64), LayoutDescriptor("logical-c", (0, 1), 0))
+    descriptor = MatrixDescriptor(
+        "float32", data.shape, (64, 64), LayoutDescriptor("logical-c", (0, 1), 0)
+    )
     reports = {"per_page": [], "packed": []}
     for index in range(args.repeats):
         order = (False, True) if index % 2 == 0 else (True, False)
@@ -69,8 +80,10 @@ def main():
             reports[mode].append(report)
             print(f"{mode} run {index + 1}: {json.dumps(report)}", flush=True)
     for name, items in reports.items():
-        print(f"{name} median: total={median(item['elapsed_seconds'] for item in items):.3f}s "
-              f"commit={median(item['commit_seconds'] for item in items):.3f}s")
+        print(
+            f"{name} median: total={median(item['elapsed_seconds'] for item in items):.3f}s "
+            f"commit={median(item['commit_seconds'] for item in items):.3f}s"
+        )
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ class ReferenceBlock:
         final = []
         offset = 0
         for index, length in enumerate(lengths):
-            sample = hidden[offset:offset + length]
+            sample = hidden[offset : offset + length]
             residual.append(sample + states[index].mean().to(hidden.dtype))
             final.append(write_states[index] + sample.float().sum())
             offset += length
@@ -54,7 +54,8 @@ class GMMRAdapterTests(unittest.TestCase):
         compat = CompatibilityDescriptor("test", "fp32", "reference")
         self.contract = MemoryContract(descriptors, compat)
         self.backend = GMMRMemoryStatePool(
-            self.runtime, self.contract,
+            self.runtime,
+            self.contract,
             {0: (descriptors[0].matrix_id,), 1: (descriptors[1].matrix_id,)},
             page_bytes=16,
         )
@@ -65,13 +66,20 @@ class GMMRAdapterTests(unittest.TestCase):
         for layer, value in enumerate((3.0, 7.0)):
             self.backend.write(0, layer, torch.full((1, 1, 2, 2), value))
         self.backend.set_version(0, 1)
-        self.pool = SimpleNamespace(geometry=StateGeometry({
-            0: (1, 1, 2, 2), 1: (1, 1, 2, 2),
-        }))
+        self.pool = SimpleNamespace(
+            geometry=StateGeometry(
+                {
+                    0: (1, 1, 2, 2),
+                    1: (1, 1, 2, 2),
+                }
+            )
+        )
         self.block = ReferenceBlock()
         self.adapters = [
             MemTMatrixAdapter(
-                self.pool, layer, self.block,
+                self.pool,
+                layer,
+                self.block,
                 contract=MemoryContract((descriptor,), compat),
             )
             for layer, descriptor in enumerate(descriptors)
@@ -116,7 +124,10 @@ class GMMRAdapterTests(unittest.TestCase):
             for layer, initial in enumerate((3.0, 7.0)):
                 expected_state = torch.full((1, 1, 2, 2), initial, device=device)
                 expected, _ = self.block.packed(
-                    hidden, expected_state, lengths=(2,), commit=True,
+                    hidden,
+                    expected_state,
+                    lengths=(2,),
+                    commit=True,
                     write_states=expected_state,
                 )
                 residual, final = self.adapters[layer].execute(

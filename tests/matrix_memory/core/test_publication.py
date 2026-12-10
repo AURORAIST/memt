@@ -5,7 +5,7 @@ import numpy as np
 
 import memt_stack.matrix_memory
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, Runtime
-from memt_stack.matrix_memory.errors import RuntimeCloseError, RuntimeClosed
+from memt_stack.matrix_memory.errors import RuntimeClosed, RuntimeCloseError
 
 
 def descriptor(shape, page_shape, dtype="float32"):
@@ -87,7 +87,9 @@ class PackagingTests(unittest.TestCase):
         self.assertRegex(memt_stack.matrix_memory.__version__, r"^\d+\.\d+\.\d+$")
 
     def test_all_exports_are_importable(self):
-        self.assertEqual(len(memt_stack.matrix_memory.__all__), len(set(memt_stack.matrix_memory.__all__)))
+        self.assertEqual(
+            len(memt_stack.matrix_memory.__all__), len(set(memt_stack.matrix_memory.__all__))
+        )
         for name in memt_stack.matrix_memory.__all__:
             self.assertTrue(hasattr(memt_stack.matrix_memory, name), f"missing export: {name}")
 

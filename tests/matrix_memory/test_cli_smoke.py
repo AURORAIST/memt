@@ -15,7 +15,8 @@ class CliSmokeTests(unittest.TestCase):
     def test_help_advertises_cpu_default(self):
         completed = run(
             [sys.executable, "-m", "memt_stack.matrix_memory", "--help"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("cpu (default)", completed.stdout)
@@ -30,7 +31,8 @@ class CliSmokeTests(unittest.TestCase):
         )
         completed = run(
             [sys.executable, "-c", code],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("STANDALONE RUNTIME A/B/C PASSED", completed.stdout)

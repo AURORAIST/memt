@@ -23,9 +23,7 @@ class SnapshotTests(unittest.TestCase):
         self.sessions.create("a")
         scheduler = SimpleNamespace(
             tp_worker=SimpleNamespace(
-                model_runner=SimpleNamespace(
-                    model=SimpleNamespace(memt_runtime=self.runtime)
-                )
+                model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=self.runtime))
             ),
             ps=SimpleNamespace(attn_tp_rank=0),
         )
@@ -108,9 +106,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(record.content_version, 1)
         for layer in self.runtime.pool.storage:
             self.assertTrue(
-                torch.all(
-                    self.runtime.pool.read_layer(record.physical.slot_id, layer) == 17
-                )
+                torch.all(self.runtime.pool.read_layer(record.physical.slot_id, layer) == 17)
             )
 
     def test_empty_import_and_invalid_snapshots(self):
@@ -170,9 +166,7 @@ class SnapshotTests(unittest.TestCase):
                 metadata={"format": SNAPSHOT_FORMAT, "identity": "identity"},
             )
             with self.assertRaises(ValueError):
-                self.control._import(
-                    self.envelope("invalid.safetensors", transaction="t")
-                )
+                self.control._import(self.envelope("invalid.safetensors", transaction="t"))
             self.assertEqual(record.content_version, 0)
             self.assertFalse(record.has_memory)
             for layer in self.runtime.pool.storage:
@@ -218,9 +212,7 @@ class SnapshotTests(unittest.TestCase):
 
         with patch.object(self.runtime.pool, "write_layer", new=fail_second):
             with self.assertRaisesRegex(RuntimeError, "injected import"):
-                self.control._import(
-                    self.envelope("valid.safetensors", transaction="t")
-                )
+                self.control._import(self.envelope("valid.safetensors", transaction="t"))
         self.assertTrue(record.poisoned)
         self.assertIsNone(record.gpu_version)
         self.assertEqual(record.content_version, 0)
@@ -244,9 +236,7 @@ class SnapshotTests(unittest.TestCase):
         from memt_stack.inference.protocol import UnknownSessionError
 
         with self.assertRaises(UnknownSessionError):
-            self.control.dispatch(
-                dict(action="status", session="a", incarnation=incarnation)
-            )
+            self.control.dispatch(dict(action="status", session="a", incarnation=incarnation))
         self.sessions.create("a")
         with self.assertRaisesRegex(SessionError, "incarnation"):
             self.control.dispatch(envelope)
@@ -273,9 +263,7 @@ class PagedSnapshotTests(unittest.TestCase):
         self.addCleanup(runtime.close)
         sessions = runtime.worker_sessions
         sessions.create("a")
-        payload = {
-            f"memory.{layer}": torch.randn(shape) for layer, shape in shapes.items()
-        }
+        payload = {f"memory.{layer}": torch.randn(shape) for layer, shape in shapes.items()}
         with tempfile.TemporaryDirectory() as directory:
             save_file(
                 payload,

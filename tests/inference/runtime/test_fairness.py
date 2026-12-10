@@ -19,9 +19,7 @@ def test_per_tenant_fifo_and_round_robin_prevent_large_tenant_starvation():
         order = []
         for _ in range(len(jobs)):
             queue.release(first)
-            done, _ = await asyncio.wait(
-                [j[2] for j in jobs], return_when=asyncio.FIRST_COMPLETED
-            )
+            done, _ = await asyncio.wait([j[2] for j in jobs], return_when=asyncio.FIRST_COMPLETED)
             selected = next(j for j in jobs if j[2] in done)
             jobs.remove(selected)
             order.append(selected[:2])
@@ -91,7 +89,6 @@ def test_large_tenant_cannot_consume_other_tenants_queue_slots():
     asyncio.run(scenario())
 
 
-
 def test_coordinated_ready_scheduler_is_fifo_per_tenant_and_round_robin():
     from types import SimpleNamespace
 
@@ -132,7 +129,6 @@ def test_coordinated_ready_scheduler_advances_only_after_actual_schedule():
     from types import SimpleNamespace
 
     from memt_stack.inference.runtime.server.fairness import (
-        TenantReadyScheduler,
         install_tenant_ready_scheduler,
     )
 
@@ -218,7 +214,9 @@ def test_coordinated_ready_scheduler_defers_memory_requests_while_one_is_running
             if not self.waiting_queue:
                 return SimpleNamespace(batch_to_run=None, running_batch=running_batch)
             selected = self.waiting_queue.pop(0)
-            return SimpleNamespace(batch_to_run=SimpleNamespace(reqs=[selected]), running_batch=running_batch)
+            return SimpleNamespace(
+                batch_to_run=SimpleNamespace(reqs=[selected]), running_batch=running_batch
+            )
 
     class States:
         def inspect(self, handle):
@@ -236,7 +234,9 @@ def test_coordinated_ready_scheduler_defers_memory_requests_while_one_is_running
         metrics=SimpleNamespace(increment=lambda *args, **kwargs: None),
     )
     scheduler = FakeScheduler()
-    scheduler.tp_worker = SimpleNamespace(model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime)))
+    scheduler.tp_worker = SimpleNamespace(
+        model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime))
+    )
     scheduler.waiting_queue = [waiting, normal]
     install_tenant_ready_scheduler(FakeScheduler)
     result = scheduler.get_new_batch_prefill(SimpleNamespace(reqs=[running]))
@@ -255,7 +255,6 @@ def test_fair_admission_can_buffer_multiple_ready_sessions():
         assert queue.snapshot()["active"] == 0
 
     asyncio.run(scenario())
-
 
 
 def test_tenant_ready_scheduler_skips_blocked_head_without_charging_service():
@@ -284,22 +283,29 @@ def test_deferred_head_keeps_original_fifo_position():
             if not self.waiting_queue or self.waiting_queue[0].rid.endswith("|blocked"):
                 return SimpleNamespace(batch_to_run=None, running_batch=running_batch)
             req = self.waiting_queue.pop(0)
-            return SimpleNamespace(batch_to_run=SimpleNamespace(reqs=[req]), running_batch=running_batch)
+            return SimpleNamespace(
+                batch_to_run=SimpleNamespace(reqs=[req]), running_batch=running_batch
+            )
 
     a1 = SimpleNamespace(rid="memt|a1|query|blocked")
     a2 = SimpleNamespace(rid="memt|a2|query|next")
     b = SimpleNamespace(rid="memt|b|query|ok")
-    requests = {req.rid: SimpleNamespace(complete=False, state_handle=tenant)
-                for req, tenant in ((a1, "a"), (a2, "a"), (b, "b"))}
+    requests = {
+        req.rid: SimpleNamespace(complete=False, state_handle=tenant)
+        for req, tenant in ((a1, "a"), (a2, "a"), (b, "b"))
+    }
     runtime = SimpleNamespace(
         coordinated_native=True,
         worker_sessions=SimpleNamespace(
-            requests=requests, states=SimpleNamespace(inspect=lambda tenant: SimpleNamespace(tenant_id=tenant)),
+            requests=requests,
+            states=SimpleNamespace(inspect=lambda tenant: SimpleNamespace(tenant_id=tenant)),
         ),
         metrics=SimpleNamespace(increment=lambda *args, **kwargs: None),
     )
     scheduler = Scheduler()
-    scheduler.tp_worker = SimpleNamespace(model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime)))
+    scheduler.tp_worker = SimpleNamespace(
+        model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=runtime))
+    )
     scheduler.waiting_queue = [a1, a2, b]
     install_tenant_ready_scheduler(Scheduler)
     empty = SimpleNamespace(reqs=[])
@@ -311,3 +317,66 @@ def test_deferred_head_keeps_original_fifo_position():
     assert state["scheduled"] == {"b": 1}
     assert state["peak_waiting_tenants"] == 2
     assert state["peak_waiting_requests"] == 3
+
+
+def test_ready_batch_offers_distinct_tenant_heads_without_charging():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    a1, a2, b = [SimpleNamespace(rid=f"memt|{name}|query|ready") for name in ("a1", "a2", "b")]
+    owners = {a1.rid: "a", a2.rid: "a", b.rid: "b"}
+    assert ready.select_batch([a1, a2, b], lambda req: owners[req.rid], 2) == [("a", a1), ("b", b)]
+    assert ready.snapshot()["scheduled"] == {}
+    assert ready.last_tenant is None
+    ready.mark_scheduled("a")
+    assert ready.select_batch([a2, b], lambda req: owners[req.rid], 1) == [("b", b)]
+
+
+def test_cancelled_and_timed_out_waiters_do_not_leak_permits():
+    async def scenario():
+        queue = FairAdmission(capacity=1, timeout=0.02)
+        active = await queue.acquire("a")
+        cancelled = asyncio.create_task(queue.acquire("a"))
+        await asyncio.sleep(0)
+        cancelled.cancel()
+        try:
+            await cancelled
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("expected cancellation")
+        try:
+            await queue.acquire("b")
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("expected admission timeout")
+        assert queue.snapshot()["queued"] == 0
+        assert queue.snapshot()["active"] == 1
+        assert queue.snapshot()["timeouts"] == {"b": 1}
+        queue.release(active)
+        for _ in range(20):
+            for tenant in ("b", "a"):
+                permit = await queue.acquire(tenant)
+                queue.release(permit)
+        assert queue.snapshot()["active"] == queue.snapshot()["queued"] == 0
+
+    asyncio.run(scenario())
+
+
+def test_ready_competition_includes_running_tenant_but_not_idle_peers():
+    from types import SimpleNamespace
+
+    from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+    ready = TenantReadyScheduler()
+    a = SimpleNamespace(rid="memt|a|query|active")
+    b = SimpleNamespace(rid="memt|b|query|waiting")
+    owners = {a.rid: "a", b.rid: "b"}
+    ready.observe([], lambda req: owners[req.rid], running=[a, b])
+    assert ready.snapshot()["peak_competing_tenants"] == 0
+    ready.observe([b], lambda req: owners[req.rid], running=[a])
+    assert ready.snapshot()["peak_waiting_tenants"] == 1
+    assert ready.snapshot()["peak_competing_tenants"] == 2

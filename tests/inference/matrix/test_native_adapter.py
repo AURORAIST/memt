@@ -54,9 +54,7 @@ class NativeAdapterTests(unittest.TestCase):
         with torch.no_grad():
             block.weight.add_(1)
         with self.assertRaisesRegex(RuntimeError, "parameters changed"):
-            adapter.execute(
-                NativePageBindings(None), NativeRequest(torch.ones(1, 4), (1,), False)
-            )
+            adapter.execute(NativePageBindings(None), NativeRequest(torch.ones(1, 4), (1,), False))
 
     def test_inference_parameter_identity_does_not_prove_compatibility(self):
         with torch.inference_mode():

@@ -32,9 +32,7 @@ class HostSnapshotTests(HostLifecycleTestCase):
         self.control = WorkerControl(
             SimpleNamespace(
                 tp_worker=SimpleNamespace(
-                    model_runner=SimpleNamespace(
-                        model=SimpleNamespace(memt_runtime=self.runtime)
-                    )
+                    model_runner=SimpleNamespace(model=SimpleNamespace(memt_runtime=self.runtime))
                 ),
                 ps=SimpleNamespace(attn_tp_rank=0),
             )
@@ -92,18 +90,14 @@ class HostSnapshotTests(HostLifecycleTestCase):
             torch.full((1, 1, 2, 2), float("inf")),
             torch.ones(1, 1, 2, 2, dtype=torch.float16),
         ):
-            tensors = {
-                f"memory.{layer}": invalid.clone() for layer in self.host.storage
-            }
+            tensors = {f"memory.{layer}": invalid.clone() for layer in self.host.storage}
             save_file(
                 tensors,
                 str(Path(self.temporary.name) / "invalid.safetensors"),
                 metadata={"format": SNAPSHOT_FORMAT, "identity": "identity"},
             )
             with self.assertRaises(ValueError):
-                self.control._import(
-                    self.envelope("invalid.safetensors", transaction="t")
-                )
+                self.control._import(self.envelope("invalid.safetensors", transaction="t"))
             self.assertEqual(
                 (
                     record.content_version,

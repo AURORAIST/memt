@@ -4,6 +4,7 @@ Reuses the real QwenMemoryBlock reference ops and the generic MatrixRuntime
 windowed driver. Proves numerical equivalence, window-budget enforcement, and
 leak-free close, mirroring the GPU spike that produced diff 0.0.
 """
+
 import pytest
 import torch
 
@@ -25,8 +26,13 @@ def _pool():
 def _block():
     torch.manual_seed(0)
     cfg = QwenMemoryConfig(
-        hidden_size=HIDDEN, num_heads=H, head_dim=DIM, layers=(0,),
-        rms_norm_eps=1e-6, chunk_tokens=16, output_gate_softcap=20.0,
+        hidden_size=HIDDEN,
+        num_heads=H,
+        head_dim=DIM,
+        layers=(0,),
+        rms_norm_eps=1e-6,
+        chunk_tokens=16,
+        output_gate_softcap=20.0,
     )
     return QwenMemoryBlock(cfg, device="cpu").float()
 
@@ -37,10 +43,7 @@ def _adapter(block, window_bytes):
 
 def _setup(adapter):
     torch.manual_seed(1)
-    states = {
-        mid: torch.randn(DIM, DIM, dtype=torch.float32)
-        for mid in adapter._head_ids
-    }
+    states = {mid: torch.randn(DIM, DIM, dtype=torch.float32) for mid in adapter._head_ids}
     pages = PageManager({(DIM, DIM): 64}, max_bytes=10**9, scratch_bytes=10**7)
     runtime = MatrixRuntime(pages)
     runtime.segments.create("x", adapter.contract, states)
@@ -103,7 +106,9 @@ def test_tiled_commit_matches_full():
     oracle_out, oracle_state = block.packed(
         hidden, states_full, lengths=lengths, commit=True, write_states=states_full
     )
-    assert (tiled_out.float() - oracle_out.float()).abs().max().item() == pytest.approx(0.0, abs=1e-5)
+    assert (tiled_out.float() - oracle_out.float()).abs().max().item() == pytest.approx(
+        0.0, abs=1e-5
+    )
     assert (committed_full - oracle_state).abs().max().item() == pytest.approx(0.0, abs=1e-5)
     runtime.segments.drop("x")
     pages.collect()
@@ -144,15 +149,11 @@ def test_tiled_window_bytes_attributed_to_request():
     ledger = Ledger()
     torch.manual_seed(1)
     states = {mid: torch.randn(DIM, DIM) for mid in adapter._head_ids}
-    pages = PageManager(
-        {(DIM, DIM): 64}, max_bytes=10**9, scratch_bytes=10**7, ledger=ledger
-    )
+    pages = PageManager({(DIM, DIM): 64}, max_bytes=10**9, scratch_bytes=10**7, ledger=ledger)
     runtime = MatrixRuntime(pages, ledger=ledger)
     runtime.segments.create("x", adapter.contract, states)
     hidden = _hidden(block)
-    runtime.execute(
-        "x", adapter, NativeRequest(hidden, (L,), False), request_id="req-tiled"
-    )
+    runtime.execute("x", adapter, NativeRequest(hidden, (L,), False), request_id="req-tiled")
     adapter.take_tiled_output()
     req = ledger.snapshot()["by_request"]["req-tiled"]
     # Every head is loaded once into scratch across the query stages.
@@ -186,8 +187,12 @@ class _StageAdapter:
         s0 = ExecutionStage("s0", (), reads=(region,), writes=(region,))
         s1 = ExecutionStage("s1", ("s0",), reads=(region,), writes=(region,))
         access = AccessPlan(
-            reads=(region,), writes=(region,), stages=(s0, s1),
-            scratch_bytes=1024, mode=ExecutionMode.TILED, window_bytes=1024,
+            reads=(region,),
+            writes=(region,),
+            stages=(s0, s1),
+            scratch_bytes=1024,
+            mode=ExecutionMode.TILED,
+            window_bytes=1024,
         )
         return OperationPlan(access, UpdatePlan((region,)))
 

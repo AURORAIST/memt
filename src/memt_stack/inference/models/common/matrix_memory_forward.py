@@ -19,7 +19,7 @@ def _head(tensor, index):
     return tensor[:, :, index:index + 1, :].contiguous()
 
 
-def _prepare_qwen(adapter, hidden, commit, lengths, *, head_copy=None):
+def _prepare_qwen(adapter, hidden, commit, lengths, *, head_copy=None, arena=None):
     from memt_stack.inference._vendor.fla.ops.gdn2.chunk_intra import chunk_gdn2_fwd_intra
     from memt_stack.inference._vendor.fla.ops.utils.constant import RCP_LN2
     from memt_stack.inference._vendor.fla.ops.utils.cumsum import chunk_local_cumsum
@@ -54,6 +54,21 @@ def _prepare_qwen(adapter, hidden, commit, lengths, *, head_copy=None):
             chunk_indices=plan.chunk_indices, safe_gate=False,
             disable_recompute=False, wy_aux=not fused,
         )
+        if arena is not None:
+            # Stable addresses for the captured page graph: the projection
+            # operands are refreshed in place once per layer, so a graph
+            # captured on the first layer keeps pointing at valid buffers.
+            q = arena.put("query", q)
+            g = arena.put("decay", g)
+            if fused:
+                k = arena.put("key", k)
+                v = arena.put("value", v)
+                write = arena.put("write", write)
+                akk = arena.put("inverse", akk)
+            else:
+                kg = arena.put("key", kg)
+                u = arena.put("value", u)
+                w = arena.put("write", w)
 
         def prepared(index, scratch_scope=None):
             if fused:
@@ -70,6 +85,8 @@ def _prepare_qwen(adapter, hidden, commit, lengths, *, head_copy=None):
     else:
         q = l2norm(q.contiguous())
         plan = query_plan(lengths, hidden.device)
+        if arena is not None:
+            q = arena.put("query", q)
 
     def read(index, state, scratch_scope=None):
         return memt_gdn2_read_fwd(
@@ -86,7 +103,7 @@ def _prepare_qwen(adapter, hidden, commit, lengths, *, head_copy=None):
     return read, prepared, output, v.dtype
 
 def _prepare_deepseek(
-    adapter, hidden, commit, lengths, *, state_scratch=None, head_copy=None
+    adapter, hidden, commit, lengths, *, state_scratch=None, head_copy=None, arena=None
 ):
     from memt_stack.inference.models.deepseek.ops.packed import packed_plan
     from memt_stack.inference.models.deepseek.ops.read import packed_snapshot_read, snapshot_read
@@ -97,9 +114,16 @@ def _prepare_deepseek(
     )
     (_, _, v, gate), _, (q, _), transforms = adapter.project_context(hidden, commit, lengths)
     prepared = None
+    if arena is not None:
+        q = arena.put("query", q)
     if commit:
         w, u, kg, decay = transforms
         plan = writer_plan(packed_plan, lengths, hidden.device, chunk_tokens=block.chunk_tokens)
+        if arena is not None:
+            decay = arena.put("decay", decay)
+            kg = arena.put("key", kg)
+            u = arena.put("value", u)
+            w = arena.put("write", w)
 
         def prepared(index, scratch_scope=None):
             return PreparedHead(
@@ -250,7 +274,7 @@ def _copy_managed_head(scope, role, index, tensor, *, tile_local=False):
 def _build_head_tile_scratch(adapter, hidden, *, deepseek):
     """Build per-in-flight Head scratch whose phases are local to one Tile."""
     from memt_stack.matrix_memory.execution.compute_scope import ScratchLifetime, ScratchSpec
-    from memt_stack.matrix_memory.planning.tile_scratch import TileScratch
+    from memt_stack.matrix_memory.planning.batch.tile_scratch import TileScratch
 
     heads = tuple(adapter.contract.matrices)
     if not heads:

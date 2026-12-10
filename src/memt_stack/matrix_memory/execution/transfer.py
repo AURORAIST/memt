@@ -175,6 +175,7 @@ class TransferBatch:
                 for entry in self.entries:
                     entry.status = "FAILED"
                 self.state = "FAILED"
+                self.submitted_runs = len(runs)
                 raise
             finally:
                 self.submitted_runs = len(runs)

@@ -37,9 +37,7 @@ class MetricsTests(unittest.TestCase):
         metrics = RuntimeMetrics()
         metrics.increment("memt_admission_total", writes=1)
         metrics.observe_ms("memt_publish_milliseconds", 1.0)
-        text = render_prometheus(
-            metrics.snapshot({"memt_sessions": 1, "custom": 3}), rank=1
-        )
+        text = render_prometheus(metrics.snapshot({"memt_sessions": 1, "custom": 3}), rank=1)
         self.assertIn('memt_admission_total{rank="1",writes="1"} 1', text)
         self.assertIn('memt_publish_milliseconds_bucket{le="0.05",rank="1"} 0', text)
         self.assertIn('memt_publish_milliseconds_bucket{le="+Inf",rank="1"} 1', text)
@@ -64,22 +62,16 @@ class MetricsTests(unittest.TestCase):
         sessions.fence("a")
         sessions.publish("a", "t")
         snapshot = runtime.metrics_snapshot()
-        self.assertEqual(
-            snapshot["counters"]['memt_session_created_total{cloned="0"}'], 1
-        )
+        self.assertEqual(snapshot["counters"]['memt_session_created_total{cloned="0"}'], 1)
         self.assertEqual(snapshot["counters"]["memt_transaction_begun_total"], 1)
         self.assertEqual(snapshot["counters"]["memt_commit_prepared_total"], 1)
         self.assertEqual(snapshot["counters"]["memt_publish_total"], 1)
-        self.assertEqual(
-            snapshot["histograms"]["memt_publish_milliseconds"]["count"], 1
-        )
+        self.assertEqual(snapshot["histograms"]["memt_publish_milliseconds"]["count"], 1)
         self.assertEqual(snapshot["gauges"]["memt_sessions"], 1)
         self.assertEqual(snapshot["gauges"]["memt_open_transactions"], 0)
         self.assertGreater(snapshot["gauges"]["memt_states"], 0)
         sessions.reset("a", close=True)
-        self.assertEqual(
-            runtime.metrics_snapshot()["counters"]["memt_session_closed_total"], 1
-        )
+        self.assertEqual(runtime.metrics_snapshot()["counters"]["memt_session_closed_total"], 1)
 
     def test_runtime_counts_aborts(self):
         runtime = MemoryRuntime(pool())
@@ -155,9 +147,7 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(len(problems), 2)
         with self.assertRaises(CapacityError):
             report.require()
-        self.assertIn(
-            "GPU state pool needs", format_report(report) + " ".join(problems)
-        )
+        self.assertIn("GPU state pool needs", format_report(report) + " ".join(problems))
 
     def test_host_staging_counts_against_the_host_budget(self):
         report = plan_capacity(
@@ -194,29 +184,19 @@ class CapacityTests(unittest.TestCase):
 
     def test_report_states_where_gpu_slots_came_from(self):
         derived = plan_capacity({2: (1, 2, 4, 4)}, sessions=4, inflight_commits=2)
-        self.assertIn(
-            "6 slots (4 materialized states + 2 commits)", format_report(derived)
-        )
+        self.assertIn("6 slots (4 materialized states + 2 commits)", format_report(derived))
         self.assertIn("logical sessions: 4", format_report(derived))
-        lean = plan_capacity(
-            {2: (1, 2, 4, 4)}, sessions=1000, inflight_commits=2, materialized=4
-        )
+        lean = plan_capacity({2: (1, 2, 4, 4)}, sessions=1000, inflight_commits=2, materialized=4)
         self.assertEqual(lean.gpu_slots, 6)
         self.assertIn("logical sessions: 1000", format_report(lean))
-        declared = plan_capacity(
-            {2: (1, 2, 4, 4)}, sessions=4, inflight_commits=2, gpu_slots=2
-        )
+        declared = plan_capacity({2: (1, 2, 4, 4)}, sessions=4, inflight_commits=2, gpu_slots=2)
         self.assertIn("2 slots (declared physical)", format_report(declared))
 
     def test_empty_sessions_do_not_size_the_pools(self):
-        report = plan_capacity(
-            {2: (1, 2, 4, 4)}, sessions=1000, materialized=8, inflight_commits=2
-        )
+        report = plan_capacity({2: (1, 2, 4, 4)}, sessions=1000, materialized=8, inflight_commits=2)
         self.assertEqual((report.gpu_slots, report.gpu_bytes), (10, 12 * 2 * (256 + 8)))
         with self.assertRaises(ValueError):
-            plan_capacity(
-                {2: (1, 2, 4, 4)}, sessions=4, materialized=5, inflight_commits=1
-            )
+            plan_capacity({2: (1, 2, 4, 4)}, sessions=4, materialized=5, inflight_commits=1)
 
     def test_cli_plans_by_materialized_states(self):
         import contextlib
@@ -237,13 +217,9 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("between 1 and --sessions", stderr.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as stdout:
-            code = module.main(
-                ["--sessions", "1000", "--materialized", "64", "--commits", "2"]
-            )
+            code = module.main(["--sessions", "1000", "--materialized", "64", "--commits", "2"])
         self.assertEqual(code, 0)
-        self.assertIn(
-            "66 slots (64 materialized states + 2 commits)", stdout.getvalue()
-        )
+        self.assertIn("66 slots (64 materialized states + 2 commits)", stdout.getvalue())
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             code = module.main(
                 [

@@ -5,7 +5,13 @@ from dataclasses import asdict
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+)
 
 
 def main():
@@ -16,19 +22,32 @@ def main():
     # Synthetic input with distinct rows and columns, without a 4 GiB Host allocation.
     axis = np.arange((side - 1) * row_stride + side, dtype=np.float32)
     data = np.lib.stride_tricks.sliding_window_view(axis, side)[::row_stride]
-    descriptor = MatrixDescriptor("float32", data.shape, page_shape, LayoutDescriptor("logical-c", (0, 1), 0))
-    budget = ResourceBudget(device_bytes=1 << 30, host_payload_bytes=256 << 20,
-                            pinned_bytes=64 << 20, storage_bytes=10 << 30)
+    descriptor = MatrixDescriptor(
+        "float32", data.shape, page_shape, LayoutDescriptor("logical-c", (0, 1), 0)
+    )
+    budget = ResourceBudget(
+        device_bytes=1 << 30,
+        host_payload_bytes=256 << 20,
+        pinned_bytes=64 << 20,
+        storage_bytes=10 << 30,
+    )
     print("GPU:", torch.cuda.get_device_name(0), flush=True)
     with Runtime.open(device="cuda:0", budget=budget) as runtime:
         source = runtime.create_matrix(descriptor, data)
-        print(f"Imported {descriptor.logical_nbytes} bytes as {descriptor.page_count} Pages", flush=True)
+        print(
+            f"Imported {descriptor.logical_nbytes} bytes as {descriptor.page_count} Pages",
+            flush=True,
+        )
         with source.snapshot() as original:
             transformed = runtime.map(AffineOperation(2, 1), source, destination=source)
             report = transformed.report
             assert report.committed and report.overlap_enabled
             assert report.tiles_processed == descriptor.page_count
-            assert report.candidate_payload_bytes_written == report.published_payload_bytes == descriptor.logical_nbytes
+            assert (
+                report.candidate_payload_bytes_written
+                == report.published_payload_bytes
+                == descriptor.logical_nbytes
+            )
             print("TRANSFORM:", json.dumps(asdict(report)), flush=True)
             count = 0
             for region, payload in source.iter_pages():

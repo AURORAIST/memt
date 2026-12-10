@@ -29,9 +29,9 @@ def test_cached_multiuser_pointers_gather_exact_values_and_zero_padding():
             for _ in range(2):
                 readers = [MatrixBindings(segments, s, AccessPlan()) for s in (x, y)]
                 try:
-                    table = MatrixBatchBindings(
-                        [readers[0], None, readers[1]]
-                    ).read_page_table(keys, "cuda")
+                    table = MatrixBatchBindings([readers[0], None, readers[1]]).read_page_table(
+                        keys, "cuda"
+                    )
                     result = gather_pages(table, 2, 2, dtype=torch.float32)
                     expected = torch.tensor([1.0, 0.0, 2.0], device="cuda")
                     torch.testing.assert_close(

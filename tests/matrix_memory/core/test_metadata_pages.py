@@ -1,8 +1,14 @@
 import unittest
 
 from memt_stack.matrix_memory import (
-    LayoutDescriptor, MatrixDescriptor, PageKey, PageMap,
-    Region, Manifest, PageVersion, SegmentVersion,
+    LayoutDescriptor,
+    Manifest,
+    MatrixDescriptor,
+    PageKey,
+    PageMap,
+    PageVersion,
+    Region,
+    SegmentVersion,
 )
 from memt_stack.matrix_memory.core.page_resolver import PageResolver
 
@@ -43,7 +49,6 @@ class DescriptorTests(unittest.TestCase):
         self.assertEqual(d.page_grid, (0, 3))
         self.assertEqual(d.page_count, 0)
         self.assertEqual(tuple(PageResolver.enumerate_pages("o", "s", d)), ())
-
 
     def test_descriptor_normalizes_mutable_sequences(self):
         shape = [4, 5]
@@ -118,9 +123,7 @@ class ResolverTests(unittest.TestCase):
 
     def test_resolve_exact_page_boundary(self):
         d = descriptor((10, 7), (4, 3))
-        fragments = PageResolver.resolve(
-            "obj", "seg", Region((4, 3), (8, 6)), d
-        )
+        fragments = PageResolver.resolve("obj", "seg", Region((4, 3), (8, 6)), d)
         self.assertEqual(len(fragments), 1)
         self.assertEqual(fragments[0].page_key.coordinate, (1, 1))
         self.assertEqual(fragments[0].page_local_region.shape, (4, 3))
@@ -128,14 +131,11 @@ class ResolverTests(unittest.TestCase):
 
     def test_resolve_rank3_region(self):
         d = descriptor((8, 64, 128), (1, 64, 32))
-        fragments = PageResolver.resolve(
-            "obj", "seg", Region((2, 0, 16), (4, 64, 80)), d
-        )
+        fragments = PageResolver.resolve("obj", "seg", Region((2, 0, 16), (4, 64, 80)), d)
         self.assertEqual(len(fragments), 6)
         self.assertEqual(
             [f.page_key.coordinate for f in fragments],
-            [(2, 0, 0), (2, 0, 1), (2, 0, 2),
-             (3, 0, 0), (3, 0, 1), (3, 0, 2)],
+            [(2, 0, 0), (2, 0, 1), (2, 0, 2), (3, 0, 0), (3, 0, 1), (3, 0, 2)],
         )
 
     def test_empty_region_returns_no_fragments(self):
@@ -167,10 +167,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(updated.require(k1), "v1")
 
     def test_page_map_binary_search_lookup_after_sorting(self):
-        entries = tuple(
-            (PageKey("o", "s", (0, index)), f"v{index}")
-            for index in range(1000)
-        )
+        entries = tuple((PageKey("o", "s", (0, index)), f"v{index}") for index in range(1000))
         page_map = PageMap(tuple(reversed(entries)))
         self.assertEqual(page_map.get(PageKey("o", "s", (0, 0))), "v0")
         self.assertEqual(page_map.get(PageKey("o", "s", (0, 999))), "v999")

@@ -1,4 +1,5 @@
 """Task-level resource filtering must use actual DevicePool ownership."""
+
 import unittest
 from unittest.mock import patch
 
@@ -7,10 +8,21 @@ import numpy as np
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded
 from memt_stack.matrix_memory.execution.compute_scope import ScratchLifetime, ScratchSpec
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
-from memt_stack.matrix_memory.planning import BatchExecutionError, BatchSpec, PageTaskOperation, TaskSpec, TileScratch, VABPExecutor
-from memt_stack.matrix_memory.planning.live_tasks import LiveTaskScheduler, score_prefix
-from memt_stack.matrix_memory.planning.resource_availability import observe_resources
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
+from memt_stack.matrix_memory.planning import (
+    BatchExecutionError,
+    BatchSpec,
+    PageTaskOperation,
+    TaskSpec,
+    TileScratch,
+    VABPExecutor,
+)
+from memt_stack.matrix_memory.planning.live.live_tasks import LiveTaskScheduler, score_prefix
+from memt_stack.matrix_memory.planning.live.resource_availability import observe_resources
 
 
 class Identity:
@@ -33,6 +45,7 @@ def operation(calls, name, scratch=None):
     def kernel(inputs, out, workspace, tile, stream, *scope):
         calls.append(name)
         np.add(inputs.pages[0], 1, out=out)
+
     return PageTaskOperation(Identity(), kernel, ready_window=1, scratch=scratch)
 
 
@@ -41,8 +54,12 @@ class TaskResourceTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=40)) as rt:
             a, b = matrix(rt, 4), matrix(rt, 2)
             calls = []
-            batch = BatchSpec((TaskSpec("a", "page", (a,), operation(calls, "a"), destination=a),
-                               TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b)))
+            batch = BatchSpec(
+                (
+                    TaskSpec("a", "page", (a,), operation(calls, "a"), destination=a),
+                    TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b),
+                )
+            )
             with rt.device_pool.allocate(16):
                 with a.lease_device_page((0,)):
                     pass
@@ -62,7 +79,10 @@ class TaskResourceTests(unittest.TestCase):
             a = matrix(rt, 4)
             calls = []
             batch = BatchSpec((TaskSpec("a", "page", (a,), operation(calls, "a"), destination=a),))
-            with rt.device_pool.allocate(16), patch.object(type(a), "begin_transaction", autospec=True) as begin:
+            with (
+                rt.device_pool.allocate(16),
+                patch.object(type(a), "begin_transaction", autospec=True) as begin,
+            ):
                 with self.assertRaises(BatchExecutionError) as cm:
                     VABPExecutor(rt).execute(batch)
                 self.assertEqual(cm.exception.committed_task_ids, ())
@@ -76,10 +96,15 @@ class TaskResourceTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=40)) as rt:
             a, b = matrix(rt, 2), matrix(rt, 2)
             calls = []
-            scratch = TileScratch((ScratchSpec("q", "float32", (2,)),),
-                                  (ScratchLifetime("q", 0, 0),))
-            batch = BatchSpec((TaskSpec("a", "page", (a,), operation(calls, "a", scratch), destination=a),
-                               TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b)))
+            scratch = TileScratch(
+                (ScratchSpec("q", "float32", (2,)),), (ScratchLifetime("q", 0, 0),)
+            )
+            batch = BatchSpec(
+                (
+                    TaskSpec("a", "page", (a,), operation(calls, "a", scratch), destination=a),
+                    TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b),
+                )
+            )
             with rt.device_pool.allocate(20):
                 with self.assertRaises(BatchExecutionError) as cm:
                     VABPExecutor(rt).execute(batch)
@@ -93,8 +118,12 @@ class TaskResourceTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=40)) as rt:
             a, b = matrix(rt, 4), matrix(rt, 2)
             calls = []
-            batch = BatchSpec((TaskSpec("a", "page", (a,), operation(calls, "a"), destination=a),
-                               TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b)))
+            batch = BatchSpec(
+                (
+                    TaskSpec("a", "page", (a,), operation(calls, "a"), destination=a),
+                    TaskSpec("b", "page", (b,), operation(calls, "b"), destination=b),
+                )
+            )
             with rt.device_pool.allocate(16):
                 with self.assertRaises(BatchExecutionError) as cm:
                     VABPExecutor(rt, live_task_window=1).execute(batch)
@@ -107,8 +136,10 @@ class TaskResourceTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=40)) as rt:
             a, b = matrix(rt, 4), matrix(rt, 2)
             with a.snapshot() as sa, b.snapshot() as sb:
-                plans = {"a": PageOutputPlan(rt, (BoundSource(a, sa),), a.descriptor(sa), Identity()),
-                         "b": PageOutputPlan(rt, (BoundSource(b, sb),), b.descriptor(sb), Identity())}
+                plans = {
+                    "a": PageOutputPlan(rt, (BoundSource(a, sa),), a.descriptor(sa), Identity()),
+                    "b": PageOutputPlan(rt, (BoundSource(b, sb),), b.descriptor(sb), Identity()),
+                }
                 observations = []
 
                 def observe():
@@ -120,8 +151,9 @@ class TaskResourceTests(unittest.TestCase):
                     self.assertIs(observation, observations[-1])
                     return score_prefix(plans[key], observation, tile_window=1), (key,)
 
-                scheduler = LiveTaskScheduler({"a": set(), "b": set()}, score,
-                                              window=2, observe=observe)
+                scheduler = LiveTaskScheduler(
+                    {"a": set(), "b": set()}, score, window=2, observe=observe
+                )
                 with rt.device_pool.allocate(16):
                     before = (rt.device_pool.stats(), rt.device_residency.stats())
                     self.assertEqual(scheduler.select(()), "b")
@@ -140,9 +172,11 @@ class TaskResourceTests(unittest.TestCase):
             data = np.arange(6, dtype=np.float32)
             a = rt.create_matrix(d, data)
             calls = []
+
             def kernel(inputs, out, workspace, tile, stream):
                 calls.append(tile.coordinate)
                 np.add(inputs.pages[0], 1, out=out)
+
             op = PageTaskOperation(Identity(), kernel, ready_window=2)
             batch = BatchSpec((TaskSpec("a", "page", (a,), op, destination=a),))
             with rt.device_pool.allocate(16):

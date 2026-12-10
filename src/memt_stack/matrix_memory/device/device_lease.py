@@ -8,7 +8,7 @@ from ..errors import DeviceLeaseClosed, DevicePoolBusy
 from .device_events import validate_device_event
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .device_pool import DeviceBuffer, DevicePool
+    from .pool import DeviceBuffer, DevicePool
 
 
 class _StreamUse:

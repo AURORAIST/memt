@@ -10,11 +10,11 @@ from memt_stack.matrix_memory import (
     DevicePool,
     LayoutDescriptor,
     MatrixDescriptor,
-    Runtime,
     Region,
+    Runtime,
     StencilOperation,
-    StreamingExecutor,
     StreamingExecutionError,
+    StreamingExecutor,
     StreamingPlanError,
     SumReducer,
     TransactionConflict,
@@ -29,8 +29,6 @@ class ScratchCopyOperation:
         source = np.ascontiguousarray(inputs[0])
         workspace[:] = source.view(np.uint8).reshape(-1)
         np.copyto(output, source)
-
-
 
 
 class ScratchSumReducer:
@@ -63,8 +61,6 @@ class FailAfterTiles:
         if self.calls > self.fail_after:
             raise RuntimeError("injected tile failure")
         np.copyto(output, inputs[0])
-
-
 
 
 class ConcurrentCommitOperation:
@@ -110,7 +106,8 @@ class Step9StreamingTests(unittest.TestCase):
             shape=(4, 6, 4), page_shape=(2, 3, 2), axis_order=(1, 0, 2)
         )
         plan = AccessPlan.for_map(
-            (descriptor,), descriptor,
+            (descriptor,),
+            descriptor,
             workspace_bytes=0,
             pool_capacity_bytes=96,
             residency_capacity_bytes=48,
@@ -188,9 +185,7 @@ class Step9StreamingTests(unittest.TestCase):
         left = runtime.create_matrix(descriptor, left_data)
         right = runtime.create_matrix(descriptor, right_data)
         try:
-            result = StreamingExecutor(runtime).transform(
-                (left, right), AddOperation()
-            )
+            result = StreamingExecutor(runtime).transform((left, right), AddOperation())
             np.testing.assert_array_equal(result.handle.read(), left_data + right_data)
             self.assertEqual(result.report.minimum_pool_bytes, 48)
             self.assertLessEqual(result.report.peak_pool_allocated_bytes, 48)
@@ -272,17 +267,14 @@ class Step9StreamingTests(unittest.TestCase):
 
     def test_output_dtype_can_differ_from_input_dtype(self):
         runtime, pool = self.make_runtime(pool_bytes=64, host_bytes=64)
-        input_descriptor = self.make_descriptor(
-            shape=(4, 4), page_shape=(2, 2), dtype="float32"
-        )
-        output_descriptor = self.make_descriptor(
-            shape=(4, 4), page_shape=(2, 2), dtype="float64"
-        )
+        input_descriptor = self.make_descriptor(shape=(4, 4), page_shape=(2, 2), dtype="float32")
+        output_descriptor = self.make_descriptor(shape=(4, 4), page_shape=(2, 2), dtype="float64")
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         source = runtime.create_matrix(input_descriptor, data)
         try:
             result = StreamingExecutor(runtime).transform(
-                source, AffineOperation(scale=2, bias=0.5),
+                source,
+                AffineOperation(scale=2, bias=0.5),
                 output_descriptor=output_descriptor,
             )
             self.assertEqual(result.handle.descriptor().dtype, "float64")
@@ -291,12 +283,9 @@ class Step9StreamingTests(unittest.TestCase):
             runtime.close()
             pool.close()
 
-
     def test_rank3_boundary_pages_stream_correctly(self):
         runtime, pool = self.make_runtime(pool_bytes=128, cache_bytes=64, host_bytes=64)
-        descriptor = self.make_descriptor(
-            shape=(3, 5, 4), page_shape=(2, 3, 2), dtype="float32"
-        )
+        descriptor = self.make_descriptor(shape=(3, 5, 4), page_shape=(2, 3, 2), dtype="float32")
         data = np.arange(60, dtype=np.float32).reshape(3, 5, 4)
         source = runtime.create_matrix(descriptor, data)
         try:
@@ -321,11 +310,12 @@ class Step9StreamingTests(unittest.TestCase):
             self.assertEqual(result.report.workspace_bytes_per_tile, 8)
             self.assertEqual(result.report.minimum_pool_bytes, 24)
             self.assertLessEqual(result.report.peak_pool_allocated_bytes, pool.capacity_bytes)
-            self.assertEqual(pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes)
+            self.assertEqual(
+                pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes
+            )
         finally:
             runtime.close()
             pool.close()
-
 
     def test_alignment_gap_is_included_in_minimum_pool_requirement(self):
         runtime, pool = self.make_runtime(pool_bytes=320, cache_bytes=64, alignment=256)
@@ -361,20 +351,17 @@ class Step9StreamingTests(unittest.TestCase):
             runtime.close()
             pool.close()
 
-
     def test_complex_matrix_streaming_and_reduction_preserve_imaginary_values(self):
         runtime, pool = self.make_runtime(pool_bytes=64, cache_bytes=32)
-        descriptor = self.make_descriptor(
-            shape=(4, 4), page_shape=(2, 2), dtype="complex64"
-        )
-        data = (np.arange(16, dtype=np.float32).reshape(4, 4)
-                + 1j * np.arange(16, 32, dtype=np.float32).reshape(4, 4)).astype(np.complex64)
+        descriptor = self.make_descriptor(shape=(4, 4), page_shape=(2, 2), dtype="complex64")
+        data = (
+            np.arange(16, dtype=np.float32).reshape(4, 4)
+            + 1j * np.arange(16, 32, dtype=np.float32).reshape(4, 4)
+        ).astype(np.complex64)
         source = runtime.create_matrix(descriptor, data)
         try:
             with StreamingExecutor(runtime) as executor:
-                transformed = executor.transform(
-                    source, AffineOperation(scale=2.0, bias=1.0)
-                )
+                transformed = executor.transform(source, AffineOperation(scale=2.0, bias=1.0))
                 reduced = executor.reduce(source, SumReducer())
             np.testing.assert_array_equal(transformed.handle.read(), data * 2.0 + 1.0)
             self.assertEqual(reduced.value, complex(np.sum(data, dtype=np.complex128)))
@@ -391,7 +378,9 @@ class Step9StreamingTests(unittest.TestCase):
             self.assertEqual(result.report.tile_count, 0)
             self.assertEqual(result.report.tiles_processed, 0)
             self.assertEqual(result.handle.read().shape, (0, 4))
-            self.assertEqual(pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes)
+            self.assertEqual(
+                pool.stats().allocated_bytes, runtime.device_residency.stats().resident_bytes
+            )
         finally:
             runtime.close()
             pool.close()
@@ -402,20 +391,31 @@ class Step9StreamingTests(unittest.TestCase):
                 shape=(5, 7), page_shape=(2, 3), axis_order=axis_order
             )
             plan = AccessPlan.for_map(
-                (descriptor,), descriptor,
+                (descriptor,),
+                descriptor,
                 workspace_bytes=0,
                 pool_capacity_bytes=64,
                 residency_capacity_bytes=64,
                 alignment=1,
             )
             forward = [
-                (tile.coordinate, tile.region.starts, tile.region.stops,
-                 tile.input_bytes, tile.output_bytes)
+                (
+                    tile.coordinate,
+                    tile.region.starts,
+                    tile.region.stops,
+                    tile.input_bytes,
+                    tile.output_bytes,
+                )
                 for tile in plan.iter_tiles()
             ]
             backward = [
-                (tile.coordinate, tile.region.starts, tile.region.stops,
-                 tile.input_bytes, tile.output_bytes)
+                (
+                    tile.coordinate,
+                    tile.region.starts,
+                    tile.region.stops,
+                    tile.input_bytes,
+                    tile.output_bytes,
+                )
                 for tile in plan.iter_tiles(reverse=True)
             ]
             self.assertEqual(plan.tile_count, 9)
@@ -424,7 +424,8 @@ class Step9StreamingTests(unittest.TestCase):
     def test_iter_tiles_reverse_of_an_empty_plan_yields_nothing(self):
         descriptor = self.make_descriptor(shape=(0, 4), page_shape=(2, 2))
         plan = AccessPlan.for_map(
-            (descriptor,), descriptor,
+            (descriptor,),
+            descriptor,
             workspace_bytes=0,
             pool_capacity_bytes=64,
             residency_capacity_bytes=64,
@@ -467,9 +468,7 @@ class Step9StreamingTests(unittest.TestCase):
         data = np.arange(81, dtype=np.float32).reshape(9, 9)
         source = runtime.create_matrix(descriptor, data)
         padded = np.pad(data.astype(np.float64), 1)
-        expected = sum(
-            padded[dy:dy + 9, dx:dx + 9] for dy in range(3) for dx in range(3)
-        ) / 9.0
+        expected = sum(padded[dy : dy + 9, dx : dx + 9] for dy in range(3) for dx in range(3)) / 9.0
 
         def run():
             before = runtime.stats().device_residency.upload_count

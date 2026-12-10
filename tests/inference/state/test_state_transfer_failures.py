@@ -101,9 +101,7 @@ class TransferFailureTests(TransferTestCase):
         for tensor in self.gpu.storage.values():
             tensor[0].fill_(13)
         with self.fail_copy():
-            ticket = self.engine.submit_d2h(
-                record, self.gpu, self.host, self.host_lease
-            )
+            ticket = self.engine.submit_d2h(record, self.gpu, self.host, self.host_lease)
         with self.assertRaises(TransferError):
             self.engine.wait(ticket)
         self.assertEqual(residency_status(record), ResidencyStatus.GPU_DIRTY)
@@ -169,15 +167,11 @@ class TransferFailureTests(TransferTestCase):
             self.assertEqual(ticket.status, TransferStatus.QUARANTINED)
             self.assertIsNone(record.gpu_version)
             self.assertIsNotNone(record.pending)
-            forged = PhysicalSlotLease(
-                self.gpu_lease.slot_id, self.gpu_lease.generation + 1
-            )
+            forged = PhysicalSlotLease(self.gpu_lease.slot_id, self.gpu_lease.generation + 1)
             with self.assertRaises(SessionError):
                 self.gpu.return_slot(forged)
         finally:
-            self.gpu._slots._allocated[self.gpu_lease.slot_id] = (
-                self.gpu_lease.generation
-            )
+            self.gpu._slots._allocated[self.gpu_lease.slot_id] = self.gpu_lease.generation
         with self.assertRaises(TransferError):
             self.engine.wait(ticket)
         self.assertNotIn(id(ticket), QUARANTINED_TICKETS)

@@ -40,10 +40,7 @@ class HostLifecycleTestCase(PinnedHardwareTestCase):
 
     def forward(self, names, *, commit=False):
         self.counter += 1
-        rids = [
-            f"memt|{name}|{'commit:1' if commit else 'query'}|{self.counter}"
-            for name in names
-        ]
+        rids = [f"memt|{name}|{'commit:1' if commit else 'query'}|{self.counter}" for name in names]
         for name, rid in zip(names, rids, strict=True):
             transaction = self.sessions.transactions[name].id if commit else None
             self.sessions.prepare(rid, transaction)
@@ -52,9 +49,7 @@ class HostLifecycleTestCase(PinnedHardwareTestCase):
         try:
             for layer in SHAPES:
                 output = torch.empty(len(names), 2, device="cuda")
-                self.runtime.run_layer(
-                    layer, torch.ones_like(output), output, Compute()
-                )
+                self.runtime.run_layer(layer, torch.ones_like(output), output, Compute())
                 outputs[layer] = output.cpu()
             self.runtime.finish(True)
         except BaseException:

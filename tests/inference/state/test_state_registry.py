@@ -60,15 +60,11 @@ class RegistryTests(unittest.TestCase):
             torch.testing.assert_close(
                 storage[slot(self.sessions, first)], torch.full((1, 1, 2, 2), 3.0)
             )
-            self.assertEqual(
-                torch.count_nonzero(storage[slot(self.sessions, clone)]), 0
-            )
+            self.assertEqual(torch.count_nonzero(storage[slot(self.sessions, clone)]), 0)
 
     def test_clone_failure_does_not_leak_allocation(self):
         handle = self.states.create_empty()
-        with patch.object(
-            self.pool, "copy_slot", side_effect=RuntimeError("copy failed")
-        ):
+        with patch.object(self.pool, "copy_slot", side_effect=RuntimeError("copy failed")):
             with self.assertRaisesRegex(RuntimeError, "copy failed"):
                 self.states.clone(handle)
         self.assertEqual(self.pool.free_slots, 4)
@@ -76,9 +72,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_failed_release_keeps_ownership_and_slot_out_of_free_list(self):
         handle = self.states.create_empty()
-        with patch.object(
-            self.pool, "zero_slot", side_effect=RuntimeError("zero failed")
-        ):
+        with patch.object(self.pool, "zero_slot", side_effect=RuntimeError("zero failed")):
             with self.assertRaises(RuntimeError):
                 self.states.release(handle)
         self.assertEqual(self.pool.free_slots, 4)

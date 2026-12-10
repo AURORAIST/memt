@@ -1,8 +1,9 @@
 """Resource snapshots reserve required evictable Pages and simulate joint best-fit."""
+
 import unittest
 from types import SimpleNamespace
 
-from memt_stack.matrix_memory.planning.resource_availability import ResourceObservation
+from memt_stack.matrix_memory.planning.live.resource_availability import ResourceObservation
 
 
 class ResourcePackingTests(unittest.TestCase):
@@ -16,8 +17,10 @@ class ResourcePackingTests(unittest.TestCase):
             fixed_inputs=frozenset(),
             valid_versions=frozenset(),
         )
-        pages = tuple(SimpleNamespace(page_version_id=f"p{i}", byte_length=6, dtype="float32")
-                      for i in range(4))
+        pages = tuple(
+            SimpleNamespace(page_version_id=f"p{i}", byte_length=6, dtype="float32")
+            for i in range(4)
+        )
         tile = SimpleNamespace(input_pages=pages, output_bytes=0, workspace_bytes=0)
         self.assertEqual(observation.obstruction(tile, "float32"), "aligned joint allocation")
 

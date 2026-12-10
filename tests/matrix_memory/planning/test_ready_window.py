@@ -1,4 +1,5 @@
 """DeferredReadyWindow unit tests covering validation and error-path branches."""
+
 import unittest
 
 from memt_stack.matrix_memory.errors import ResourceBudgetExceeded

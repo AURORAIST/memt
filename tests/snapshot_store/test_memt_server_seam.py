@@ -66,9 +66,7 @@ def _portable_load_memory(pool, slot, path, *, identity):
         if str(archive["identity"]) != identity:
             raise ValueError(IDENTITY_ERROR)
         has_memory = bool(archive["has_memory"])
-        tensors = {
-            layer: archive[f"memory.{layer}"] for layer in pool.storage if has_memory
-        }
+        tensors = {layer: archive[f"memory.{layer}"] for layer in pool.storage if has_memory}
     for layer, storage in pool.storage.items():
         if tensors:
             storage[slot].copy_(torch.from_numpy(tensors[layer]))
@@ -158,7 +156,9 @@ class GmmrSnapshotBackendTest(unittest.TestCase):
         self.assertTrue(result["has_memory"])
         self.assertEqual(result["file"], "round-trip.safetensors")
         self.assertTrue((self.directory / "round-trip.safetensors").is_file())
-        self.assertTrue((self.directory / "memt_stack.matrix_memory" / "rank-0" / "index.json").is_file())
+        self.assertTrue(
+            (self.directory / "memt_stack.matrix_memory" / "rank-0" / "index.json").is_file()
+        )
 
         loaded = self.load("round-trip.safetensors")
         self.assertTrue(loaded["has_memory"])
@@ -192,14 +192,18 @@ class GmmrSnapshotBackendTest(unittest.TestCase):
         self.pool.fill(0, 6.0)
         self.save("ranked.safetensors", rank=0)
 
-        self.assertTrue((self.directory / "memt_stack.matrix_memory" / "rank-0" / "index.json").is_file())
+        self.assertTrue(
+            (self.directory / "memt_stack.matrix_memory" / "rank-0" / "index.json").is_file()
+        )
         self.assertFalse((self.directory / "memt_stack.matrix_memory" / "rank-1").exists())
 
         # Another worker falls back to the shared file, then caches its own copy.
         loaded = self.load("ranked.safetensors", rank=1)
         self.assertTrue(loaded["has_memory"])
         self.assert_slot_copied()
-        self.assertTrue((self.directory / "memt_stack.matrix_memory" / "rank-1" / "index.json").is_file())
+        self.assertTrue(
+            (self.directory / "memt_stack.matrix_memory" / "rank-1" / "index.json").is_file()
+        )
 
         # The local copy now serves this rank even without the shared file.
         (self.directory / "ranked.safetensors").unlink()

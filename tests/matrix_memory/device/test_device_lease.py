@@ -1,7 +1,7 @@
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-import time
 
 from memt_stack.matrix_memory import (
     BytearrayDeviceBackend,
@@ -136,6 +136,7 @@ class DeviceLeaseTests(unittest.TestCase):
 
         started = Event()
         with ThreadPoolExecutor(max_workers=1) as executor:
+
             def close_pool():
                 started.set()
                 pool.close(wait=True)
@@ -270,7 +271,6 @@ class DeviceLeaseTests(unittest.TestCase):
         self.assertEqual(stats.active_leases, 0)
         pool.close()
 
-
     def test_failed_fallback_synchronization_keeps_lease_and_allocation_alive(self):
         class UnrecoverableRecordBackend(ControlledEventBackend):
             def record_event(self, stream=None):
@@ -300,7 +300,6 @@ class DeviceLeaseTests(unittest.TestCase):
         self.assertTrue(lease.closed)
         self.assertEqual(pool.stats().allocated_bytes, 0)
         pool.close()
-
 
     def test_async_backend_without_sync_fallback_cannot_release_after_record_failure(self):
         class NoFallbackBackend(BytearrayDeviceBackend):
@@ -336,7 +335,6 @@ class DeviceLeaseTests(unittest.TestCase):
         buffer.close()
         pool.close()
 
-
     def test_lease_cannot_close_while_a_stream_use_scope_is_active(self):
         pool, backend = self.make_pool(64)
         buffer = pool.allocate(16)
@@ -355,7 +353,6 @@ class DeviceLeaseTests(unittest.TestCase):
         pool.reap()
         self.assertEqual(pool.stats().allocated_bytes, 0)
         pool.close()
-
 
     def test_torch_cuda_event_wrapper_preserves_query_sync_and_wait(self):
         class FakeEvent:
@@ -406,8 +403,7 @@ class DeviceLeaseTests(unittest.TestCase):
         wrapped = backend.record_event(stream)
         self.assertIsInstance(wrapped, TorchCudaEvent)
         self.assertIs(fake_torch.cuda.event.recorded_on, stream)
-        self.assertEqual(fake_torch.cuda.event_kwargs,
-                         {"enable_timing": False, "blocking": False})
+        self.assertEqual(fake_torch.cuda.event_kwargs, {"enable_timing": False, "blocking": False})
         self.assertTrue(wrapped.query())
         wrapped.wait_on(stream)
         self.assertIs(fake_torch.cuda.event.waited_on, stream)
@@ -425,7 +421,6 @@ class DeviceLeaseTests(unittest.TestCase):
         wrong_stream = type("Stream", (), {"device": "cuda:1"})()
         with self.assertRaises(ValueError):
             wrapped.wait_on(wrong_stream)
-
 
     def test_next_allocation_opportunistically_reaps_completed_release(self):
         pool, _ = self.make_pool(64)

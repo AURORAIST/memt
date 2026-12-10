@@ -2,8 +2,11 @@ import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
 from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning.update_admission import UpdateAdmission
-from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec, compile_snapshot_update
+from memt_stack.matrix_memory.planning.update.update_admission import UpdateAdmission
+from memt_stack.matrix_memory.planning.update.update_compiler import (
+    UpdateSpec,
+    compile_snapshot_update,
+)
 
 
 class Policy:

@@ -104,14 +104,10 @@ class ForwardTests(unittest.TestCase):
         hidden = torch.full((2, 2), 4.0)
         for layer in (2, 5):
             self.runtime.run_layer(layer, hidden, torch.empty(2, 2), Compute())
-            self.assertTrue(
-                torch.all(self.runtime.pool.read_layer(bound.slot_id, layer) == 20)
-            )
+            self.assertTrue(torch.all(self.runtime.pool.read_layer(bound.slot_id, layer) == 20))
             writer = self.runtime._matrix_step._writers[bound.write_slot_id]
             key = next(
-                key
-                for key in writer.transaction.owned
-                if key.matrix_id == f"layer.{layer}.head.0"
+                key for key in writer.transaction.owned if key.matrix_id == f"layer.{layer}.head.0"
             )
             candidate_page = writer.segments.pages._view(writer.transaction.owned[key])
             self.assertTrue(torch.all(candidate_page == 36))
@@ -171,21 +167,15 @@ class ForwardTests(unittest.TestCase):
                     self.assertEqual(self.runtime._resolved_states, bindings)
                 self.runtime.finish(True)
                 candidate = self.sessions.transactions["b"].candidate
-                self.assertEqual(
-                    self.sessions.states.resolve(candidate).content_version, 1
-                )
+                self.assertEqual(self.sessions.states.resolve(candidate).content_version, 1)
                 for layer in self.runtime.pool.storage:
                     self.assertTrue(
                         torch.all(
-                            self.runtime.pool.read_layer(
-                                slot(self.sessions, candidate), layer
-                            )
+                            self.runtime.pool.read_layer(slot(self.sessions, candidate), layer)
                             == 42
                         )
                     )
-                    self.assertTrue(
-                        torch.all(self.runtime.pool.read_layer(1, layer) == 20)
-                    )
+                    self.assertTrue(torch.all(self.runtime.pool.read_layer(1, layer) == 20))
                 self.assertFalse(self.runtime._resolved_states)
                 self.assertFalse(self.runtime._prepared_groups)
 
@@ -197,18 +187,14 @@ class ForwardTests(unittest.TestCase):
                 rid = "memt|a|commit:1|c"
                 self.sessions.prepare(rid, "t")
                 self.runtime.begin(batch([rid]))
-                self.runtime.run_layer(
-                    2, torch.ones(1, 2), torch.empty(1, 2), Compute()
-                )
+                self.runtime.run_layer(2, torch.ones(1, 2), torch.empty(1, 2), Compute())
                 if success:
                     with self.assertRaises(SessionError):
                         self.runtime.finish(True)
                 else:
                     self.runtime.finish(False)
                 candidate = self.sessions.transactions["a"].candidate
-                self.assertEqual(
-                    self.sessions.states.inspect(candidate).content_version, 0
-                )
+                self.assertEqual(self.sessions.states.inspect(candidate).content_version, 0)
                 self.assertTrue(self.sessions.states.inspect(candidate).poisoned)
                 self.assertIsNone(self.sessions.states.inspect(candidate).gpu_version)
                 with self.assertRaises(SessionError):
@@ -232,9 +218,7 @@ class ForwardTests(unittest.TestCase):
             self.sessions.states, "resolve", side_effect=AssertionError("late resolve")
         ):
             for layer in (2, 5):
-                self.runtime.run_layer(
-                    layer, torch.ones(1, 2), torch.empty(1, 2), Compute()
-                )
+                self.runtime.run_layer(layer, torch.ones(1, 2), torch.empty(1, 2), Compute())
             self.assertEqual(replay_slots(self.runtime, 2), (0, -1))
             group = next(v for v in self.runtime._prepared_groups.values() if v)
             self.assertEqual(group.state_versions, (0,))
@@ -259,9 +243,7 @@ class ForwardTests(unittest.TestCase):
             self.runtime.run_layer(layer, hidden, output, Compute())
             torch.testing.assert_close(
                 output,
-                torch.tensor(
-                    [[31, 31], [0, 0], [11, 11], [0, 0], [0, 0]], dtype=torch.float32
-                ),
+                torch.tensor([[31, 31], [0, 0], [11, 11], [0, 0], [0, 0]], dtype=torch.float32),
             )
         self.runtime.finish(True)
 
@@ -323,9 +305,7 @@ class ForwardTests(unittest.TestCase):
                     self.sessions.prepare(rid, "t")
                     self.runtime.begin(batch([rid]))
                     binding = self.runtime._resolved_states[rid]
-                    self.assertEqual(
-                        binding.handle, published if step == 0 else candidate
-                    )
+                    self.assertEqual(binding.handle, published if step == 0 else candidate)
                     for layer in self.runtime.pool.storage:
                         self.runtime.run_layer(
                             layer, torch.ones(1, 2), torch.empty(1, 2), Compute()
@@ -334,9 +314,7 @@ class ForwardTests(unittest.TestCase):
                     self.sessions.fence("a")
                     physical = self.sessions.states.resolve(candidate).physical.slot_id
                     self.assertTrue(
-                        torch.all(
-                            self.runtime.pool.read_layer(physical, 2) == 12 + 2 * step
-                        )
+                        torch.all(self.runtime.pool.read_layer(physical, 2) == 12 + 2 * step)
                     )
                     self.assertTrue(torch.all(self.runtime.pool.read_layer(0, 2) == 10))
                 self.sessions.publish("a", "t")

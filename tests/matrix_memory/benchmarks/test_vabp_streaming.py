@@ -1,9 +1,11 @@
 """Streaming workload controls; no complete matrix read is allowed."""
+
 import unittest
 from unittest.mock import patch
 
 from benchmarks.vabp.runner import MODES, run_sample
 from benchmarks.vabp.workloads import Workload, page_region, source_chunks
+
 from memt_stack.matrix_memory.core.runtime import MemoryHandle
 
 

@@ -30,9 +30,7 @@ from memt_stack.inference.runtime.state.paged import PagedStatePool
 @unittest.skipIf(gmmr is None, "GMMR optional dependency not installed")
 class GMMRVABPTests(unittest.TestCase):
     def setUp(self):
-        self.runtime = gmmr.Runtime.open(
-            device="cpu", budget=gmmr.ResourceBudget(device_bytes=512)
-        )
+        self.runtime = gmmr.Runtime.open(device="cpu", budget=gmmr.ResourceBudget(device_bytes=512))
         self.addCleanup(self.runtime.close)
         descriptors = tuple(
             MatrixDescriptor(f"layer.{layer}.head.{index}", (2, 2), (2, 2))
@@ -43,7 +41,8 @@ class GMMRVABPTests(unittest.TestCase):
             descriptors, CompatibilityDescriptor("MemT-test", "fp32", "head-page")
         )
         self.backend = GMMRMemoryStatePool(
-            self.runtime, self.contract,
+            self.runtime,
+            self.contract,
             {
                 0: tuple(item.matrix_id for item in descriptors[:2]),
                 1: tuple(item.matrix_id for item in descriptors[2:]),
@@ -102,8 +101,11 @@ class GMMRVABPTests(unittest.TestCase):
                 side_effect=launch,
             ):
                 report = writer.write_native_heads(
-                    self.backend.groups[0], prepare, read,
-                    live_schedule=True, ready_window=2,
+                    self.backend.groups[0],
+                    prepare,
+                    read,
+                    live_schedule=True,
+                    ready_window=2,
                     launch_fn=launch,
                 )
                 # stage_update's public SPI returns PipelineAdmission after
@@ -114,9 +116,7 @@ class GMMRVABPTests(unittest.TestCase):
                     adoption_observation["retained_before_commit"] = (
                         manager.stats().retained_candidate_count
                     )
-                    adoption_observation["uploads_before_commit"] = (
-                        manager.stats().upload_count
-                    )
+                    adoption_observation["uploads_before_commit"] = manager.stats().upload_count
                     transaction_id = step._writer.transaction.transaction_id
                     adoption_observation["allocations"] = {
                         key.coordinate: (
@@ -129,13 +129,9 @@ class GMMRVABPTests(unittest.TestCase):
                 step.commit()
                 if adoption_observation is not None:
                     stats = manager.stats()
-                    adoption_observation["adopted_after_commit"] = (
-                        stats.adopted_candidate_count
-                    )
+                    adoption_observation["adopted_after_commit"] = stats.adopted_candidate_count
                     adoption_observation["uploads_after_commit"] = stats.upload_count
-                    adoption_observation["retained_after_commit"] = (
-                        stats.retained_candidate_count
-                    )
+                    adoption_observation["retained_after_commit"] = stats.retained_candidate_count
                     for coordinate, identity in adoption_observation["allocations"].items():
                         with self.backend._slot("candidate").handle.lease_device_page(
                             coordinate
@@ -149,10 +145,9 @@ class GMMRVABPTests(unittest.TestCase):
 
     def _read_all(self, object_id):
         with self.backend._snapshot(object_id) as snapshot:
-            return torch.stack([
-                self.backend._read(object_id, snapshot, region)
-                for region in self.regions
-            ]).unsqueeze(0)
+            return torch.stack(
+                [self.backend._read(object_id, snapshot, region) for region in self.regions]
+            ).unsqueeze(0)
 
     def test_protected_native_layers_share_one_completion_envelope(self):
         self.runtime.retain_backed_outputs = False
@@ -164,7 +159,8 @@ class GMMRVABPTests(unittest.TestCase):
             envelope = writer.transaction._completion
             for layer in (0, 1):
                 report = writer.write_native_heads(
-                    self.backend.groups[layer], lambda index: index,
+                    self.backend.groups[layer],
+                    lambda index: index,
                     lambda index, state: None,
                     launch_fn=lambda operands, source, output: np.add(source, 1, out=output),
                 )
@@ -183,14 +179,18 @@ class GMMRVABPTests(unittest.TestCase):
                 step.add_writer("source", "candidate", UpdatePlan(self.regions))
                 writer = step.bindings(("source",), ("candidate",)).writers[0]
                 writer.reserve_native_update()
+
                 def launch(operands, source, output):
                     if operands == 2:
                         raise RuntimeError("protected failure")
                     np.add(source, 1, out=output)
+
                 for layer in (0, 1):
                     writer.write_native_heads(
-                        self.backend.groups[layer], lambda index: layer * 2 + index,
-                        lambda index, state: None, launch_fn=launch,
+                        self.backend.groups[layer],
+                        lambda index: layer * 2 + index,
+                        lambda index, state: None,
+                        launch_fn=launch,
                     )
                 step.commit()
         torch.testing.assert_close(self._read_all("candidate"), torch.zeros((1, 4, 2, 2)))
@@ -199,16 +199,23 @@ class GMMRVABPTests(unittest.TestCase):
 
     def test_native_layer_grant_tracks_actual_window(self):
         from memt_stack.inference.runtime.matrix.native_window_authority import (
-            NativeWindowAuthority, native_scope,
+            NativeWindowAuthority,
+            native_scope,
         )
         from memt_stack.inference.runtime.state_coordination import (
-            CostProfile, Operation, Owner, StateCoordinator,
+            CostProfile,
+            Operation,
+            Owner,
+            StateCoordinator,
         )
         from memt_stack.inference.runtime.tenancy import TenantQuota
 
         c = StateCoordinator(
-            {"hbm": 512}, [TenantQuota("a", (("hbm", 512),))],
-            CostProfile("native", (1,) * 8), quantum=128, max_cost=1024,
+            {"hbm": 512},
+            [TenantQuota("a", (("hbm", 512),))],
+            CostProfile("native", (1,) * 8),
+            quantum=128,
+            max_cost=1024,
         )
         self.runtime.retain_backed_outputs = False
         with self.backend.step(AccessPlan(self.regions, self.regions)) as step:
@@ -217,21 +224,34 @@ class GMMRVABPTests(unittest.TestCase):
             writer.reserve_native_update()
             tx = writer.transaction
             for layer in (0, 1):
-                owner = Owner("a", "session", "inc", tx.transaction_id,
-                              "worker", "native", "state", "request")
-                op = Operation(owner, str(layer), step._readers["source"].snapshot.manifest_id,
-                               native_scope(((2 * layer,), (2 * layer + 1,))),
-                               (8, 0, 0, 64, 0, 32, 0, 0), layer)
+                owner = Owner(
+                    "a", "session", "inc", tx.transaction_id, "worker", "native", "state", "request"
+                )
+                op = Operation(
+                    owner,
+                    str(layer),
+                    step._readers["source"].snapshot.manifest_id,
+                    native_scope(((2 * layer,), (2 * layer + 1,))),
+                    (8, 0, 0, 64, 0, 32, 0, 0),
+                    layer,
+                )
                 self.assertEqual(c.choose((op,)), op)
                 auth = NativeWindowAuthority(c, op, revalidate=lambda op: True)
+
                 def launch(operands, source, output):
                     self.assertEqual(c.snapshot()["state"], "started")
-                    self.assertEqual(c.physical.snapshot()["pools"]["hbm"]["active"],
-                                     self.runtime.device_pool.stats().allocated_bytes)
+                    self.assertEqual(
+                        c.physical.snapshot()["pools"]["hbm"]["active"],
+                        self.runtime.device_pool.stats().allocated_bytes,
+                    )
                     np.add(source, 1, out=output)
+
                 writer.write_native_heads(
-                    self.backend.groups[layer], lambda index: index,
-                    lambda index, state: None, launch_fn=launch, authority=auth,
+                    self.backend.groups[layer],
+                    lambda index: index,
+                    lambda index, state: None,
+                    launch_fn=launch,
+                    authority=auth,
                 )
                 self.assertEqual(auth.receipt.work, op.upper)
                 self.assertEqual(c.snapshot()["state"], "idle")
@@ -241,31 +261,39 @@ class GMMRVABPTests(unittest.TestCase):
         torch.testing.assert_close(
             self._read_all("candidate"),
             torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2) + 1,
-            rtol=0, atol=0,
+            rtol=0,
+            atol=0,
         )
 
     @unittest.skipUnless(torch.cuda.is_available(), "requires a real CUDA device")
     def test_native_layer_grant_real_cuda(self):
         from memt_stack.inference.runtime.matrix.native_window_authority import (
-            NativeWindowAuthority, native_scope,
+            NativeWindowAuthority,
+            native_scope,
         )
         from memt_stack.inference.runtime.state_coordination import (
-            CostProfile, Operation, Owner, StateCoordinator,
+            CostProfile,
+            Operation,
+            Owner,
+            StateCoordinator,
         )
         from memt_stack.inference.runtime.tenancy import TenantQuota
 
-        with gmmr.Runtime.open(device="cuda:0", budget=gmmr.ResourceBudget(device_bytes=4096)) as rt:
+        with gmmr.Runtime.open(
+            device="cuda:0", budget=gmmr.ResourceBudget(device_bytes=4096)
+        ) as rt:
             rt.retain_backed_outputs = False
-            backend = GMMRMemoryStatePool(
-                rt, self.contract, self.backend.groups, page_bytes=16
-            )
+            backend = GMMRMemoryStatePool(rt, self.contract, self.backend.groups, page_bytes=16)
             backend.create("source")
             backend.create("candidate")
             backend.set_version("source", 0)
             backend.set_version("candidate", 0)
             c = StateCoordinator(
-                {"hbm": 4096}, [TenantQuota("a", (("hbm", 4096),))],
-                CostProfile("cuda-native", (1,) * 8), quantum=128, max_cost=1024,
+                {"hbm": 4096},
+                [TenantQuota("a", (("hbm", 4096),))],
+                CostProfile("cuda-native", (1,) * 8),
+                quantum=128,
+                max_cost=1024,
             )
             stream = torch.cuda.Stream(device=0)
             with backend.step(AccessPlan(self.regions, self.regions)) as step:
@@ -273,12 +301,23 @@ class GMMRVABPTests(unittest.TestCase):
                 writer = step.bindings(("source",), ("candidate",)).writers[0]
                 writer.reserve_native_update()
                 for layer in (0, 1):
-                    owner = Owner("a", "session", "inc", writer.transaction.transaction_id,
-                                  "worker", "native", "state", "request")
+                    owner = Owner(
+                        "a",
+                        "session",
+                        "inc",
+                        writer.transaction.transaction_id,
+                        "worker",
+                        "native",
+                        "state",
+                        "request",
+                    )
                     op = Operation(
-                        owner, str(layer), step._readers["source"].snapshot.manifest_id,
+                        owner,
+                        str(layer),
+                        step._readers["source"].snapshot.manifest_id,
                         native_scope(((2 * layer,), (2 * layer + 1,))),
-                        (8, 32, 32, 0, 0, 32, 0, 0), layer,
+                        (8, 32, 32, 0, 0, 32, 0, 0),
+                        layer,
                     )
                     self.assertEqual(c.choose((op,)), op)
                     auth = NativeWindowAuthority(c, op, revalidate=lambda op: True)
@@ -286,13 +325,19 @@ class GMMRVABPTests(unittest.TestCase):
                     def launch(operands, source, output):
                         self.assertTrue(source.is_cuda)
                         self.assertEqual(c.snapshot()["state"], "started")
-                        self.assertEqual(c.physical.snapshot()["pools"]["hbm"]["active"],
-                                         rt.device_pool.stats().allocated_bytes)
+                        self.assertEqual(
+                            c.physical.snapshot()["pools"]["hbm"]["active"],
+                            rt.device_pool.stats().allocated_bytes,
+                        )
                         torch.add(source, 2, out=output)
 
                     writer.write_native_heads(
-                        backend.groups[layer], lambda index: index, lambda index, state: None,
-                        launch_fn=launch, authority=auth, stream=stream,
+                        backend.groups[layer],
+                        lambda index: index,
+                        lambda index, state: None,
+                        launch_fn=launch,
+                        authority=auth,
+                        stream=stream,
                     )
                     self.assertEqual(auth.receipt.work, op.upper)
                     self.assertEqual(rt.device_pool.stats().allocated_bytes, 0)
@@ -301,7 +346,8 @@ class GMMRVABPTests(unittest.TestCase):
             with backend._snapshot("candidate") as snapshot:
                 for region in self.regions:
                     torch.testing.assert_close(
-                        backend._read("candidate", snapshot, region), torch.full((2, 2), 2.0),
+                        backend._read("candidate", snapshot, region),
+                        torch.full((2, 2), 2.0),
                     )
             backend.drop("source")
             backend.drop("candidate")
@@ -317,7 +363,8 @@ class GMMRVABPTests(unittest.TestCase):
         torch.testing.assert_close(
             self._read_all("source"),
             torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2),
-            rtol=0, atol=0,
+            rtol=0,
+            atol=0,
         )
 
     def test_backed_output_retention_requires_vabp_live_page_execution(self):
@@ -328,9 +375,7 @@ class GMMRVABPTests(unittest.TestCase):
             device="cpu",
             external_storage=True,
         )
-        with self.assertRaisesRegex(
-            ValueError, "requires VABP live Page execution"
-        ):
+        with self.assertRaisesRegex(ValueError, "requires VABP live Page execution"):
             MemoryRuntime(
                 pool,
                 gmmr_native=True,
@@ -344,9 +389,7 @@ class GMMRVABPTests(unittest.TestCase):
 
     def test_memt_native_vabp_pipeline_adopts_head_allocations(self):
         observed = {}
-        order, report = self._run(
-            retain=True, adoption_observation=observed
-        )
+        order, report = self._run(retain=True, adoption_observation=observed)
         self.assertEqual(order, [1, 0])
         self.assertEqual(report.depth, 2)
         self.assertEqual(observed["retained_before_commit"], 2)
@@ -354,14 +397,10 @@ class GMMRVABPTests(unittest.TestCase):
         self.assertEqual(observed["adopted_after_commit"], 2)
         self.assertEqual(observed["retained_after_commit"], 0)
         # Commit/adoption must not upload the producer output a second time.
-        self.assertEqual(
-            observed["uploads_after_commit"], observed["uploads_before_commit"]
-        )
+        self.assertEqual(observed["uploads_after_commit"], observed["uploads_before_commit"])
         expected = torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2)
         expected[:, :2] += 1
-        torch.testing.assert_close(
-            self._read_all("candidate"), expected, rtol=0, atol=0
-        )
+        torch.testing.assert_close(self._read_all("candidate"), expected, rtol=0, atol=0)
 
     def test_mid_pipeline_failure_does_not_publish_candidate(self):
         with self.assertRaisesRegex(RuntimeError, "injected Head failure"):
@@ -371,12 +410,14 @@ class GMMRVABPTests(unittest.TestCase):
         torch.testing.assert_close(
             self._read_all("source"),
             torch.arange(16, dtype=torch.float32).view(1, 4, 2, 2),
-            rtol=0, atol=0,
+            rtol=0,
+            atol=0,
         )
         torch.testing.assert_close(
             self._read_all("candidate"),
             torch.zeros((1, 4, 2, 2)),
-            rtol=0, atol=0,
+            rtol=0,
+            atol=0,
         )
         self.assertEqual(self.runtime.stats().active_snapshot_count, 0)
 

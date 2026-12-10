@@ -8,6 +8,7 @@ injection, decomposition validation, tile-shape selection).
 
 These tests do NOT require CUDA.  They are purely CPU conformance checks.
 """
+
 import unittest
 from unittest.mock import MagicMock
 
@@ -27,14 +28,14 @@ from memt_stack.matrix_memory.adapters.reference import (
     ReferenceAdapter,
     ReferenceContract,
 )
-from memt_stack.matrix_memory.adapters.registry import load, registry, AdapterInfo
-from memt_stack.matrix_memory.planning import BatchSpec, TaskSpec, VABPExecutor
+from memt_stack.matrix_memory.adapters.registry import AdapterInfo, load, registry
 from memt_stack.matrix_memory.errors import AdapterLoadError
-
+from memt_stack.matrix_memory.planning import BatchSpec, TaskSpec, VABPExecutor
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _rt(device_bytes=4096):
     return Runtime.open(
@@ -51,7 +52,9 @@ def _rt(device_bytes=4096):
 
 def _descriptor():
     return MatrixDescriptor(
-        "float32", (4, 4), (2, 2),
+        "float32",
+        (4, 4),
+        (2, 2),
         LayoutDescriptor("logical-c-order", (0, 1), 0),
     )
 
@@ -71,6 +74,7 @@ def _numerical():
 # ---------------------------------------------------------------------------
 # MemoryDescriptor validation (contract.py L33-55)
 # ---------------------------------------------------------------------------
+
 
 class MemoryDescriptorValidationTests(unittest.TestCase):
     def test_empty_name_raises(self):
@@ -106,9 +110,7 @@ class MemoryDescriptorValidationTests(unittest.TestCase):
             MemoryDescriptor("m", "float32", (4,), ((2,),), frozenset({"magic"}))
 
     def test_valid_construction_normalises_types(self):
-        mem = MemoryDescriptor(
-            "mem", "float32", [4, 4], [[2, 2]], {"overwrite"}
-        )
+        mem = MemoryDescriptor("mem", "float32", [4, 4], [[2, 2]], {"overwrite"})
         self.assertIsInstance(mem.shape, tuple)
         self.assertIsInstance(mem.page_shape_candidates[0], tuple)
         self.assertIsInstance(mem.update_modes, frozenset)
@@ -129,6 +131,7 @@ class MemoryDescriptorValidationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # NumericalPolicy validation (contract.py L89-105)
 # ---------------------------------------------------------------------------
+
 
 class NumericalPolicyValidationTests(unittest.TestCase):
     def test_bad_compute_dtype_raises(self):
@@ -163,6 +166,7 @@ class NumericalPolicyValidationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # ResourceProfile validation (contract.py L107-115)
 # ---------------------------------------------------------------------------
+
 
 class ResourceProfileValidationTests(unittest.TestCase):
     def test_non_callable_workspace_raises(self):
@@ -199,6 +203,7 @@ class ResourceProfileValidationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # OperatorDescriptor validation (contract.py L140-155)
 # ---------------------------------------------------------------------------
+
 
 class OperatorDescriptorValidationTests(unittest.TestCase):
     def _base_kwargs(self):
@@ -268,6 +273,7 @@ class OperatorDescriptorValidationTests(unittest.TestCase):
 
     def test_reduce_kind_accepted(self):
         from memt_stack.matrix_memory import SumReducer
+
         kw = self._base_kwargs()
         kw["kind"] = "reduce"
         kw["input_count"] = 1
@@ -286,6 +292,7 @@ class OperatorDescriptorValidationTests(unittest.TestCase):
 # Registry validation paths (registry.py L28-65)
 # ---------------------------------------------------------------------------
 
+
 class RegistryValidationTests(unittest.TestCase):
     class _BadConstructEntryPoint:
         name = "bad-construct"
@@ -293,7 +300,9 @@ class RegistryValidationTests(unittest.TestCase):
 
         def load(self):
             class _Broken:
-                def __init__(self): raise RuntimeError("construct failed")
+                def __init__(self):
+                    raise RuntimeError("construct failed")
+
             return _Broken
 
     class _NoOpenEntryPoint:
@@ -303,12 +312,15 @@ class RegistryValidationTests(unittest.TestCase):
         def load(self):
             class _NoInterface:
                 pass
+
             return _NoInterface
 
     def test_load_import_failure_raises_adapter_load_error(self):
         class _ImportFail:
             name = "fail"
-            def load(self): raise ImportError("gone")
+
+            def load(self):
+                raise ImportError("gone")
 
         with self.assertRaises(AdapterLoadError) as cm:
             load("fail", entry_points=[_ImportFail()])
@@ -328,6 +340,7 @@ class RegistryValidationTests(unittest.TestCase):
         class _EP:
             name = "ref"
             value = "memt_stack.matrix_memory.adapters.reference:ReferenceAdapter"
+
         infos = registry(entry_points=[_EP()])
         self.assertEqual(len(infos), 1)
         self.assertIsInstance(infos[0], AdapterInfo)
@@ -336,6 +349,7 @@ class RegistryValidationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # PageAlignedPolicy decomposition contract (reference.py L30/33)
 # ---------------------------------------------------------------------------
+
 
 class PageAlignedPolicyTests(unittest.TestCase):
     def test_tile_shape_matches_page_shape_when_pool_large(self):
@@ -371,6 +385,7 @@ class PageAlignedPolicyTests(unittest.TestCase):
 # ConformanceReport API
 # ---------------------------------------------------------------------------
 
+
 class ConformanceReportTests(unittest.TestCase):
     def test_empty_checks_is_not_passed(self):
         report = ConformanceReport("ref", "1.0", ())
@@ -378,6 +393,7 @@ class ConformanceReportTests(unittest.TestCase):
 
     def test_all_passed_report(self):
         from memt_stack.matrix_memory.adapters.conformance import ConformanceCheck
+
         checks = (
             ConformanceCheck("a", True),
             ConformanceCheck("b", True),
@@ -388,6 +404,7 @@ class ConformanceReportTests(unittest.TestCase):
 
     def test_one_failure_report(self):
         from memt_stack.matrix_memory.adapters.conformance import ConformanceCheck
+
         checks = (
             ConformanceCheck("a", True),
             ConformanceCheck("b", False, "something broke"),
@@ -401,6 +418,7 @@ class ConformanceReportTests(unittest.TestCase):
 
     def test_summary_contains_adapter_name(self):
         from memt_stack.matrix_memory.adapters.conformance import ConformanceCheck
+
         report = ConformanceReport("my-adapter", "2.3", (ConformanceCheck("x", True),))
         self.assertIn("my-adapter", report.summary())
         self.assertIn("2.3", report.summary())
@@ -409,6 +427,7 @@ class ConformanceReportTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Conformance suite: inject specific failures and verify detection
 # ---------------------------------------------------------------------------
+
 
 class ConformanceSuiteDetectionTests(unittest.TestCase):
     """Each test injects one specific contract violation; the suite must catch it."""
@@ -422,13 +441,19 @@ class ConformanceSuiteDetectionTests(unittest.TestCase):
                 mem = super().describe(handle)
                 # Return a descriptor with a deliberately wrong shape.
                 return MemoryDescriptor(
-                    mem.name, mem.dtype, (99, 99),
-                    ((2, 2),), mem.update_modes,
+                    mem.name,
+                    mem.dtype,
+                    (99, 99),
+                    ((2, 2),),
+                    mem.update_modes,
                 )
 
         class _Adapter(ReferenceAdapter):
-            name = "bad-shape"; version = "0"
-            def open(self, handle): return _BadContract()
+            name = "bad-shape"
+            version = "0"
+
+            def open(self, handle):
+                return _BadContract()
 
         report = self._report_for(_Adapter())
         self.assertFalse(report.passed)
@@ -437,31 +462,39 @@ class ConformanceSuiteDetectionTests(unittest.TestCase):
 
     def test_map_numerical_mismatch_is_caught(self):
         """An operator whose output deviates beyond declared tolerances must fail."""
+
         class _WrongOp:
             workspace_bytes = 0
             name = "wrong"
+
             def process_tile(self, inputs, output, workspace, tile, stream):
                 output[...] = inputs[0] + 999  # deliberately wrong
 
         class _BadContract(ReferenceContract):
             def operators(self):
                 orig = list(super().operators())
-                return tuple([
-                    OperatorDescriptor(
-                        name="bad.affine",
-                        kind="map",
-                        input_count=1,
-                        factory=_WrongOp,
-                        decomposition=PageAlignedPolicy(),
-                        numerical=NumericalPolicy(rtol=0.0, atol=0.0),
-                        resource=ResourceProfile(lambda s: 0, 1 << 20),
-                        reference=lambda inputs: 2.0 * np.asarray(inputs[0]) + 1.0,
-                    )
-                ] + orig[1:])
+                return tuple(
+                    [
+                        OperatorDescriptor(
+                            name="bad.affine",
+                            kind="map",
+                            input_count=1,
+                            factory=_WrongOp,
+                            decomposition=PageAlignedPolicy(),
+                            numerical=NumericalPolicy(rtol=0.0, atol=0.0),
+                            resource=ResourceProfile(lambda s: 0, 1 << 20),
+                            reference=lambda inputs: 2.0 * np.asarray(inputs[0]) + 1.0,
+                        )
+                    ]
+                    + orig[1:]
+                )
 
         class _Adapter(ReferenceAdapter):
-            name = "wrong-math"; version = "0"
-            def open(self, handle): return _BadContract()
+            name = "wrong-math"
+            version = "0"
+
+            def open(self, handle):
+                return _BadContract()
 
         report = self._report_for(_Adapter())
         self.assertFalse(report.passed)
@@ -469,13 +502,16 @@ class ConformanceSuiteDetectionTests(unittest.TestCase):
 
     def test_snapshot_mutation_is_caught(self):
         """An adapter that mutates old snapshots must fail the stability check."""
+
         class _MutatingContract(ReferenceContract):
             def describe(self, handle):
                 mem = super().describe(handle)
                 # Remove 'overwrite' so check_update_modes skips it,
                 # but we still need snapshot_stability to run.
                 return MemoryDescriptor(
-                    mem.name, mem.dtype, mem.shape,
+                    mem.name,
+                    mem.dtype,
+                    mem.shape,
                     mem.page_shape_candidates,
                     frozenset({"overwrite"}),
                 )
@@ -501,9 +537,13 @@ class ConformanceSuiteDetectionTests(unittest.TestCase):
 
     def test_open_failure_produces_single_failed_check(self):
         """If adapter.open() raises, conformance returns exactly one failed check."""
+
         class _OpenFails(ReferenceAdapter):
-            name = "open-fails"; version = "0"
-            def open(self, handle): raise RuntimeError("open broke")
+            name = "open-fails"
+            version = "0"
+
+            def open(self, handle):
+                raise RuntimeError("open broke")
 
         report = self._report_for(_OpenFails())
         self.assertFalse(report.passed)
@@ -515,6 +555,7 @@ class ConformanceSuiteDetectionTests(unittest.TestCase):
 # Adapter integration with VABPExecutor (R4.2.1 integration path)
 # ---------------------------------------------------------------------------
 
+
 class AdapterVABPIntegrationTests(unittest.TestCase):
     """Verify that adapter-declared operators execute correctly through the executor."""
 
@@ -525,15 +566,17 @@ class AdapterVABPIntegrationTests(unittest.TestCase):
             handle = rt.create_matrix(_descriptor(), data)
             adapter = ReferenceAdapter()
             contract = adapter.open(handle)
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "affine",
-                    contract,
-                    "reference.affine",
-                    (handle,),
-                    destination=handle,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "affine",
+                        contract,
+                        "reference.affine",
+                        (handle,),
+                        destination=handle,
+                    ),
+                )
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertEqual(result.committed_task_ids, ("affine",))
             expected = data * 2.0 + 1.0
@@ -546,14 +589,16 @@ class AdapterVABPIntegrationTests(unittest.TestCase):
             handle = rt.create_matrix(_descriptor(), data)
             adapter = ReferenceAdapter()
             contract = adapter.open(handle)
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "sum",
-                    contract,
-                    "reference.sum",
-                    (handle,),
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "sum",
+                        contract,
+                        "reference.sum",
+                        (handle,),
+                    ),
+                )
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertAlmostEqual(
                 result.results["sum"].value,
@@ -568,23 +613,25 @@ class AdapterVABPIntegrationTests(unittest.TestCase):
             handle = rt.create_matrix(_descriptor(), data)
             adapter = ReferenceAdapter()
             contract = adapter.open(handle)
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "affine",
-                    contract,
-                    "reference.affine",
-                    (handle,),
-                    destination=handle,
-                ),
-                TaskSpec.from_adapter(
-                    "sum-after",
-                    contract,
-                    "reference.sum",
-                    (handle,),
-                    after=("affine",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "affine",
+                        contract,
+                        "reference.affine",
+                        (handle,),
+                        destination=handle,
+                    ),
+                    TaskSpec.from_adapter(
+                        "sum-after",
+                        contract,
+                        "reference.sum",
+                        (handle,),
+                        after=("affine",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             result = VABPExecutor(rt).execute(batch)
             expected_sum = float((data * 2.0 + 1.0).sum())
             self.assertAlmostEqual(
@@ -611,15 +658,17 @@ class AdapterVABPIntegrationTests(unittest.TestCase):
             handle = rt.create_matrix(_descriptor(), data)
             adapter = ReferenceAdapter()
             contract = adapter.open(handle)
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "copy",
-                    contract,
-                    "reference.copy",
-                    (handle,),
-                    destination=handle,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "copy",
+                        contract,
+                        "reference.copy",
+                        (handle,),
+                        destination=handle,
+                    ),
+                )
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertEqual(result.committed_task_ids, ("copy",))
             np.testing.assert_array_equal(handle.read(), data)
@@ -637,15 +686,23 @@ class AdapterVABPIntegrationTests(unittest.TestCase):
             # for every Tile, so the DAG has no internal dependency edges.
             dest_a = rt.create_matrix(_descriptor(), np.zeros((4, 4), dtype=np.float32))
             dest_b = rt.create_matrix(_descriptor(), np.zeros((4, 4), dtype=np.float32))
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "copy-a", contract, "reference.copy",
-                    (handle,), destination=dest_a,
-                ),
-                TaskSpec.from_adapter(
-                    "copy-b", contract, "reference.copy",
-                    (handle,), destination=dest_b,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "copy-a",
+                        contract,
+                        "reference.copy",
+                        (handle,),
+                        destination=dest_a,
+                    ),
+                    TaskSpec.from_adapter(
+                        "copy-b",
+                        contract,
+                        "reference.copy",
+                        (handle,),
+                        destination=dest_b,
+                    ),
+                )
+            )
             result = VABPExecutor(rt).execute(batch)
             self.assertEqual(set(result.committed_task_ids), {"copy-a", "copy-b"})

@@ -38,16 +38,11 @@ def project(memory, hidden):
     """Independent projection of one packed batch; the oracle's own statement."""
     batch_hidden = hidden.unsqueeze(0)
     weight = memory.in_proj.weight
-    q, k, v = torch.nn.functional.linear(
-        batch_hidden, weight[: memory.qkv_width]
-    ).split(memory.qkv_rows, dim=-1)
-    q, k, v = [
-        item.view(1, len(hidden), memory.num_heads, memory.head_dim)
-        for item in (q, k, v)
-    ]
-    gate = memory.g_down(
-        torch.nn.functional.linear(batch_hidden, weight[-memory.gate_rank :])
+    q, k, v = torch.nn.functional.linear(batch_hidden, weight[: memory.qkv_width]).split(
+        memory.qkv_rows, dim=-1
     )
+    q, k, v = [item.view(1, len(hidden), memory.num_heads, memory.head_dim) for item in (q, k, v)]
+    gate = memory.g_down(torch.nn.functional.linear(batch_hidden, weight[-memory.gate_rank :]))
     erase, write, log_decay = memory._write_gates(
         torch.nn.functional.linear(batch_hidden, weight[memory._write_gate_slice]),
         1,
@@ -67,9 +62,7 @@ def project(memory, hidden):
 def expected_read(memory, hidden, state):
     """read[t] = scale * l2norm(q_t) @ S_sample_start."""
     query = project(memory, hidden)[0]
-    return (
-        torch.einsum("thk,hkv->thv", reference_l2norm(query), state) * memory.read_scale
-    )
+    return torch.einsum("thk,hkv->thv", reference_l2norm(query), state) * memory.read_scale
 
 
 def expected_output(memory, read, hidden):
@@ -88,9 +81,7 @@ def sequential_state(memory, hidden, state):
     current = state.double()
     for index in range(len(hidden)):
         previous = current * decay[:, index][:, :, None]
-        residual = value[:, index] - torch.bmm(
-            key[:, index][:, None, :], previous
-        ).squeeze(1)
+        residual = value[:, index] - torch.bmm(key[:, index][:, None, :], previous).squeeze(1)
         current = previous + key[:, index][:, :, None] * residual[:, None, :]
     return current
 
@@ -143,9 +134,7 @@ class CpuExecutionTests(unittest.TestCase):
     def test_query_matches_snapshot_read_on_cpu(self):
         hidden = torch.randn(3, HIDDEN)
         read = expected_read(self.memory, hidden, self.published[0])
-        torch.testing.assert_close(
-            self.query(hidden), expected_output(self.memory, read, hidden)
-        )
+        torch.testing.assert_close(self.query(hidden), expected_output(self.memory, read, hidden))
 
     def test_query_zero_state_reads_nothing(self):
         self.pool.write_layer(self.slot("a"), 0, None)
@@ -159,9 +148,7 @@ class CpuExecutionTests(unittest.TestCase):
         # The commit residual comes from the published snapshot, not the new state.
         torch.testing.assert_close(output, expected_output(self.memory, read, hidden))
         expected = sequential_state(self.memory, hidden, self.published[0])
-        torch.testing.assert_close(
-            self.state().double(), expected, rtol=1e-5, atol=1e-6
-        )
+        torch.testing.assert_close(self.state().double(), expected, rtol=1e-5, atol=1e-6)
         self.assertEqual(
             self.sessions.states.resolve(self.sessions.sessions["a"]).content_version, 1
         )
@@ -176,9 +163,7 @@ class CpuExecutionTests(unittest.TestCase):
             second,
             sequential_state(self.memory, first, self.published[0]).float(),
         )
-        torch.testing.assert_close(
-            self.state().double(), expected, rtol=1e-5, atol=1e-6
-        )
+        torch.testing.assert_close(self.state().double(), expected, rtol=1e-5, atol=1e-6)
         self.assertFalse(torch.equal(self.state(), after_first))
         hidden = torch.randn(2, HIDDEN)
         read = expected_read(self.memory, hidden, self.state())
@@ -201,9 +186,7 @@ class CpuExecutionTests(unittest.TestCase):
         self.runtime.finish(True)
         self.assertTrue(torch.all(output[1] == 0))
         expected = expected_read(self.memory, hidden[:1], self.published[0])
-        torch.testing.assert_close(
-            output[0], expected_output(self.memory, expected, hidden[:1])[0]
-        )
+        torch.testing.assert_close(output[0], expected_output(self.memory, expected, hidden[:1])[0])
 
     def test_reference_rejects_mismatched_state_geometry(self):
         with self.assertRaises(ValueError):
@@ -220,14 +203,10 @@ class CpuExecutionTests(unittest.TestCase):
         hidden = torch.randn(6, HIDDEN)
         output = self.commit(hidden)
         expected = sequential_state(self.memory, hidden, source)
-        torch.testing.assert_close(
-            self.state().double(), expected, rtol=1e-5, atol=1e-6
-        )
+        torch.testing.assert_close(self.state().double(), expected, rtol=1e-5, atol=1e-6)
         torch.testing.assert_close(
             output,
-            expected_output(
-                self.memory, expected_read(self.memory, hidden, source), hidden
-            ),
+            expected_output(self.memory, expected_read(self.memory, hidden, source), hidden),
         )
 
 
@@ -247,9 +226,7 @@ class CrossBackendTests(PinnedHardwareTestCase):
         torch.manual_seed(29)
         gpu = QwenMemoryBlock(big, device="cuda")
         cpu = QwenMemoryBlock(big, device="cpu").float()
-        cpu.load_state_dict(
-            {name: value.float() for name, value in gpu.state_dict().items()}
-        )
+        cpu.load_state_dict({name: value.float() for name, value in gpu.state_dict().items()})
         length = 96
         hidden = torch.randn(length, big.hidden_size, dtype=torch.bfloat16).cuda()
         states = torch.randn(1, big.num_heads, big.head_dim, big.head_dim) * 0.1
@@ -265,9 +242,7 @@ class CrossBackendTests(PinnedHardwareTestCase):
             hidden.float().cpu(), cpu_states, lengths=[length], commit=True
         )
         torch.testing.assert_close(gpu_final.cpu(), cpu_final, rtol=2e-2, atol=2e-2)
-        torch.testing.assert_close(
-            gpu_read.float().cpu(), cpu_read, rtol=2e-2, atol=2e-2
-        )
+        torch.testing.assert_close(gpu_read.float().cpu(), cpu_read, rtol=2e-2, atol=2e-2)
 
     def test_reference_matches_triton_query(self):
         big = QwenMemoryConfig(
@@ -282,21 +257,15 @@ class CrossBackendTests(PinnedHardwareTestCase):
         torch.manual_seed(31)
         gpu = QwenMemoryBlock(big, device="cuda")
         cpu = QwenMemoryBlock(big, device="cpu").float()
-        cpu.load_state_dict(
-            {name: value.float() for name, value in gpu.state_dict().items()}
-        )
+        cpu.load_state_dict({name: value.float() for name, value in gpu.state_dict().items()})
         hidden = torch.randn(7, big.hidden_size, dtype=torch.bfloat16).cuda()
         states = torch.randn(1, big.num_heads, big.head_dim, big.head_dim) * 0.1
         gpu_read, final = gpu.packed(
             hidden, states.cuda(), lengths=[7], commit=False, write_states=states.cuda()
         )
         self.assertIsNone(final)
-        cpu_read, _ = cpu._reference_packed(
-            hidden.float().cpu(), states, lengths=[7], commit=False
-        )
-        torch.testing.assert_close(
-            gpu_read.float().cpu(), cpu_read, rtol=2e-2, atol=2e-2
-        )
+        cpu_read, _ = cpu._reference_packed(hidden.float().cpu(), states, lengths=[7], commit=False)
+        torch.testing.assert_close(gpu_read.float().cpu(), cpu_read, rtol=2e-2, atol=2e-2)
 
 
 if __name__ == "__main__":

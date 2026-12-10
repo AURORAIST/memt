@@ -19,7 +19,7 @@ from .core.runtime import GCReport, MemoryHandle, Runtime, RuntimeStats
 from .core.snapshot import Snapshot
 from .device.device_events import CompletedDeviceEvent, ManualDeviceEvent, TorchCudaEvent
 from .device.device_lease import DeviceLease
-from .device.device_pool import (
+from .device.pool import (
     BytearrayDeviceBackend,
     DeviceBuffer,
     DevicePool,

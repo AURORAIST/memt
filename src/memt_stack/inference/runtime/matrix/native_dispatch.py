@@ -11,7 +11,7 @@ from .native_window_authority import NativeWindowAuthority, native_scope
 
 class NativeDispatch:
     def __init__(self, coordinator, step, request, prepared, binding, sessions,
-                 *, write_operation=None):
+                 *, write_operation=None, pipeline_depth=1, retain_output=False):
         self.coordinator = coordinator
         self.step = step
         self.request = request
@@ -19,6 +19,8 @@ class NativeDispatch:
         self.binding = binding
         self.sessions = sessions
         self.write_operation = write_operation
+        self.pipeline_depth = pipeline_depth
+        self.retain_output = retain_output
         self._sequence = 0
         self.query_provider = None
 
@@ -68,11 +70,16 @@ class NativeDispatch:
     def authorize_update(self, writer, plan, coordinates):
         reader = self.step._readers[self.step._source]
         rt = self.step.pool.runtime
+        residency = rt.device_residency._residency_authority
+        if residency is not None:
+            residency.assert_tracked()
         cuda = rt.device_pool.device.startswith("cuda")
         counts = [0] * 8
+        input_versions = set()
         for coordinate in coordinates:
             tile = plan.tile(coordinate)
             inputs = sum(p.byte_length for p in tile.input_pages)
+            input_versions.update(p.page_version_id for p in tile.input_pages)
             output = tile.output_bytes
             work = (tile.output.size, inputs if cuda else 0, output if cuda else 0,
                     0 if cuda else inputs + output, 0, output, 0, 0)
@@ -84,6 +91,52 @@ class NativeDispatch:
             raise RuntimeError("Native update not selected")
         return NativeWindowAuthority(
             self.coordinator, op, revalidate=lambda candidate: candidate == op and self._revalidate(reader),
+            residency=residency, input_versions=input_versions,
+            pipeline_depth=self.pipeline_depth, retain_output=self.retain_output,
+        )
+
+    def group_operation(self, writer, plan, coordinates, sequence):
+        """Build one group-eligible native update Operation for a layer subset.
+
+        The caller must already have selected a GrantGroup with this Operation.
+        Work is the logical layer-summary cost used for deficit accounting; it
+        is not a physical byte claim.
+        """
+        reader = self.step._readers[self.step._source]
+        if not self._revalidate(reader):
+            raise RuntimeError("Native request binding is stale")
+        record = self.sessions.states.inspect(self.binding.handle)
+        cuda = self.step.pool.runtime.device_pool.device.startswith("cuda")
+        counts = [0] * 8
+        for coordinate in coordinates:
+            tile = plan.tile(coordinate)
+            inputs = sum(p.byte_length for p in tile.input_pages)
+            output = tile.output_bytes
+            work = (tile.output.size, inputs if cuda else 0, output if cuda else 0,
+                    0 if cuda else inputs + output, 0, output, 0, 0)
+            for i, n in enumerate(work):
+                counts[i] += n
+        owner = Owner(
+            record.tenant_id, self.request.session, str(self.prepared.incarnation),
+            writer.transaction.transaction_id, self.step.pool.runtime.runtime_id,
+            "native-update", str(self.binding.handle.state_id), self.request.rid,
+        )
+        return Operation(owner, f"{self.request.rid}:group:{sequence}",
+                         reader.snapshot.manifest_id, native_scope(coordinates),
+                         tuple(counts), sequence)
+
+    def group_authority(self, operation, group):
+        """Bind one selected group lane to a fresh WindowAuthority."""
+        reader = self.step._readers[self.step._source]
+        rt = self.step.pool.runtime
+        residency = rt.device_residency._residency_authority
+        if residency is not None:
+            residency.assert_tracked()
+        return NativeWindowAuthority(
+            self.coordinator, operation, group=group,
+            revalidate=lambda candidate: candidate == operation and self._revalidate(reader),
+            residency=residency, pipeline_depth=self.pipeline_depth,
+            retain_output=self.retain_output,
         )
 
     def query_head(self, reader, matrix_id, callback, stream):
@@ -96,9 +149,45 @@ class NativeDispatch:
         elements = head.rows * head.columns
         nbytes = 4 * elements
         cuda = rt.device_pool.device.startswith("cuda")
+        residency = rt.device_residency._residency_authority
+        if residency is not None:
+            from dataclasses import replace
+
+            from memt_stack.inference.runtime.tenancy import TenantQuotaError
+            from memt_stack.matrix_memory.errors import DeviceOutOfMemory
+
+            if not self._revalidate(reader):
+                raise RuntimeError("Native request binding is stale")
+            handle = backend._slot(reader.object_id).handle
+            with rt._metadata_lock:
+                version = handle._resolve_page_version(coordinate, reader.snapshot)
+            tenant = self.sessions.states.inspect(self.binding.handle).tenant_id
+            while True:
+                try:
+                    rt.device_residency.prefetch(version)
+                    cached = True
+                    break
+                except (TenantQuotaError, DeviceOutOfMemory) as exc:
+                    if not residency.reclaim_one(
+                        tenant, protect=(version.page_version_id,),
+                        own_only=isinstance(exc, TenantQuotaError),
+                    ):
+                        cached = False
+                        break
+            if cached:
+                op = self._operation(
+                    reader, (coordinate,), (elements, 0, 0, 0, 0, 0, 0, 0),
+                    provider="native-query-resident", transaction=f"query:{self.request.rid}",
+                )
+                op = replace(op, scope=version.page_version_id)
+                return residency.read(
+                    op, version, lambda view: callback(view.reshape(head.rows, head.columns)),
+                    stream=stream,
+                    revalidate=lambda candidate: candidate == op and self._revalidate(reader),
+                )
         if self.query_provider is None:
             self.query_provider = MatrixMemoryWindowProvider(
-                rt, self.coordinator, provider_id="native-query",
+                rt, self.coordinator, provider_id="native-query", residency=residency,
             )
         provider = self.query_provider
         op = self._operation(

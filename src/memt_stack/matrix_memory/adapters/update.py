@@ -8,8 +8,8 @@ from typing import Protocol, runtime_checkable
 
 from ..core.descriptor import MatrixDescriptor
 from ..execution.page_output_plan import PageOutputDecomposition
-from ..planning.tile_scratch import TileScratch
-from ..planning.update_compiler import UpdateSpec
+from ..planning.batch.tile_scratch import TileScratch
+from ..planning.update.update_compiler import UpdateSpec
 from .contract import OperatorDescriptor
 
 
@@ -43,9 +43,9 @@ class UpdateExecutionOptions:
         if type(self.protected_window) is not bool:
             raise ValueError("protected_window must be bool")
         if self.window_authority is not None and (
-            not self.protected_window or self.pipeline_depth != 1 or self.schedule != "fifo"
+            not self.protected_window or self.schedule != "fifo"
         ):
-            raise ValueError("coordinated window requires protected FIFO depth one")
+            raise ValueError("coordinated window requires protected FIFO execution")
         if self.protected_window and self.scratch is not None:
             raise ValueError("protected window does not support named scratch")
         if self.schedule not in ("fifo", "vabp", "ve-vabp"):

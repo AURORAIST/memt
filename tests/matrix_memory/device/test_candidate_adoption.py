@@ -1,12 +1,19 @@
 """R7.4 atomic post-publication Candidate adoption tests."""
-import unittest
+
 import tempfile
-from pathlib import Path
+import unittest
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 
-from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime, StorageConfig
+from memt_stack.matrix_memory import (
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+    StorageConfig,
+)
 
 
 def descriptor():
@@ -15,9 +22,7 @@ def descriptor():
 
 class CandidateAdoptionTests(unittest.TestCase):
     def setUp(self):
-        self.runtime = Runtime.open(
-            device="cpu", budget=ResourceBudget(device_bytes=64)
-        )
+        self.runtime = Runtime.open(device="cpu", budget=ResourceBudget(device_bytes=64))
         self.runtime.retain_backed_outputs = True
         self.initial = np.arange(4, dtype=np.float32)
         self.handle = self.runtime.create_matrix(descriptor(), self.initial)
@@ -64,11 +69,12 @@ class CandidateAdoptionTests(unittest.TestCase):
             record.receipt = replace(record.receipt, checksum="0" * 64)
             result = tx.commit()
             self.assertTrue(result.committed)
-            self.assertTrue(any(("checksum" in e or "revision" in e) for e in result.cleanup_errors))
+            self.assertTrue(
+                any(("checksum" in e or "revision" in e) for e in result.cleanup_errors)
+            )
         self.assertEqual(manager.stats().retained_candidate_count, 0)
         self.assertEqual(manager.stats().resident_bytes, 0)
         np.testing.assert_array_equal(self.handle.read(), np.full(4, 7, dtype=np.float32))
-
 
     def test_same_coordinate_rewrite_invalidates_even_identical_bytes(self):
         from memt_stack.matrix_memory import Region
@@ -154,9 +160,7 @@ class CandidateAdoptionTests(unittest.TestCase):
                 self.assertGreater(recovered.recovery_report.replayed_records, 0)
                 restored = recovered.open_matrix(object_id)
                 np.testing.assert_array_equal(restored.read(), expected)
-                self.assertEqual(
-                    recovered.device_residency.stats().retained_candidate_count, 0
-                )
+                self.assertEqual(recovered.device_residency.stats().retained_candidate_count, 0)
             finally:
                 recovered.close(wait=True)
 
@@ -208,12 +212,8 @@ class CandidateAdoptionTests(unittest.TestCase):
             )
             try:
                 self.assertGreater(recovered.recovery_report.replayed_records, 0)
-                np.testing.assert_array_equal(
-                    recovered.open_matrix(object_id).read(), expected
-                )
-                self.assertEqual(
-                    recovered.device_residency.stats().retained_candidate_count, 0
-                )
+                np.testing.assert_array_equal(recovered.open_matrix(object_id).read(), expected)
+                self.assertEqual(recovered.device_residency.stats().retained_candidate_count, 0)
             finally:
                 recovered.close(wait=True)
 

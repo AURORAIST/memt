@@ -36,9 +36,7 @@ class HostWriteTransitionTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             complete_write(record, operation)
         with self.assertRaises(SessionError):
-            complete_host_write(
-                record, replace(operation, sequence=99), has_memory=True
-            )
+            complete_host_write(record, replace(operation, sequence=99), has_memory=True)
         self.assertEqual(record.content_version, 5)
         complete_host_write(record, operation, has_memory=False)
         self.assertEqual(

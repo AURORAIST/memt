@@ -10,18 +10,23 @@ from memt_stack.matrix_memory import (
     Runtime,
     SumReducer,
 )
+from memt_stack.matrix_memory.adapters.contract import (
+    MemoryDescriptor,
+    NumericalPolicy,
+    OperatorDescriptor,
+    ResourceProfile,
+)
 from memt_stack.matrix_memory.adapters.reference import ReferenceAdapter
-from memt_stack.matrix_memory.adapters.contract import MemoryDescriptor, NumericalPolicy, OperatorDescriptor, ResourceProfile
 from memt_stack.matrix_memory.core.region import Region
-from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
-from memt_stack.matrix_memory.planning.update_compiler import UpdateSpec
 from memt_stack.matrix_memory.errors import StreamingPlanError
+from memt_stack.matrix_memory.execution.page_output_plan import ReadRegion
 from memt_stack.matrix_memory.planning import (
     BatchExecutionError,
     BatchSpec,
     TaskSpec,
     execute_batch,
 )
+from memt_stack.matrix_memory.planning.update.update_compiler import UpdateSpec
 
 
 def open_cpu():
@@ -80,19 +85,26 @@ class _UpdateContract:
     def describe(self, handle):
         d = handle.descriptor()
         return MemoryDescriptor(
-            name="test.update", dtype=d.dtype, shape=d.shape,
+            name="test.update",
+            dtype=d.dtype,
+            shape=d.shape,
             page_shape_candidates=(d.page_shape,),
             update_modes=frozenset({"overwrite"}),
         )
 
     def operators(self):
-        return (OperatorDescriptor(
-            name="test.increment", kind="update", input_count=1,
-            factory=_IncrementUpdate,
-            decomposition=object(), numerical=NumericalPolicy(),
-            resource=ResourceProfile(lambda shape: 0, 1 << 20),
-            reference=lambda inputs: inputs[0] + 1,
-        ),)
+        return (
+            OperatorDescriptor(
+                name="test.increment",
+                kind="update",
+                input_count=1,
+                factory=_IncrementUpdate,
+                decomposition=object(),
+                numerical=NumericalPolicy(),
+                resource=ResourceProfile(lambda shape: 0, 1 << 20),
+                reference=lambda inputs: inputs[0] + 1,
+            ),
+        )
 
 
 class VABPBatchExecutorTests(unittest.TestCase):
@@ -101,38 +113,51 @@ class VABPBatchExecutorTests(unittest.TestCase):
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
             contract = _UpdateContract()
-            batch = BatchSpec((
-                TaskSpec(
-                    "pre-update", "map", (handle,), AffineOperation(1, 5),
-                    destination=handle,
-                ),
-                TaskSpec.from_adapter(
-                    "dynamic-increment", contract, "test.increment", (),
-                    destination=handle, after=("pre-update",),
-                    read_mode="after_dependencies",
-                ),
-                TaskSpec(
-                    "verify", "reduce", (handle,), SumReducer(),
-                    after=("dynamic-increment",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "pre-update",
+                        "map",
+                        (handle,),
+                        AffineOperation(1, 5),
+                        destination=handle,
+                    ),
+                    TaskSpec.from_adapter(
+                        "dynamic-increment",
+                        contract,
+                        "test.increment",
+                        (),
+                        destination=handle,
+                        after=("pre-update",),
+                        read_mode="after_dependencies",
+                    ),
+                    TaskSpec(
+                        "verify",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("dynamic-increment",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             result = execute_batch(runtime, batch)
             expected = data + 6
             np.testing.assert_array_equal(handle.read(), expected)
             self.assertEqual(result.results["verify"].value, float(expected.sum()))
-            self.assertEqual(result.committed_task_ids,
-                             ("pre-update", "dynamic-increment"))
+            self.assertEqual(result.committed_task_ids, ("pre-update", "dynamic-increment"))
             self.assertEqual(runtime.stats().active_snapshot_count, 0)
 
     def test_read_only_batch_uses_shared_snapshot_and_releases_it(self):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec("sum-a", "reduce", (handle,), SumReducer()),
-                TaskSpec("sum-b", "reduce", (handle,), SumReducer()),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("sum-a", "reduce", (handle,), SumReducer()),
+                    TaskSpec("sum-b", "reduce", (handle,), SumReducer()),
+                )
+            )
 
             result = execute_batch(runtime, batch)
 
@@ -148,23 +173,25 @@ class VABPBatchExecutorTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "scale",
-                    "map",
-                    (handle,),
-                    AffineOperation(2, 1),
-                    destination=handle,
-                ),
-                TaskSpec(
-                    "sum-updated",
-                    "reduce",
-                    (handle,),
-                    SumReducer(),
-                    after=("scale",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "scale",
+                        "map",
+                        (handle,),
+                        AffineOperation(2, 1),
+                        destination=handle,
+                    ),
+                    TaskSpec(
+                        "sum-updated",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("scale",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
 
             result = execute_batch(runtime, batch)
             expected = data * 2 + 1
@@ -178,32 +205,34 @@ class VABPBatchExecutorTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "first-update",
-                    "map",
-                    (handle,),
-                    AffineOperation(2, 0),
-                    destination=handle,
-                ),
-                TaskSpec(
-                    "second-update",
-                    "map",
-                    (handle,),
-                    AffineOperation(1, 3),
-                    destination=handle,
-                    after=("first-update",),
-                    read_mode="after_dependencies",
-                ),
-                TaskSpec(
-                    "final-sum",
-                    "reduce",
-                    (handle,),
-                    SumReducer(),
-                    after=("second-update",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "first-update",
+                        "map",
+                        (handle,),
+                        AffineOperation(2, 0),
+                        destination=handle,
+                    ),
+                    TaskSpec(
+                        "second-update",
+                        "map",
+                        (handle,),
+                        AffineOperation(1, 3),
+                        destination=handle,
+                        after=("first-update",),
+                        read_mode="after_dependencies",
+                    ),
+                    TaskSpec(
+                        "final-sum",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("second-update",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
 
             result = execute_batch(runtime, batch)
             expected = data * 2 + 3
@@ -220,23 +249,25 @@ class VABPBatchExecutorTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "committed-update",
-                    "map",
-                    (handle,),
-                    AffineOperation(1, 5),
-                    destination=handle,
-                ),
-                TaskSpec(
-                    "broken-read",
-                    "reduce",
-                    (handle,),
-                    BrokenReducer(),
-                    after=("committed-update",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "committed-update",
+                        "map",
+                        (handle,),
+                        AffineOperation(1, 5),
+                        destination=handle,
+                    ),
+                    TaskSpec(
+                        "broken-read",
+                        "reduce",
+                        (handle,),
+                        BrokenReducer(),
+                        after=("committed-update",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
 
             with self.assertRaises(BatchExecutionError) as caught:
                 execute_batch(runtime, batch)
@@ -254,23 +285,25 @@ class VABPBatchExecutorTests(unittest.TestCase):
             handle = runtime.create_matrix(descriptor(), data)
             adapter = ReferenceAdapter()
             contract = adapter.open(handle)
-            batch = BatchSpec((
-                TaskSpec.from_adapter(
-                    "adapter-affine",
-                    contract,
-                    "reference.affine",
-                    (handle,),
-                    destination=handle,
-                ),
-                TaskSpec.from_adapter(
-                    "adapter-sum",
-                    contract,
-                    "reference.sum",
-                    (handle,),
-                    after=("adapter-affine",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec.from_adapter(
+                        "adapter-affine",
+                        contract,
+                        "reference.affine",
+                        (handle,),
+                        destination=handle,
+                    ),
+                    TaskSpec.from_adapter(
+                        "adapter-sum",
+                        contract,
+                        "reference.sum",
+                        (handle,),
+                        after=("adapter-affine",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
 
             result = execute_batch(runtime, batch)
             expected = data * 2 + 1
@@ -299,12 +332,14 @@ class VABPBatchExecutorTests(unittest.TestCase):
         with Runtime.open(device="cpu", budget=budget) as runtime:
             matrix_a = runtime.create_matrix(descriptor(), data_a)
             matrix_b = runtime.create_matrix(descriptor(), data_b)
-            batch = BatchSpec((
-                TaskSpec("a1", "reduce", (matrix_a,), SumReducer()),
-                TaskSpec("b1", "reduce", (matrix_b,), SumReducer()),
-                TaskSpec("a2", "reduce", (matrix_a,), SumReducer()),
-                TaskSpec("b2", "reduce", (matrix_b,), SumReducer()),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("a1", "reduce", (matrix_a,), SumReducer()),
+                    TaskSpec("b1", "reduce", (matrix_b,), SumReducer()),
+                    TaskSpec("a2", "reduce", (matrix_a,), SumReducer()),
+                    TaskSpec("b2", "reduce", (matrix_b,), SumReducer()),
+                )
+            )
 
             result = execute_batch(runtime, batch)
 
@@ -335,22 +370,24 @@ class VABPBatchExecutorTests(unittest.TestCase):
             source = runtime.create_matrix(descriptor(), data)
             destination_a = runtime.create_matrix(descriptor(), zeros)
             destination_b = runtime.create_matrix(descriptor(), zeros)
-            batch = BatchSpec((
-                TaskSpec(
-                    "a",
-                    "map",
-                    (source,),
-                    AffineOperation(1, 1),
-                    destination=destination_a,
-                ),
-                TaskSpec(
-                    "b",
-                    "map",
-                    (source,),
-                    AffineOperation(1, 2),
-                    destination=destination_b,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "a",
+                        "map",
+                        (source,),
+                        AffineOperation(1, 1),
+                        destination=destination_a,
+                    ),
+                    TaskSpec(
+                        "b",
+                        "map",
+                        (source,),
+                        AffineOperation(1, 2),
+                        destination=destination_b,
+                    ),
+                )
+            )
 
             result = execute_batch(runtime, batch)
 
@@ -381,22 +418,24 @@ class VABPBatchExecutorTests(unittest.TestCase):
             large_data = np.arange(1024, dtype=np.float32).reshape(32, 32)
             small = runtime.create_matrix(small_desc, small_data)
             large = runtime.create_matrix(large_desc, large_data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "small-update",
-                    "map",
-                    (small,),
-                    AffineOperation(1, 2),
-                    destination=small,
-                ),
-                TaskSpec(
-                    "large-update",
-                    "map",
-                    (large,),
-                    AffineOperation(1, 2),
-                    destination=large,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "small-update",
+                        "map",
+                        (small,),
+                        AffineOperation(1, 2),
+                        destination=small,
+                    ),
+                    TaskSpec(
+                        "large-update",
+                        "map",
+                        (large,),
+                        AffineOperation(1, 2),
+                        destination=large,
+                    ),
+                )
+            )
 
             with self.assertRaises(StreamingPlanError):
                 execute_batch(runtime, batch)
@@ -409,22 +448,24 @@ class VABPBatchExecutorTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "first",
-                    "map",
-                    (handle,),
-                    AffineOperation(2, 0),
-                    destination=handle,
-                ),
-                TaskSpec(
-                    "stale-second",
-                    "map",
-                    (handle,),
-                    AffineOperation(1, 3),
-                    destination=handle,
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "first",
+                        "map",
+                        (handle,),
+                        AffineOperation(2, 0),
+                        destination=handle,
+                    ),
+                    TaskSpec(
+                        "stale-second",
+                        "map",
+                        (handle,),
+                        AffineOperation(1, 3),
+                        destination=handle,
+                    ),
+                )
+            )
 
             with self.assertRaisesRegex(ValueError, "after_dependencies"):
                 execute_batch(runtime, batch)

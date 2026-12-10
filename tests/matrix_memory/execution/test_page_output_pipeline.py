@@ -1,11 +1,16 @@
 """Bounded two-slot scheduling and transaction semantics on CPU test backend."""
+
 import unittest
+
 import numpy as np
 
 from memt_stack.matrix_memory import LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime
-from memt_stack.matrix_memory.errors import StreamingPlanError
-from memt_stack.matrix_memory.execution.page_output_plan import BoundSource, PageOutputPlan, ReadRegion
 from memt_stack.matrix_memory.execution.page_output_pipeline import execute_page_output_pipeline
+from memt_stack.matrix_memory.execution.page_output_plan import (
+    BoundSource,
+    PageOutputPlan,
+    ReadRegion,
+)
 
 
 class Policy:
@@ -27,11 +32,13 @@ class PipelineTests(unittest.TestCase):
             handle = rt.create_matrix(desc, initial)
             with handle.snapshot() as old, handle.begin_transaction() as tx:
                 plan = PageOutputPlan(rt, (BoundSource(handle, tx.base_snapshot),), desc, Policy())
+
                 def kernel(inputs, out, scratch, tile, stream):
                     self.assertFalse(inputs.pages[0].flags.writeable)
                     with self.assertRaisesRegex(RuntimeError, "active device pipeline"):
                         tx.commit()
                     np.add(inputs.pages[0], 10, out=out)
+
                 report = execute_page_output_pipeline(tx, plan, kernel, coordinates=((0,), (2,)))
                 self.assertEqual(report.depth, 2)
                 self.assertEqual(report.tile_count, 2)
@@ -56,9 +63,7 @@ class PipelineTests(unittest.TestCase):
                 def kernel(inputs, out, scratch, tile, stream):
                     np.add(inputs.pages[0], 10, out=out)
 
-                report = execute_page_output_pipeline(
-                    tx, plan, kernel, coordinates=((0,), (2,))
-                )
+                report = execute_page_output_pipeline(tx, plan, kernel, coordinates=((0,), (2,)))
                 self.assertEqual(report.depth, 2)
                 retained = {
                     key.coordinate: (record.buffer.allocation_id, record.buffer.generation)
@@ -103,9 +108,7 @@ class PipelineTests(unittest.TestCase):
                         raise ValueError("injected later Flight failure")
 
                 with self.assertRaisesRegex(ValueError, "later Flight"):
-                    execute_page_output_pipeline(
-                        tx, plan, kernel, coordinates=((0,), (1,), (2,))
-                    )
+                    execute_page_output_pipeline(tx, plan, kernel, coordinates=((0,), (1,), (2,)))
                 self.assertEqual(manager.stats().retained_candidate_count, 1)
                 tx.rollback()
                 self.assertEqual(manager.stats().retained_candidate_count, 0)
@@ -144,10 +147,12 @@ class PipelineTests(unittest.TestCase):
             handle = rt.create_matrix(desc, initial)
             with handle.begin_transaction() as tx:
                 plan = PageOutputPlan(rt, (BoundSource(handle, tx.base_snapshot),), desc, Policy())
+
                 def kernel(inputs, out, scratch, tile, stream):
                     out.fill(7)
                     if tile.coordinate == (2,):
                         raise ValueError("injected kernel failure")
+
                 execute_page_output_pipeline(tx, plan, kernel, coordinates=((0,),))
                 with self.assertRaisesRegex(ValueError, "injected"):
                     execute_page_output_pipeline(tx, plan, kernel, coordinates=((1,), (2,)))

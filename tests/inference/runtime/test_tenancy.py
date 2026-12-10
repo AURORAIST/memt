@@ -55,9 +55,7 @@ class TenantIdentityTests(unittest.TestCase):
         self.assertEqual(self.pool.tenant_for_session("session-a"), "alpha")
         self.assertEqual(self.pool.tenant_for_request("request-b"), "beta")
         self.assertEqual(self.pool.tenant_for_request("unknown"), self.pool.default_tenant)
-        self.assertEqual(
-            self.pool.tenant_for_session("unmapped"), self.pool.default_tenant
-        )
+        self.assertEqual(self.pool.tenant_for_session("unmapped"), self.pool.default_tenant)
         with self.assertRaisesRegex(TenantQuotaError, "unknown tenant"):
             self.pool.bind_request("request-c", "gamma")
 
@@ -75,12 +73,8 @@ class TenantIdentityTests(unittest.TestCase):
         self.ledger.record_copy("cost-b", "b1", 8)
         self.ledger.record_scratch_peak("cost-b", "b1", 64)
         snapshot = self.ledger.snapshot()
-        self.assertEqual(
-            snapshot["by_tenant"]["alpha"]["logical_hbm_byte_seconds"], 200.0
-        )
-        self.assertEqual(
-            snapshot["by_tenant"]["beta"]["logical_hbm_byte_seconds"], 200.0
-        )
+        self.assertEqual(snapshot["by_tenant"]["alpha"]["logical_hbm_byte_seconds"], 200.0)
+        self.assertEqual(snapshot["by_tenant"]["beta"]["logical_hbm_byte_seconds"], 200.0)
         self.assertEqual(snapshot["by_tenant"]["alpha"]["copied_bytes"], 16)
         self.assertEqual(snapshot["by_tenant"]["beta"]["scratch_peak_bytes"], 64)
         self.assertEqual(snapshot["by_tenant"]["alpha"]["peak_bytes"], 100)
@@ -95,10 +89,7 @@ class TenantIdentityTests(unittest.TestCase):
             "scratch_peak_bytes",
         ):
             self.assertEqual(
-                sum(
-                    record[field_name]
-                    for record in snapshot["by_tenant"].values()
-                ),
+                sum(record[field_name] for record in snapshot["by_tenant"].values()),
                 snapshot["totals"][field_name],
             )
 
@@ -148,7 +139,9 @@ class ReservationAndBorrowTests(unittest.TestCase):
 
     def test_expired_borrow_blocks_only_new_borrows(self):
         quota = TenantQuota(
-            "slow", ((Resource.HBM, 200),), borrow_limit_bytes=100,
+            "slow",
+            ((Resource.HBM, 200),),
+            borrow_limit_bytes=100,
             borrow_timeout_seconds=5.0,
         )
         with self.assertRaises(ValueError):
@@ -204,9 +197,7 @@ class AgingTests(unittest.TestCase):
         for index in range(2):
             pool.touch(f"hot-{index}")  # hot tenant keeps using its states
         evicted = pool.age(idle_timeout=5.0)
-        self.assertEqual(
-            evicted, ("cold-0", "cold-1", "cold-2", "cold-3")
-        )
+        self.assertEqual(evicted, ("cold-0", "cold-1", "cold-2", "cold-3"))
         self.assertEqual(
             pool.snapshot()["sessions"],
             {"hot-0": "hot", "hot-1": "hot"},
@@ -228,11 +219,7 @@ class BudgetBackpressureTests(unittest.TestCase):
     def test_host_budget_is_enforced_before_allocation(self):
         pool = TenantPool(
             {Resource.HOST: 100},
-            quotas=[
-                TenantQuota(
-                    "service", ((Resource.HOST, 50),), borrow_limit_bytes=100
-                )
-            ],
+            quotas=[TenantQuota("service", ((Resource.HOST, 50),), borrow_limit_bytes=100)],
             clock=self.clock,
         )
         held = pool.admit("service", {Resource.HOST: 80})
@@ -288,9 +275,7 @@ class BudgetBackpressureTests(unittest.TestCase):
         pool.bind_object("scratch-owner", "service")
         with mock.patch.object(pages, "fence", side_effect=RuntimeError("fence lost")):
             with self.assertRaisesRegex(RuntimeError, "fence lost"):
-                with pages.scratch(
-                    (2, 2), attribution=("scratch-owner", "scratch-request")
-                ):
+                with pages.scratch((2, 2), attribution=("scratch-owner", "scratch-request")):
                     pass
         runtime.sync_quarantine()
         usage = pool.snapshot()["by_tenant"]["service"]
@@ -316,9 +301,7 @@ class BudgetBackpressureTests(unittest.TestCase):
         runtime.segments.create("x", adapter.contract, {"matrix": torch.zeros(2, 2)})
         runtime.segments.create("y", adapter.contract, {"matrix": torch.zeros(2, 2)})
         region = adapter.contract.matrices[0].region
-        step = MatrixStep(
-            runtime, AccessPlan((region,), (region,)), request_id="read-req"
-        )
+        step = MatrixStep(runtime, AccessPlan((region,), (region,)), request_id="read-req")
         try:
             step.add_writer(
                 "x",
@@ -467,9 +450,7 @@ class TenantConfigWiringTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "exceed the shared budget"):
             _tenant_pool(config)
-        self.assertIsNone(
-            _tenant_pool(RuntimeConfig())
-        )
+        self.assertIsNone(_tenant_pool(RuntimeConfig()))
 
 
 class CompetitionScenarioTests(unittest.TestCase):

@@ -48,15 +48,11 @@ class ResidencyConfigTests(unittest.TestCase):
             nnodes=1,
             disable_overlap_schedule=True,
             max_running_requests=1,
-            cuda_graph_config={
-                name: {"backend": "disabled"} for name in ("prefill", "decode")
-            },
+            cuda_graph_config={name: {"backend": "disabled"} for name in ("prefill", "decode")},
         )
 
     def test_old_checkpoint_fields_preserve_gpu_only_defaults(self):
-        old = dict(
-            max_sessions_per_rank=4, max_inflight_commits_per_rank=2, min_kv_tokens=1
-        )
+        old = dict(max_sessions_per_rank=4, max_inflight_commits_per_rank=2, min_kv_tokens=1)
         config = RuntimeConfig.from_hf_config({"memt_runtime": old})
         self.assertEqual(gpu_slot_capacity(config), 6)
         self.assertEqual(config.host_state_capacity, 0)
@@ -80,9 +76,7 @@ class ResidencyConfigTests(unittest.TestCase):
                 validate_residency_server(args, paged)
 
     def test_materialized_report_handles_overprovisioned_and_serialized_pools(self):
-        self.assertEqual(
-            materialized_state_capacity(RuntimeConfig(gpu_state_slots=8)), 1
-        )
+        self.assertEqual(materialized_state_capacity(RuntimeConfig(gpu_state_slots=8)), 1)
         self.assertEqual(
             materialized_state_capacity(
                 RuntimeConfig(
@@ -174,17 +168,13 @@ class ResidencyConfigTests(unittest.TestCase):
             replace(config, gpu_state_slots=1)
 
     def test_host_capacity_covers_materialized_not_logical_sessions(self):
-        config = replace(
-            self.config(), max_sessions_per_rank=1000, host_state_capacity=8
-        )
+        config = replace(self.config(), max_sessions_per_rank=1000, host_state_capacity=8)
         self.assertEqual(materialized_state_capacity(config), 6)
         self.assertEqual(gpu_slot_capacity(config), 2)
 
     def test_first_commit_requires_two_slots_and_batches_reserve_destinations(self):
         with self.assertRaisesRegex(ValueError, "at least two"):
-            validate_residency_server(
-                self.args(), replace(self.config(), gpu_state_slots=1)
-            )
+            validate_residency_server(self.args(), replace(self.config(), gpu_state_slots=1))
         for slots, commits, allowed in ((2, 2, 1), (3, 1, 2), (4, 2, 2), (5, 1, 4)):
             cfg = replace(
                 self.config(),

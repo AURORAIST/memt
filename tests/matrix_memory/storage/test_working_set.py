@@ -106,9 +106,7 @@ class BoundedWorkingSetTests(unittest.TestCase):
         source = np.zeros((10, 10), dtype=np.int64)
         runtime = Runtime(working_set_bytes=32)  # two 2x2 int64 Pages
         try:
-            handle = runtime.create_matrix(
-                descriptor(source.shape, (2, 2), "int64"), source
-            )
+            handle = runtime.create_matrix(descriptor(source.shape, (2, 2), "int64"), source)
             expected = source.copy()
             patch = np.arange(36, dtype=np.int64).reshape(6, 6) + 100
             expected[1:7, 1:7] = patch
@@ -172,9 +170,7 @@ class BoundedWorkingSetTests(unittest.TestCase):
 
     def test_runtime_close_removes_temporary_backing_files(self):
         runtime = Runtime(working_set_bytes=16)
-        runtime.create_matrix(
-            descriptor((4, 4), (2, 2)), np.ones((4, 4), dtype=np.float32)
-        )
+        runtime.create_matrix(descriptor((4, 4), (2, 2)), np.ones((4, 4), dtype=np.float32))
         backing_dir = runtime.disk_store.directory
         self.assertTrue(backing_dir.exists())
         runtime.close()
@@ -202,21 +198,21 @@ class BoundedWorkingSetTests(unittest.TestCase):
         runtime = Runtime(working_set_bytes=16)
         try:
             handle = runtime.create_matrix(descriptor(source.shape, (2, 2)), source)
-            page_version_id = next(iter(
-                runtime.manifest_store.get_segment(
-                    runtime.manifest_store.get_manifest(
-                        runtime.object_store.get(handle.object_id).published_manifest_id
-                    ).segment_version_id
-                ).page_map.entries
-            ))[1]
+            page_version_id = next(
+                iter(
+                    runtime.manifest_store.get_segment(
+                        runtime.manifest_store.get_manifest(
+                            runtime.object_store.get(handle.object_id).published_manifest_id
+                        ).segment_version_id
+                    ).page_map.entries
+                )
+            )[1]
             replica = runtime.host_store.catalog.find_valid_host_replica(page_version_id)
             runtime.host_store.invalidate_replica(replica.replica_id)
             np.testing.assert_array_equal(handle.read(), source)
             self.assertEqual(runtime.stats().cache_recovery_count, 1)
         finally:
             runtime.close()
-
-
 
     def test_lru_hit_refreshes_recency_before_the_next_eviction(self):
         source = np.arange(12, dtype=np.float32).reshape(2, 6)
@@ -226,17 +222,11 @@ class BoundedWorkingSetTests(unittest.TestCase):
             # Creation leaves logical Pages 1 and 2 resident.
             self.assertEqual(runtime.stats().resident_page_count, 2)
             # Touch Page 1, then Page 0. Page 2 should be the eviction victim.
-            np.testing.assert_array_equal(
-                handle.read(Region((0, 2), (2, 4))), source[:, 2:4]
-            )
-            np.testing.assert_array_equal(
-                handle.read(Region((0, 0), (2, 2))), source[:, 0:2]
-            )
+            np.testing.assert_array_equal(handle.read(Region((0, 2), (2, 4))), source[:, 2:4])
+            np.testing.assert_array_equal(handle.read(Region((0, 0), (2, 2))), source[:, 0:2])
             before = runtime.stats()
             # Page 1 must still be resident because its hit refreshed recency.
-            np.testing.assert_array_equal(
-                handle.read(Region((0, 2), (2, 4))), source[:, 2:4]
-            )
+            np.testing.assert_array_equal(handle.read(Region((0, 2), (2, 4))), source[:, 2:4])
             after = runtime.stats()
             self.assertEqual(after.eviction_count, before.eviction_count)
             self.assertGreaterEqual(after.cache_hit_count, 2)
@@ -264,8 +254,7 @@ class BoundedWorkingSetTests(unittest.TestCase):
 
             for region, result in zip(regions, results):
                 slices = tuple(
-                    slice(start, stop)
-                    for start, stop in zip(region.starts, region.stops)
+                    slice(start, stop) for start, stop in zip(region.starts, region.stops)
                 )
                 np.testing.assert_array_equal(result, source[slices])
             self.assertLessEqual(runtime.stats().host_bytes, 16)
@@ -288,9 +277,7 @@ class BoundedWorkingSetTests(unittest.TestCase):
                 tx2.commit()
             after_loser = runtime.stats()
             self.assertEqual(after_loser.disk_bytes, before_loser.disk_bytes)
-            self.assertEqual(
-                after_loser.disk_replica_count, before_loser.disk_replica_count
-            )
+            self.assertEqual(after_loser.disk_replica_count, before_loser.disk_replica_count)
             self.assertLessEqual(after_loser.host_bytes, 16)
         finally:
             runtime.close()
@@ -300,9 +287,7 @@ class BoundedWorkingSetTests(unittest.TestCase):
         appended = np.full((3, 4), 88, dtype=np.float32)
         runtime = Runtime(working_set_bytes=16)
         try:
-            handle = runtime.create_matrix(
-                descriptor(original.shape, (2, 2)), original
-            )
+            handle = runtime.create_matrix(descriptor(original.shape, (2, 2)), original)
             expected = np.concatenate([original, appended], axis=0)
             with handle.begin_transaction() as tx:
                 tx.append(axis=0, data=appended)
@@ -314,20 +299,20 @@ class BoundedWorkingSetTests(unittest.TestCase):
         finally:
             runtime.close()
 
-
-
     def test_missing_backing_file_is_reported_as_unavailable(self):
         source = np.ones((2, 2), dtype=np.float32)
         runtime = Runtime(working_set_bytes=0)
         try:
             handle = runtime.create_matrix(descriptor(source.shape, (2, 2)), source)
-            page_version_id = next(iter(
-                runtime.manifest_store.get_segment(
-                    runtime.manifest_store.get_manifest(
-                        runtime.object_store.get(handle.object_id).published_manifest_id
-                    ).segment_version_id
-                ).page_map.entries
-            ))[1]
+            page_version_id = next(
+                iter(
+                    runtime.manifest_store.get_segment(
+                        runtime.manifest_store.get_manifest(
+                            runtime.object_store.get(handle.object_id).published_manifest_id
+                        ).segment_version_id
+                    ).page_map.entries
+                )
+            )[1]
             runtime.disk_store._paths[page_version_id].unlink()
             with self.assertRaises(DataUnavailable):
                 handle.read()
@@ -339,19 +324,22 @@ class BoundedWorkingSetTests(unittest.TestCase):
         runtime = Runtime(working_set_bytes=0)
         try:
             handle = runtime.create_matrix(descriptor(source.shape, (2, 2)), source)
-            page_version_id = next(iter(
-                runtime.manifest_store.get_segment(
-                    runtime.manifest_store.get_manifest(
-                        runtime.object_store.get(handle.object_id).published_manifest_id
-                    ).segment_version_id
-                ).page_map.entries
-            ))[1]
+            page_version_id = next(
+                iter(
+                    runtime.manifest_store.get_segment(
+                        runtime.manifest_store.get_manifest(
+                            runtime.object_store.get(handle.object_id).published_manifest_id
+                        ).segment_version_id
+                    ).page_map.entries
+                )
+            )[1]
             path = runtime.disk_store._paths[page_version_id]
             with path.open("r+b") as file:
                 first = file.read(1)
                 file.seek(0)
                 file.write(bytes([first[0] ^ 0xFF]))
             from memt_stack.matrix_memory.errors import DataCorruption
+
             with self.assertRaises(DataCorruption):
                 handle.read()
         finally:

@@ -1,4 +1,5 @@
 """U1: managed pack payload reservations (not filesystem preallocation)."""
+
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -64,8 +65,7 @@ def test_legacy_append_cannot_steal_reserved_bytes(store):
 def test_standalone_page_cannot_steal_reserved_bytes(store):
     pack = store.new_pack()
     store.reserve_payload(pack, "a", 256)
-    page = PageVersion("page", PageKey("object", "segment", (0,)),
-                       0, Region.full((129,)), "uint8")
+    page = PageVersion("page", PageKey("object", "segment", (0,)), 0, Region.full((129,)), "uint8")
     with pytest.raises(ResourceBudgetExceeded):
         store.create_disk_replica(page, payload(129))
     counts(store, 0, 256)
@@ -147,7 +147,7 @@ class ShortWriter:
         return self.writer.closed
 
     def write(self, data):
-        return self.writer.write(data[:len(data) // 2])
+        return self.writer.write(data[: len(data) // 2])
 
     def truncate(self):
         if self.truncate_fails:
@@ -192,8 +192,9 @@ def test_compaction_cannot_steal_reserved_bytes(store):
     extent = store.append_to_pack(old, payload(64))
     store.append_to_pack(old, payload(64))
     store.seal_pack(old)
-    page = PageVersion("live", PageKey("object", "segment", (0,)),
-                       0, Region.full((64,)), "uint8", extent.checksum)
+    page = PageVersion(
+        "live", PageKey("object", "segment", (0,)), 0, Region.full((64,)), "uint8", extent.checksum
+    )
     store.adopt_extent(page, extent)
     store.release_pack(old)
     pending = store.new_pack()

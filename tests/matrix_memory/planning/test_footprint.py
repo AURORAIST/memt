@@ -2,9 +2,20 @@ import unittest
 
 import numpy as np
 
-from memt_stack.matrix_memory import AffineOperation, LayoutDescriptor, MatrixDescriptor, ResourceBudget, Runtime, SumReducer
+from memt_stack.matrix_memory import (
+    AffineOperation,
+    LayoutDescriptor,
+    MatrixDescriptor,
+    ResourceBudget,
+    Runtime,
+    SumReducer,
+)
 from memt_stack.matrix_memory.planning import (
-    BatchBindings, BatchSpec, TaskSpec, VABPPlanner, VersionAwareCostModel,
+    BatchBindings,
+    BatchSpec,
+    TaskSpec,
+    VABPPlanner,
+    VersionAwareCostModel,
 )
 
 
@@ -35,10 +46,12 @@ class VABPFootprintTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec("read-a", "reduce", (handle,), SumReducer()),
-                TaskSpec("read-b", "reduce", (handle,), SumReducer()),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("read-a", "reduce", (handle,), SumReducer()),
+                    TaskSpec("read-b", "reduce", (handle,), SumReducer()),
+                )
+            )
 
             with BatchBindings(runtime, batch) as bindings:
                 self.assertEqual(runtime.stats().active_snapshot_count, 1)
@@ -61,9 +74,7 @@ class VABPFootprintTests(unittest.TestCase):
                     transaction.commit()
 
                 runtime.collect_garbage()
-                updated = BatchSpec((
-                    TaskSpec("read-new", "reduce", (handle,), SumReducer()),
-                ))
+                updated = BatchSpec((TaskSpec("read-new", "reduce", (handle,), SumReducer()),))
                 with BatchBindings(runtime, updated) as new_bindings:
                     new_ids = {
                         page.page_version_id
@@ -72,7 +83,10 @@ class VABPFootprintTests(unittest.TestCase):
                     self.assertTrue(old_ids.isdisjoint(new_ids))
                     # The old admission Snapshot still pins the original versions.
                     self.assertEqual(
-                        {page.page_version_id for page in bindings.footprint_for("read-a").iter_pages()},
+                        {
+                            page.page_version_id
+                            for page in bindings.footprint_for("read-a").iter_pages()
+                        },
                         old_ids,
                     )
 
@@ -86,10 +100,12 @@ class VABPFootprintTests(unittest.TestCase):
                 page_version = handle._resolve_page_version((0, 0), snapshot)
                 runtime.device_residency.prefetch(page_version)
 
-            batch = BatchSpec((
-                TaskSpec("a", "reduce", (handle,), SumReducer()),
-                TaskSpec("b", "reduce", (handle,), SumReducer()),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec("a", "reduce", (handle,), SumReducer()),
+                    TaskSpec("b", "reduce", (handle,), SumReducer()),
+                )
+            )
             with BatchBindings(runtime, batch) as bindings:
                 model = VersionAwareCostModel(bindings)
                 report = VABPPlanner(cost=model).plan(batch)
@@ -102,23 +118,25 @@ class VABPFootprintTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as runtime:
             handle = runtime.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec(
-                    "writer",
-                    "map",
-                    (handle,),
-                    AffineOperation(1, 1),
-                    destination=handle,
-                ),
-                TaskSpec(
-                    "read-after-write",
-                    "reduce",
-                    (handle,),
-                    SumReducer(),
-                    after=("writer",),
-                    read_mode="after_dependencies",
-                ),
-            ))
+            batch = BatchSpec(
+                (
+                    TaskSpec(
+                        "writer",
+                        "map",
+                        (handle,),
+                        AffineOperation(1, 1),
+                        destination=handle,
+                    ),
+                    TaskSpec(
+                        "read-after-write",
+                        "reduce",
+                        (handle,),
+                        SumReducer(),
+                        after=("writer",),
+                        read_mode="after_dependencies",
+                    ),
+                )
+            )
             self.assertEqual(
                 VABPPlanner().plan(batch).order,
                 ("writer", "read-after-write"),
@@ -128,12 +146,12 @@ class VABPFootprintTests(unittest.TestCase):
                 self.assertTrue(footprint.deferred)
                 self.assertEqual(footprint.deferred_object_ids, (handle.object_id,))
                 self.assertIsNone(bindings.snapshot_for("read-after-write", handle))
-                with self.assertRaisesRegex(RuntimeError, "must be bound after predecessor commits"):
+                with self.assertRaisesRegex(
+                    RuntimeError, "must be bound after predecessor commits"
+                ):
                     tuple(footprint.iter_pages())
                 self.assertEqual(
-                    VersionAwareCostModel(bindings)(
-                        batch.by_id()["read-after-write"], frozenset()
-                    ),
+                    VersionAwareCostModel(bindings)(batch.by_id()["read-after-write"], frozenset()),
                     data.nbytes,
                 )
 
@@ -141,9 +159,7 @@ class VABPFootprintTests(unittest.TestCase):
         data = np.arange(16, dtype=np.float32).reshape(4, 4)
         with open_cpu() as first, open_cpu() as second:
             foreign = second.create_matrix(descriptor(), data)
-            batch = BatchSpec((
-                TaskSpec("foreign", "reduce", (foreign,), SumReducer()),
-            ))
+            batch = BatchSpec((TaskSpec("foreign", "reduce", (foreign,), SumReducer()),))
             with self.assertRaisesRegex(ValueError, "belong to the bound Runtime"):
                 BatchBindings(first, batch)
 

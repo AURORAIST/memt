@@ -30,9 +30,7 @@ class ResidencyAdmissionTests(ResidencyCudaTestCase):
             lease = self.manager.acquire([ResidencyRequest(third)])
             writeback.assert_not_called()
         self.release(lease)
-        self.assertEqual(
-            residency_status(self.registry.inspect(second)), ResidencyStatus.HOST_ONLY
-        )
+        self.assertEqual(residency_status(self.registry.inspect(second)), ResidencyStatus.HOST_ONLY)
         new = self.registry.inspect(third).gpu_slot
         self.assertEqual(new.slot_id, old.slot_id)
         self.assertGreater(new.generation, old.generation)
@@ -55,14 +53,10 @@ class ResidencyAdmissionTests(ResidencyCudaTestCase):
     def test_admission_waits_for_every_required_h2d_before_returning_bindings(self):
         first, second = self.host_state(4), self.host_state(8)
         self.assertIsNone(
-            self.manager.try_acquire(
-                [ResidencyRequest(second), ResidencyRequest(first)]
-            )
+            self.manager.try_acquire([ResidencyRequest(second), ResidencyRequest(first)])
         )
         self.assertFalse(self.manager.pins._active)
-        lease = self.manager.acquire(
-            [ResidencyRequest(second), ResidencyRequest(first)]
-        )
+        lease = self.manager.acquire([ResidencyRequest(second), ResidencyRequest(first)])
         self.assertEqual([state.handle for state in lease.states], [second, first])
         for state, expected in zip(lease.states, (8, 4), strict=True):
             for tensor in self.gpu.storage.values():
@@ -83,17 +77,13 @@ class ResidencyAdmissionTests(ResidencyCudaTestCase):
 
         with patch.object(engine, "submit_h2d", side_effect=submit):
             with self.assertRaisesRegex(RuntimeError, "second H2D"):
-                self.manager.acquire(
-                    [ResidencyRequest(first), ResidencyRequest(second)]
-                )
+                self.manager.acquire([ResidencyRequest(first), ResidencyRequest(second)])
         self.assertEqual(self.gpu.free_slots, 1)
         self.assertIn(first, self.manager.migration.pending)
         self.assertNotIn(second, self.manager.migration.pending)
         self.assertFalse(self.manager.pins._active)
         self.assertIsNone(self.registry.inspect(second).gpu_slot)
-        lease = self.manager.acquire(
-            [ResidencyRequest(first), ResidencyRequest(second)]
-        )
+        lease = self.manager.acquire([ResidencyRequest(first), ResidencyRequest(second)])
         for state, expected in zip(lease.states, (4, 8), strict=True):
             for tensor in self.gpu.storage.values():
                 self.assertTrue(torch.all(tensor[state.physical.slot_id] == expected))
@@ -115,9 +105,7 @@ class SingleSlotResidencyTests(ResidencyCudaTestCase):
         self.release(lease)
         first_record = self.registry.inspect(first)
         self.assertEqual(residency_status(first_record), ResidencyStatus.HOST_ONLY)
-        self.assertEqual(
-            (first_record.content_version, first_record.host_version), (2, 2)
-        )
+        self.assertEqual((first_record.content_version, first_record.host_version), (2, 2))
         for tensor in self.host.storage.values():
             self.assertTrue(torch.all(tensor[first_record.host_slot.slot_id] == 9))
         restored = self.manager.acquire([ResidencyRequest(first)])

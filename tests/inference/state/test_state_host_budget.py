@@ -71,9 +71,7 @@ class HostBudgetTests(unittest.TestCase):
 
     def test_host_memory_observation_reports_memlock_diagnostically(self):
         with (
-            patch(
-                "psutil.virtual_memory", return_value=SimpleNamespace(available=12345)
-            ),
+            patch("psutil.virtual_memory", return_value=SimpleNamespace(available=12345)),
             patch("resource.getrlimit", return_value=(0, 4096)),
         ):
             self.assertEqual(observe_host_memory(), HostMemorySnapshot(12345, 0, 4096))
