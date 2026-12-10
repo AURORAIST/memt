@@ -198,6 +198,25 @@ Slot 状态机：
 
 代码与断言已提交；尚未执行本地测试，CI / 真实 CUDA 验收待完成。
 
+### U4.7-E 实验入口（首轮）
+
+新增 `scripts/bench/u47_cuda_replay.sh`，直接调用生产 `NativeGroupExecutor` 集成测试，而不是只运行独立的合成 memcpy/kernel microbenchmark：
+
+- CUDA 参数矩阵覆盖 FIFO / VABP / VE-VABP、成功 / Kernel 故障、冷输入 / Resident warm 输入。
+- 成功路径检查双事务结果、`max_pending == 2`、实际传输字节、Resident Hit、Candidate 和独立 Commit。
+- 故障路径检查 Group UNKNOWN、物理资源 quarantine 和事务回滚。
+- 随后用 Nsight Systems 对双事务 FIFO 成功路径采集 CUDA API、Memcpy、Kernel、NVTX 和 Graph Node 时间线，并导出 SQLite。
+
+在具备 CUDA、PyTorch、pytest、Nsight Systems 的目标 GPU 主机执行：
+
+```bash
+bash scripts/bench/u47_cuda_replay.sh
+```
+
+输出默认写入 `artifacts/u47-cuda-replay/`，可通过 `U47_OUT_DIR` 指定目录。脚本在 CUDA 不可用或缺少 nsys 时立即退出，避免把 CPU 回放误报为 GPU 证据。
+
+**当前状态：实验入口已提交，尚未在目标 GPU 主机执行。** 测试脚本通过只证明集成路径可运行；Nsight 时间线必须进一步人工/脚本检查两个 Lane 的 kernel、H2D、D2H 区间和 stream 依赖，确认真实 overlap 后才能报告 U4.7-E 通过。SQLite 导出本身不等于 overlap 已成立。
+
 ### U4.7-E：真实 CUDA 时间线验收
 
 用 CUDA Event 和 Nsight Systems 采集 H2D / Compute / D2H 时间线，确认：
