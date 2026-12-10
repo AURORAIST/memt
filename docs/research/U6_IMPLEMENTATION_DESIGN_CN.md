@@ -155,3 +155,27 @@ U5 的在线 HTTP 端到端验收仍是单独的 U5.6 证据缺口；它不阻�
 - 上述模块是 MemT 服务层策略与归属账本，不直接驱逐 GMMR 页面。U6.4 将实现只读 ReclaimPlanner；U6.5 再通过真实 GMMR 释放接口执行，二者严格分开。
 
 - U6.4：`runtime/tenant_reclaim.py` 已实现只读 ReclaimPlanner：按 returned-lease / over-quota / opt-in in-quota 分组，排除 active / locked / in-flight / unknown / leased 页面，并按实测 rebuild cost 与复用概率估算单位回收字节损失。输出明确标记 `execution_performed=false`，不调用 GMMR 驱逐接口。
+
+
+## 11. U6.5 物理回收执行接入
+
+U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict()`，不在 MemT 中自行关闭 DeviceBuffer。
+
+新增：
+- `runtime/matrix/residency_authority.py`
+  - `resident_inventory()`：在 GMMR manager / physical ledger / DevicePool 的锁保护下，输出 PageVersion → generation-qualified HBM extent 的权威映射。
+  - `reclaim_selected()`：重新验证 Tenant owner、resource_id、generation、物理分配、claim、grant、holders、active leases；只对完全匹配的单个页面调用原生 `manager.evict()`。之后核验 PageVersion 索引、DevicePool allocation 和 PhysicalLedger claim 均已消失。
+- `runtime/tenant_resources.py`
+  - 增加 `page_version_id` 与 `physical_generation`，不再只依赖含义不明确的 page_id。
+- `runtime/tenant_reclaim_executor.py`
+  - `sync_inventory()` 将 GMMR 权威物理库存同步到 MemT Registry；已知页面从 GMMR 库存消失但没有本执行器确认记录时，保留为 unknown，不擅自删除。
+  - `execute(plan)` 只接受完整 ready plan；逐页重新验证；由 GMMR 物理释放确认后才调用 Registry.release_confirmed 并累计 reclaimed_bytes。
+  - 任何身份变化、活动 Lease、保护状态或释放失败都进入 failures，不计入 reclaimed_bytes。
+- `tests/inference/runtime/test_tenant_reclaim_executor.py`
+  - 覆盖真实 GMMR CPU DevicePool 页面回收、计划后新增 Lease、计划后页面被其他路径驱逐的 stale plan。
+  
+执行边界：
+- 当前 U6.5 仅对已由 `ResidencyAuthority` 管理的 HBM resident replicas 开放。
+- Host / SSD backing allocation 还没有统一的 generation-qualified Page retirement adapter，不能套用 HBM `manager.evict()`；这些层仍保持只读/不可回收，待对应存储层提供确认释放接口后再接入。
+- 当前 GMMR resident ownership 归属于 backing tenant。跨租户借用尚未与底层 Page lease 身份绑定，因此任何带有 MemT borrower Lease 的 Page 都被保护，不会由 U6.5 直接回收。
+- 本阶段不宣称 GPU 执行已验收；CPU integration test 证明调用链和物理分配账本闭环，CUDA CI / 目标 GPU 仍需补充证据。
