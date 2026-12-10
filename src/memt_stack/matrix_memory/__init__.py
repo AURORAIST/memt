@@ -11,6 +11,11 @@ __version__ = "2.0.1"
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 from .core.budget import ResourceBudget
+from .observability.resource_ledger import (
+    ResourceCostLedger,
+    ResourceEvent,
+    ResourceLedgerError,
+)
 from .core.descriptor import LayoutDescriptor, MatrixDescriptor
 from .core.lifecycle import PageLease, PageLifecycleManager
 from .core.metadata import Manifest, PageKey, PageMap, PageVersion, SegmentVersion
@@ -58,6 +63,7 @@ from .storage.storage import (
 
 __all__ = [
     "ResourceBudget", "ResourceBudgetExceeded", "RuntimeCloseError",
+    "ResourceCostLedger", "ResourceEvent", "ResourceLedgerError",
     "LayoutDescriptor", "MatrixDescriptor", "Manifest", "PageKey",
     "PageMap", "PageVersion", "SegmentVersion", "Region", "MemoryHandle", "Runtime",
     "RuntimeStats", "Snapshot", "HostStore", "DiskStore", "PageCache",
