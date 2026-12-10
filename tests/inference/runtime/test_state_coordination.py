@@ -6,7 +6,7 @@ import pytest
 from memt_stack.inference.runtime.tenancy import TenantQuota, TenantQuotaError
 from memt_stack.inference.runtime.state_coordination import (
     Owner, AllocationKey, PreparedReceipt, RetirementReceipt, PhysicalLedger,
-    CostProfile, Operation, StateCoordinator, ZERO,
+    CostProfile, Operation, Grant, StateCoordinator, ZERO,
 )
 
 
