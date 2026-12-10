@@ -311,7 +311,10 @@ class HostStore:
             )
 
     def discard_replica(self, replica_id: str) -> None:
-        replica = self.catalog.get(replica_id)
+        replica = next(
+            (item for item in self.catalog.all() if item.replica_id == replica_id),
+            None,
+        )
         array = self._arrays.pop(replica_id, None)
         self.catalog.remove(replica_id)
         if array is not None:
@@ -501,6 +504,7 @@ class DiskStore:
         pages_directory: str | Path | None = None,
         packs_directory: str | Path | None = None,
         durable: bool = False,
+        resource_ledger=None,
     ):
         self._temporary_directory = None
         if directory is None and pages_directory is None:
@@ -518,6 +522,8 @@ class DiskStore:
         self.pages_directory.mkdir(parents=True, exist_ok=True)
         self.packs_directory.mkdir(parents=True, exist_ok=True)
         self.durable = bool(durable)
+        self._resource_ledger = resource_ledger
+        self._resource_ledger_errors = 0
         self.catalog = ReplicaCatalog()
         self._paths: Dict[str, Path] = {}
         self._extents = {}
@@ -545,6 +551,21 @@ class DiskStore:
         self.compaction_bytes_reclaimed = 0
         self.compaction_skipped_count = 0
         self._closed = False
+
+    def set_resource_ledger(self, ledger) -> None:
+        if ledger is None or not callable(getattr(ledger, "record", None)):
+            raise TypeError("ledger must provide record(event_type, **fields)")
+        if self._resource_ledger is not None and self._resource_ledger is not ledger:
+            raise ValueError("a different resource ledger is already attached")
+        self._resource_ledger = ledger
+
+    def _record_resource_event(self, event_type, **fields):
+        if self._resource_ledger is None:
+            return
+        try:
+            self._resource_ledger.record(event_type, **fields)
+        except Exception:
+            self._resource_ledger_errors += 1
 
     @staticmethod
     def _filename(page_version_id: str) -> str:
@@ -715,6 +736,21 @@ class DiskStore:
                 pack.reader.size = pack.size
             self._pack_bytes += length
             self.candidate_payload_bytes_written += length
+            self._record_resource_event(
+                "ssd_write",
+                resource_id=pack.path.stem,
+                source_tier="host",
+                destination_tier="ssd",
+                bytes=length,
+                status="completed",
+                metadata={
+                    "pack_id": pack.path.stem,
+                    "offset": offset,
+                    "tenant_id": pack.tenant_id,
+                    "byte_semantics": "logical_pack_payload",
+                    "timing_scope": "append_operation",
+                },
+            )
             return PackExtent(pack, offset, length, tuple(array.shape), array.dtype.name, checksum)
 
     def seal_pack(self, pack):
