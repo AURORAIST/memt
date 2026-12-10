@@ -76,6 +76,10 @@ def test_borrower_can_read_owner_page_only_with_live_lease_and_fence():
             page.resource_id, "borrower", ttl_ns=10_000_000_000,
             lease_id="owner-to-borrower",
         )
+        executor.sync_inventory()
+        assert registry.get(page.resource_id).lease_id == lease.lease_id
+        assert registry.get(page.resource_id).locked is False
+        assert registry.get(page.resource_id).protected
         owner = Owner(
             "borrower", "borrower-session", "1", "borrower-query",
             runtime.runtime_id, "native-query-resident", "borrower-state",
