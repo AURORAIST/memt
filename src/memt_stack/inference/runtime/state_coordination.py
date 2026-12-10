@@ -432,12 +432,10 @@ class ServiceLedger:
 
 
 class StateCoordinator:
-    """One outstanding state grant. Readiness/snapshot facts from trusted caller.
+    """Coordinate legacy single grants and bounded independent GrantBatch lanes.
 
-    Call choose with the complete eligible set (independent of deficit), prepare
-    actual window allocations, revalidate readiness, authorize, then start.
-    No locks are held across provider IO; cancellation and start are serialized.
-    Unknown work or cleanup fails closed; recovery is deliberately not implicit.
+    Readiness/snapshot facts come from a trusted caller. No locks are held across
+    provider IO; unknown work fails closed and recovery is not implicit.
     """
     def __init__(self, budgets, quotas, profile, *, quantum, max_cost, pinned_bytes=0,
                  max_events=4096, max_candidates=4096, max_zero=8):
@@ -688,6 +686,9 @@ class StateCoordinator:
                 grants = (self._grant,)
             elif self._state == "group" and self._group is not None:
                 grants = tuple(lane.grant for lane in self._group._lanes.values()
+                               if lane.state == "started")
+            elif self._state == "batch" and self._batch is not None:
+                grants = tuple(lane.grant for lane in self._batch._lanes.values()
                                if lane.state == "started")
             else:
                 return False
