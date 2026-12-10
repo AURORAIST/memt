@@ -10,17 +10,18 @@ from memt_stack.inference.runtime.tenant_resources import (
 
 
 def _add(registry, resource_id, tenant, nbytes, *, cost, access=0, last=0, **flags):
-    registry.register(TenantPage(
-        resource_id=resource_id,
-        tenant_id=tenant,
-        tier="hbm",
-        nbytes=nbytes,
-        rebuild_cost_ns=cost,
-        access_count=access,
-        last_access_ns=last,
-        state_unknown=False,
-        **flags,
-    ))
+    values = {
+        "resource_id": resource_id,
+        "tenant_id": tenant,
+        "tier": "hbm",
+        "nbytes": nbytes,
+        "rebuild_cost_ns": cost,
+        "access_count": access,
+        "last_access_ns": last,
+        "state_unknown": False,
+    }
+    values.update(flags)
+    registry.register(TenantPage(**values))
 
 
 def test_planner_prefers_returned_borrow_page_then_over_quota_and_minimum_damage():
