@@ -321,7 +321,7 @@ class ResourceCostLedger:
                 sampled_occupancy_byte_ns[tier] += current.bytes * (
                     following.start_ns - current.start_ns
                 )
-            if samples:
+            if end_ns is not None and samples:
                 sampled_occupancy_byte_ns[tier] += samples[-1].bytes * (
                     boundary_ns - samples[-1].start_ns
                 )
