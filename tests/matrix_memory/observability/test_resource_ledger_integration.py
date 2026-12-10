@@ -1,4 +1,5 @@
 import unittest
+from time import monotonic_ns, sleep
 
 import numpy as np
 
@@ -142,6 +143,33 @@ class ResourceLedgerIntegrationTests(unittest.TestCase):
             all(event.metadata["timing_scope"] == "host_execution" for event in kernel_events)
         )
         self.assertEqual(len({event.transaction_id for event in kernel_events}), 1)
+
+    def test_runtime_records_host_ssd_io_and_tier_samples(self):
+        ledger = ResourceCostLedger(run_id="host-ssd-integration")
+        source = np.arange(16, dtype=np.float32).reshape(4, 4)
+        with Runtime.open(
+            device="cpu",
+            budget=ResourceBudget(device_bytes=256),
+            resource_ledger=ledger,
+        ) as runtime:
+            handle = runtime.create_matrix(self.descriptor(), source)
+            first = runtime.sample_resource_usage()
+            sleep(0.001)
+            np.testing.assert_array_equal(handle.read(), source)
+            second = runtime.sample_resource_usage()
+            self.assertGreater(first["host_bytes"], 0)
+            self.assertGreater(first["ssd_bytes"], 0)
+            self.assertGreaterEqual(second["host_bytes"], 0)
+            self.assertGreaterEqual(second["ssd_bytes"], 0)
+
+        events = ledger.events()
+        self.assertTrue(any(event.event_type == "ssd_write" for event in events))
+        self.assertTrue(any(event.event_type == "allocate" and event.resource_tier == "host" for event in events))
+        self.assertTrue(any(event.event_type == "release" and event.resource_tier == "host" for event in events))
+        summary = ledger.summary(end_ns=monotonic_ns())
+        self.assertGreater(summary["sampled_occupancy_byte_ns"]["host"], 0)
+        self.assertGreater(summary["sampled_occupancy_byte_ns"]["ssd"], 0)
+        self.assertEqual(summary["current_bytes_by_tier"]["host"], 0)
 
     def test_ledger_failure_is_observational_and_does_not_break_runtime(self):
         class BrokenLedger:
