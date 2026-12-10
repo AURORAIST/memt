@@ -812,9 +812,19 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
         except BaseException:
             for u in updates:
                 u.transaction._device_candidate_failed = True
-            # Preflight errors occur before the preparation context exists.
-            if (group.coordinator._group is group
-                    and not group.coordinator.physical.frozen
-                    and all(lane.state == "selected" for lane in group._lanes.values())):
-                group.abandon()
+            # Once any lane has started, an executor exception is not proof
+            # that the other lanes are device-independent. Quarantine the
+            # complete live group; never infer safety from a peer's fence.
+            if group.coordinator._group is group:
+                live_grants = [
+                    lane.grant for lane in group._lanes.values()
+                    if lane.grant is not None and lane.state in ("started", "retiring")
+                ]
+                if live_grants:
+                    group.unknown(live_grants[0])
+                # Preflight errors occur before authorization. Only abandon
+                # after preparation compensation has left no owned extents.
+                elif (not group.coordinator.physical.frozen
+                      and all(lane.state == "selected" for lane in group._lanes.values())):
+                    group.abandon()
             raise
