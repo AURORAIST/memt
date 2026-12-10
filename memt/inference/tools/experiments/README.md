@@ -138,6 +138,45 @@ Important interpretation rules:
 - This first trace measures read-only page residency. Transaction updates,
   Patch invalidation/rebuild and CUDA Timeline costs remain separate workloads.
 
+## Fixed-budget HBM pressure sweep (U5.4)
+
+Hold the managed DevicePool capacity constant while increasing the logical
+matrix working set. Each point uses the actual matrix-memory Runtime,
+DevicePool and PageResidencyManager; it is not a cache-policy-only simulation.
+
+CPU correctness smoke with a two-page pool:
+
+```bash
+python -m tools.experiments.hbm_pressure \
+  --output-dir tools/experiments/results/u54-pressure-cpu \
+  --pool-bytes 512 --page-side 8 --ratios 0.5,1,2,4 \
+  --rounds 3 --seed 7 --device cpu
+```
+
+CUDA run on the target GPU (example: fixed 1 GiB pool, 256x256 float32 pages):
+
+```bash
+python -m tools.experiments.hbm_pressure \
+  --output-dir tools/experiments/results/u54-pressure-cuda-1g \
+  --pool-bytes 1073741824 --page-side 256 \
+  --ratios 0.5,1,2,4,8 --rounds 3 --seed 7 --device cuda
+```
+
+The HBM budget remains fixed across every point. The runner expands the
+logical page working set to the requested ratio, replays the same deterministic
+hot/cold access shape, verifies every page read against its expected contents,
+and records residency hits/misses, evictions, uploads, readbacks, peak resident
+bytes and access-latency percentiles. Each point retains its own
+`baseline_summary.json`, `resource_events.jsonl` and `cost_report.json`.
+The sweep writes `hbm_pressure_summary.json` and a compact CSV.
+
+CPU mode uses `BytearrayDeviceBackend` and is only an allocator/correctness
+smoke; its latency is not GPU performance. CUDA access latency is host wall
+time around page prefetch plus synchronized readback. Use the U5.3 Nsight
+Systems workflow to separate actual GPU kernel execution and memcpy intervals.
+A pressure point is accepted only if all page reads match and resource
+accounting returns to zero after Runtime close.
+
 ## Serving fidelity (inherited quality)
 
 `e4b_recall` asks the serving-side question, not the model-side one: after a fact
