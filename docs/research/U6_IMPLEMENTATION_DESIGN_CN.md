@@ -245,3 +245,6 @@ The replay runner must consume each event in \`seq\` order against one shared Ru
 Replay 输出逐请求 `outcomes.jsonl` 和汇总 `summary.json`。需求字节、成功服务字节、Jain demand-satisfaction index 均按实际请求结果统计；另执行一次 ReclaimPlanner + TenantReclaimExecutor，确认真实 GMMR 页面退役。
 
 当前实现是确定性串行 Replay，明确标记 `execution_mode=serial`。它验证共享物理资源、跨租户授权、Lease 生命周期和回收闭环，不代表并发调度公平性、独立 admission queue wait 或 GPU 吞吐。后续 U6.7.3 再加入并发到达与调度时间线。
+
+
+U6.7.2 workload correction：物理页归属映射使用 `(page_id + 1) % tenant_count`，避免 steady trace 中 requester 与 owner 因相同的取模规则完全重合，导致没有真实跨租户借用样本。生成器测试会固定验证该映射；burst/Zipf 模式则自然产生同租户与跨租户请求混合。
