@@ -754,3 +754,12 @@ U7 完整实验、消融与论文
 - 核心：每 Grant 独立 ServiceLedger / 状态 / Fence；DRR upper-credit reservation 防止在途额度超卖；resident reader set 支持同页只读共享并保护 reclaim；Grant-local unknown 与设备级完整性故障分层隔离。
 - 阶段：A 纯状态机与账本；B Resident read sharing；C 异步执行/Fence；D Replay A/B 与目标 GPU 验收。
 - 当前只有设计文档，代码实现和测试尚未开始。U6.7.3 仍为同时到达竞争、串行 Grant 执行。
+
+
+### U6.7.4-A：多 Grant 账本（代码已提交，待 CI）
+
+- 新增 `choose_batch()` / `GrantBatch`，最多 8 个独立 lane。
+- 每租户 upper-credit reservation 进入 DRR effective deficit，防止同一 Deficit 被多个在途选择重复使用。
+- 独立 ServiceLedger、授权、事件表、取消/完成/结算；实际 Deficit 仅按确认工作量结算。
+- 批量授权先验证后绑定，物理 claims 不允许 lane 间共享。
+- 新增状态机单测；尚未完成真实并发执行、共享 resident reader set、Lease in-flight 计数和 CUDA Fence。
