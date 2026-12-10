@@ -179,3 +179,18 @@ U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict(
 - Host / SSD backing allocation 还没有统一的 generation-qualified Page retirement adapter，不能套用 HBM `manager.evict()`；这些层仍保持只读/不可回收，待对应存储层提供确认释放接口后再接入。
 - 当前 GMMR resident ownership 归属于 backing tenant。跨租户借用尚未与底层 Page lease 身份绑定，因此任何带有 MemT borrower Lease 的 Page 都被保护，不会由 U6.5 直接回收。
 - 本阶段不宣称 GPU 执行已验收；CPU integration test 证明调用链和物理分配账本闭环，CUDA CI / 目标 GPU 仍需补充证据。
+
+
+## 12. U6.6 公平性与损失报告
+
+新增 `runtime/tenant_fairness.py`：
+
+- 配额达成率：`min(owned_bytes / quota_bytes, 1)`，quota 为零时记为 null。
+- 需求满足率：`min((owned_bytes + borrowed_in_bytes) / demand_bytes, 1)`，无需求时记为 null。
+- Jain 指数只对正需求 Tenant 的需求满足率计算，避免把无需求租户误判为饥饿。
+- 分别输出 owned / borrowed-in / borrowed-out / over-quota / idle-quota。
+- 输出 admission wait count / mean / p95。
+- 输出 Lease return mean / p95，使用 Lease 持久化的 revoke_requested_ns 与 returned_ns 计算。
+- 输出每租户 reclaimed_loss_ns；此值必须由实验或实际重建计量提供，Reporter 不会把预测损失冒充实测损失。
+
+指标边界：Jain demand-satisfaction 不等于 GPU-time fairness，也不代表已经完成真实多租户竞争实验。它是资源需求满足度的统计指标；U6.7 需要用固定预算的真实竞争负载采集输入数据。
