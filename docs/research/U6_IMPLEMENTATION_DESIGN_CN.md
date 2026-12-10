@@ -145,3 +145,11 @@ Planner 只输出带 generation/version 的候选，不释放资源。Executor �
 U6.1 只证明资源归属、唯一物理页去重、保护状态与租户快照正确。它不声称完成借用、驱逐或公平性提升。
 
 U5 的在线 HTTP 端到端验收仍是单独的 U5.6 证据缺口；它不阻止先实现 U6 的服务层策略，但 U7 不得把缺失的 HTTP/GPU 验收写成已完成。
+
+
+## 10. 已落地代码（持续更新）
+
+- U6.1：`runtime/tenant_resources.py` 已实现物理 resource_id 去重、tenant owner、borrower 归属、保护状态、confirmed release、ResourceCostLedger allocation/release/pin/unpin 事件导入和租户快照。
+- U6.2：`runtime/tenant_quota.py` 已实现静态权重配额整数分配（配额总和精确等于预算，余数按 tenant_id 稳定分配）以及 owned / borrowed-in / borrowed-out / protected / reclaimable / idle / over-quota 视图。
+- U6.3：`runtime/tenant_leases.py` 已实现 ACTIVE / REVOKE_REQUESTED / OVERDUE / RETURNED 状态机。过期不会强制释放；确认归还必须先由 ResourceRegistry 验证 active、locked、in-flight 和 unknown 状态均已清除。
+- 上述模块是 MemT 服务层策略与归属账本，不直接驱逐 GMMR 页面。U6.4 将实现只读 ReclaimPlanner；U6.5 再通过真实 GMMR 释放接口执行，二者严格分开。
