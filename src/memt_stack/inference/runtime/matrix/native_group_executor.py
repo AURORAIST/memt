@@ -244,7 +244,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         if pending is not None:
                             slot.events["h2d"] = NativeSlotEvent(
                                 phase="h2d", event=pending,
-                                stream_id=id(window.graph_stream or lanes[lane_id].stream),
+                                stream_id=id(window._pipe_h2d_stream or lanes[lane_id].stream),
                             )
                         else:
                             transfer = lanes[lane_id].transfer
@@ -259,12 +259,12 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             if compute_done is not None:
                                 slot.events["compute"] = NativeSlotEvent(
                                     phase="compute", event=compute_done,
-                                    stream_id=id(stream),
+                                    stream_id=id(window._pipe_compute_stream or stream),
                                 )
                             if d2h_done is not None:
                                 slot.events["d2h"] = NativeSlotEvent(
                                     phase="d2h", event=d2h_done,
-                                    stream_id=id(stream),
+                                    stream_id=id(window._pipe_d2h_stream or stream),
                                 )
                             pending = getattr(window, "_graph_pending", None)
                             if pending is not None and len(pending) > 1:
