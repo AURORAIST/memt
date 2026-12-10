@@ -389,3 +389,34 @@ It uses SQLite schema introspection because Nsight export columns vary by
 version. Kernel execution values come only from GPU activity records; host
 launch API duration is never presented as kernel time. The inference replay is
 still CPU correctness coverage and is not included in this CUDA capture.
+
+
+## U6.7 Tenant borrow → revoke → reclaim control-path experiment
+
+Run the end-to-end two-tenant control-path smoke experiment:
+
+```bash
+cd ~/memt/inference
+python -m tools.experiments.tenant_fairness_experiment \
+  --device cpu \
+  --output tools/experiments/results/u67-tenant-borrow-cpu.json
+```
+
+On the target CUDA host, run the same control path against the actual CUDA DevicePool:
+
+```bash
+cd ~/memt/inference
+python -m tools.experiments.tenant_fairness_experiment \
+  --device cuda \
+  --output tools/experiments/results/u67-tenant-borrow-cuda.json
+```
+
+The runner:
+- creates two real MatrixRuntime PageVersions owned by separate tenants in a fixed 512-byte DevicePool;
+- verifies the borrower cannot read the owner's immutable PageVersion without a Lease;
+- grants a MemT borrow Lease and performs a real ResidencyAuthority / StateCoordinator resident read;
+- records baseline and borrowed demand-satisfaction / Jain fairness reports;
+- requests owner return, waits for the borrower DeviceLease fence, confirms return, and executes the exact owner-page reclaim through U6.5;
+- checks the generation-qualified physical allocation and PhysicalLedger claim are actually retired.
+
+This is a two-tenant control-path correctness experiment, not a statistically powered fairness benchmark. CPU timing is host-side only. CUDA mode validates the same path but does not report kernel throughput or GPU utilization. U6.7's full experiment matrix still needs multiple tenant counts, quota weights, access skew, burst/steady phases, repeated trials, and confidence intervals.
