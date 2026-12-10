@@ -269,29 +269,6 @@ def test_completed_lane_settles_while_peer_lane_is_still_executing():
             def workspace_bytes(self, output):
                 return 0
 
-        def make_update(handle, coordinates, index):
-            tx = handle.begin_transaction()
-            tx.reserve_update_pages(coordinates)
-            work = (12, 0, 0, 48, 0, 48, 0, 0)
-            op = Operation(
-                Owner("a", f"lane{index}", "1", tx.transaction_id, rt.runtime_id,
-                      "native-update", f"state{index}", f"r{index}"),
-                f"op{index}", tx.base_snapshot.manifest_id,
-                native_scope(coordinates), work, index,
-            )
-            authority = NativeWindowAuthority(
-                c, op, group=group, residency=residency,
-                revalidate=lambda candidate, op=op: candidate == op,
-            )
-            spec = UpdateSpec(
-                desc, tuple(desc.page_valid_region(q) for q in coordinates),
-            )
-            admission = UpdateAdmission(
-                compile_snapshot_update(spec, tx.handle, tx.base_snapshot),
-                Policy(), coordinates=coordinates,
-            )
-            return tx, op, authority, admission
-
         # Create transactions and operations before selecting the joint group.
         ta = a.begin_transaction()
         tb = b.begin_transaction()
@@ -347,7 +324,9 @@ def test_completed_lane_settles_while_peer_lane_is_still_executing():
         assert report.pages == (1, 3)
         assert ta.commit().committed
         assert tb.commit().committed
-        np.testing.assert_array_equal(a.read(), data + np.array([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+        expected_a = data.copy()
+        expected_a[:4] += 1
+        np.testing.assert_array_equal(a.read(), expected_a)
         np.testing.assert_array_equal(b.read(), data + 22)
         residency.flush()
         assert c.snapshot()["state"] == "idle"
