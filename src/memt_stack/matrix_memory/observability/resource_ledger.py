@@ -138,6 +138,8 @@ class ResourceEvent:
         ):
             if value is not None and type(value) is not bool:
                 raise ResourceLedgerError(f"{name} must be bool or None")
+        if self.event_type == "sample" and self.resource_tier is None:
+            raise ResourceLedgerError("sample events require resource_tier")
         if self.event_type in _ALLOCATION_EVENTS:
             if self.resource_id is None or self.resource_tier is None:
                 raise ResourceLedgerError(
@@ -306,6 +308,23 @@ class ResourceCostLedger:
             raise ValueError("end_ns cannot precede the last event")
 
         occupancy_byte_ns = {tier: 0 for tier in RESOURCE_TIERS}
+        sampled_occupancy_byte_ns = {tier: 0 for tier in RESOURCE_TIERS}
+        sample_count_by_tier = {tier: 0 for tier in RESOURCE_TIERS}
+        for tier in RESOURCE_TIERS:
+            samples = sorted(
+                (event for event in events
+                 if event.event_type == "sample" and event.resource_tier == tier),
+                key=lambda event: event.start_ns,
+            )
+            sample_count_by_tier[tier] = len(samples)
+            for current, following in zip(samples, samples[1:]):
+                sampled_occupancy_byte_ns[tier] += current.bytes * (
+                    following.start_ns - current.start_ns
+                )
+            if samples:
+                sampled_occupancy_byte_ns[tier] += samples[-1].bytes * (
+                    boundary_ns - samples[-1].start_ns
+                )
         current_bytes = {tier: 0 for tier in RESOURCE_TIERS}
         live_allocations: dict[tuple[str, str], int] = {}
         transitions = sorted(
@@ -368,6 +387,12 @@ class ResourceCostLedger:
                 tier: value / 1_000_000_000
                 for tier, value in sorted(occupancy_byte_ns.items())
             },
+            "sampled_occupancy_byte_ns": dict(sorted(sampled_occupancy_byte_ns.items())),
+            "sampled_occupancy_byte_seconds": {
+                tier: value / 1_000_000_000
+                for tier, value in sorted(sampled_occupancy_byte_ns.items())
+            },
+            "sample_count_by_tier": dict(sorted(sample_count_by_tier.items())),
             "current_bytes_by_tier": dict(sorted(current_bytes.items())),
             "live_allocation_count": len(live_allocations),
             "summary_end_ns": boundary_ns,
