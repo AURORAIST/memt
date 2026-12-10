@@ -1,8 +1,11 @@
+import pytest
+
 from tools.experiments.matrix_workloads import write_workload
 from tools.experiments.runtime_workload_replay import replay_runtime_workload
 
 
 def test_runtime_replay_executes_sparse_append_resize_and_patch(tmp_path):
+    pytest.importorskip("torch")
     trace_dir = tmp_path / "trace"
     write_workload(
         trace_dir,
