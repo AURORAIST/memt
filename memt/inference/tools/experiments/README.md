@@ -281,10 +281,20 @@ python -m tools.experiments.runtime_workload_replay \
   --page-side 8 --device cpu
 ```
 
-The adapter executes Runtime transactions for append, resize, sparse point writes,
-local page writes and full replacement; it checks each generated read and a final
-full-matrix readback. It emits a ResourceCostLedger JSONL and a replay report.
-Patch events are explicitly marked as workload-level invalidation markers followed
-by a full-matrix rebuild transaction. This does not yet invoke the inference
-`PatchInvalidator` or establish GPU performance. Use `--device cuda` only on a
-CUDA host with a working PyTorch/CUDA installation.
+The adapter executes the trace twice against independent implementations:
+
+- the general matrix-memory Runtime executes append, resize, sparse point writes,
+  local page writes, full replacement and reads;
+- when the trace contains patch boundaries, the inference matrix runtime executes
+  the same operations through its COW `UpdatePlan` transactions, calls
+  `InvalidationCoordinator.invalidate()`, rebuilds through
+  `InvalidationCoordinator.rebuild()` / `SegmentManager.publish_rebuilt()`,
+  and verifies every read plus the final full-matrix state.
+
+The replay report keeps the two paths' operation counts, generation sequence,
+read checks and exact final readback separate. The inference replay currently
+uses a bounded CPU `PageManager` for correctness; `--device cuda` exercises the
+general matrix-memory Runtime's CUDA path, not inference CUDA performance. This
+does not invoke a model-specific `PatchInvalidator` or claim end-to-end model
+serving invalidation. CUDA Timeline and inference-GPU performance remain separate
+acceptance work.
