@@ -95,7 +95,7 @@ class Runtime:
     DEFAULT_WORKING_SET_BYTES = 64 * 1024 * 1024
 
     @classmethod
-    def open(cls, *, device="auto", budget=None, storage=None):
+    def open(cls, *, device="auto", budget=None, storage=None, resource_ledger=None):
         """Open the managed, in-process runtime with an automatically owned pool.
 
         ``storage`` is ``None`` (temporary directory), a ``Path`` (durable
@@ -123,7 +123,7 @@ class Runtime:
         try:
             return cls(
                 pageable // 2, device_pool=pool, owns_device_pool=True,
-                budget=budget, storage=storage,
+                budget=budget, storage=storage, resource_ledger=resource_ledger,
             )
         except BaseException:
             pool.close(wait=True)
@@ -138,6 +138,7 @@ class Runtime:
         owns_device_pool: bool = False,
         budget=None,
         storage=None,
+        resource_ledger=None,
     ):
         if working_set_bytes is not None:
             if not isinstance(working_set_bytes, int) or isinstance(working_set_bytes, bool):
@@ -145,6 +146,10 @@ class Runtime:
             if working_set_bytes < 0:
                 raise ValueError("working_set_bytes must be non-negative")
         self.runtime_id = f"runtime-{uuid4().hex}"
+        if resource_ledger is not None and not callable(getattr(resource_ledger, "record", None)):
+            raise TypeError("resource_ledger must provide record(event_type, **fields)")
+        self.resource_ledger = resource_ledger
+        self.resource_ledger_errors = 0
         # Experimental version-continuous residency remains opt-in until CUDA
         # validation and the full producer pipeline have passed.
         self.retain_backed_outputs = False
@@ -264,10 +269,35 @@ class Runtime:
             if self.device_residency is not None:
                 raise RuntimeError("a DevicePool is already attached to this Runtime")
             manager = PageResidencyManager(self, pool, capacity_bytes=capacity_bytes)
+            if self.resource_ledger is not None:
+                pool.set_resource_ledger(self.resource_ledger)
             self.device_pool = pool
             self.device_residency = manager
             self._owns_device_pool = bool(owns_pool)
             return manager
+
+    def attach_resource_ledger(self, ledger):
+        """Attach an observational event ledger without changing runtime policy."""
+        if ledger is None or not callable(getattr(ledger, "record", None)):
+            raise TypeError("ledger must provide record(event_type, **fields)")
+        with self._metadata_lock:
+            self._ensure_open()
+            if self.resource_ledger is not None and self.resource_ledger is not ledger:
+                raise ValueError("a different resource ledger is already attached")
+            self.resource_ledger = ledger
+            if self.device_pool is not None:
+                self.device_pool.set_resource_ledger(ledger)
+        return ledger
+
+    def _record_resource_event(self, event_type, **fields):
+        """Emit best-effort observability; ledger failures never alter runtime semantics."""
+        ledger = self.resource_ledger
+        if ledger is None:
+            return
+        try:
+            ledger.record(event_type, **fields)
+        except Exception:
+            self.resource_ledger_errors += 1
 
     def _ensure_open(self):
         if self._closed:
