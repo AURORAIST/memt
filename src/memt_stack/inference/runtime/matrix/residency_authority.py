@@ -74,6 +74,20 @@ class ResidencyAuthority:
         self._failed = {}
         self._outputs = {}
         self._candidates = {}
+        self._borrow_lease_manager = None
+
+    def attach_borrow_lease_manager(self, manager):
+        """Attach MemT's lease authority before borrower reads are admitted."""
+        if not callable(getattr(manager, "begin_access", None)) or not callable(
+            getattr(manager, "end_access", None)
+        ):
+            raise TypeError("borrow lease manager must expose begin_access/end_access")
+        if getattr(manager, "registry", None) is None:
+            raise ValueError("borrow lease manager must share the tenant resource registry")
+        if self._borrow_lease_manager is not None and self._borrow_lease_manager is not manager:
+            raise ValueError("a different borrow lease manager is already attached")
+        self._borrow_lease_manager = manager
+        return manager
 
     def prepare_output(self, op, tx, coordinate, size, alignment, *, group=None):
         """Optional output extent reserved before the current Grant starts."""
@@ -439,24 +453,57 @@ class ResidencyAuthority:
         if self._resident or self._candidates:
             raise RuntimeError("resident flush incomplete")
 
-    def read(self, op, version, callback, *, stream=None, revalidate):
-        """Use the real manager lease while one resident Grant is active."""
+    def read(
+        self, op, version, callback, *, stream=None, revalidate,
+        borrow_lease_id=None,
+    ):
+        """Use a fenced GMMR page lease for owner or explicitly borrowed reads."""
         vid = version.page_version_id
         record = self._resident[vid]
-        if (record.owner.tenant != op.owner.tenant
-                or not self.pool.has_allocation(record.key.extent, record.key.generation)):
+        if not self.pool.has_allocation(record.key.extent, record.key.generation):
             raise RuntimeError("resident extent identity mismatch")
+
+        borrowed = record.owner.tenant != op.owner.tenant
+        borrow_manager = None
+        if borrowed:
+            if borrow_lease_id is None or self._borrow_lease_manager is None:
+                raise RuntimeError("cross-tenant resident read requires an active borrow lease")
+            borrow_manager = self._borrow_lease_manager
+            borrow_manager.begin_access(
+                borrow_lease_id,
+                resource_id=self.resource_id_for(record),
+                owner_tenant_id=record.owner.tenant,
+                borrower_tenant_id=op.owner.tenant,
+            )
+        elif borrow_lease_id is not None:
+            raise RuntimeError("owner read must not present a borrower lease")
+
         manager = self.runtime.device_residency
-        lease = manager.try_lease_valid(version, owner="coordinated-resident-query")
+        try:
+            lease = manager.try_lease_valid(
+                version, owner="coordinated-resident-query"
+            )
+        except BaseException:
+            if borrowed:
+                borrow_manager.end_access(borrow_lease_id)
+            raise
         if lease is None:
+            if borrowed:
+                borrow_manager.end_access(borrow_lease_id)
             raise RuntimeError("resident page disappeared before grant")
+
         c = self.coordinator
         grant = None
         try:
             c.choose((op,))
             try:
-                grant = c.authorize_resident(op, record.claim, version_id=vid,
-                                             revalidated=revalidate(op))
+                grant = c.authorize_resident(
+                    op,
+                    record.claim,
+                    version_id=vid,
+                    revalidated=revalidate(op),
+                    borrow_lease_id=borrow_lease_id if borrowed else None,
+                )
             except BaseException:
                 c.abandon(op)
                 raise
@@ -481,9 +528,14 @@ class ResidencyAuthority:
                     c.settle(grant)
             raise
         finally:
-            # Manager retains any deferred physical lease on failed fencing.
+            # Do not release the MemT access fence if GMMR cannot prove that
+            # the underlying DeviceLease and its asynchronous uses are drained.
             lease.close(wait=True)
             manager.reap(wait=True)
+            if self.pool.has_lease(lease._device_lease.lease_id):
+                raise RuntimeError("borrowed resident read fence unconfirmed")
+            if borrowed:
+                borrow_manager.end_access(borrow_lease_id)
 
     def retire(self, version_id, buffer):
         record = self._resident[version_id]
