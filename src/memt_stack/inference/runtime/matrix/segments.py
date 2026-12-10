@@ -207,6 +207,33 @@ class SegmentManager:
             for root in previous:
                 self._release(root.table.root, fence=False)
 
+    def publish_rebuilt(self, object_id, prepared_id, *, generation):
+        """Atomically install a prepared root after its previous root was invalidated.
+
+        Ownership of the prepared root's page-table reference is transferred to
+        the requested object ID; no old root is visible or required.
+        """
+        if type(generation) is not int or generation < 0:
+            raise ValueError("Rebuilt generation must be a nonnegative integer")
+        with self._lock:
+            if object_id in self.active:
+                raise RuntimeError("Cannot publish rebuild over an active root")
+            if object_id in self.writers or prepared_id in self.writers:
+                raise RuntimeError("Object has an active writer")
+            prepared = self.active[prepared_id]
+            self.pages.fence()
+            replacement = Segment(
+                generation,
+                prepared.descriptors,
+                prepared.table,
+                prepared.compatibility,
+            )
+            active = dict(self.active)
+            active[object_id] = replacement
+            del active[prepared_id]
+            self.active = active
+            return replacement
+
     def replace_root(self, object_id, expected, prepared_id):
         """Publish a fully prepared schema/model root after checking identity."""
         with self._lock:
