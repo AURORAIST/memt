@@ -28,6 +28,7 @@ from memt_stack.matrix_memory.planning.update.update_runtime import _planning_de
 from memt_stack.matrix_memory.planning.update.update_scheduler import iter_update_candidates
 
 from .native_group import NativeGroupLane, prepare_native_group
+from .native_execution_slot import NativeExecutionSlot, NativeSlotState
 
 
 @dataclass(frozen=True)
@@ -219,6 +220,20 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     staged = [[] for _ in updates]
                     inflight = [[] for _ in updates]
                     exhausted = [False] * len(updates)
+                    # Explicit slot records mirror the existing staged/inflight
+                    # queues; scheduling order and resource ownership stay unchanged.
+                    slot_by_window = {}
+                    for lane_id, lane in enumerate(lanes):
+                        for slot_id, window in enumerate(lane.authority.windows):
+                            slot_by_window[id(window)] = NativeExecutionSlot(
+                                slot_id=slot_id, lane_id=lane_id, window_id=id(window),
+                            )
+
+                    def slot_for(lane_id, window):
+                        slot = slot_by_window[id(window)]
+                        if slot.lane_id != lane_id:
+                            raise RuntimeError("native slot lane ownership mismatch")
+                        return slot
                     # 整层深队列：窗口数 > 2 的图 lane 先把该层所有页预取，
                     # 再用一次多流 graph replay 提交整批，最后统一回收。
                     # 小窗口（≤2）保持原逐对提交语义。
@@ -266,9 +281,14 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     def finish_oldest(i):
                         u, lane = updates[i], lanes[i]
                         window = inflight[i].pop(0)
+                        slot = slot_for(i, window)
                         started = perf_counter() if profile is not None else 0.0
                         window.finish(u.transaction, transfer=lane.transfer)
                         actual_transfer[i] += u.authority.after_tile(window)
+                        slot.transition(NativeSlotState.COMPUTE_READY)
+                        slot.transition(NativeSlotState.OUTPUT_PENDING)
+                        slot.transition(NativeSlotState.FENCED)
+                        slot.transition(NativeSlotState.RECLAIMED)
                         if profile is not None:
                             profile["finish"] += perf_counter() - started
 
@@ -307,10 +327,20 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             stream = windows[0].graph_stream or lane.stream
                             import torch
 
+                            for window in windows:
+                                slot = slot_for(lane_id if lane_id is not None else 0, window)
+                                slot.transition(NativeSlotState.INPUT_READY)
+                                slot.transition(NativeSlotState.COMPUTE_PENDING, stream=stream)
                             with torch.cuda.stream(stream):
                                 pendings = windows[0]._graph_arena.submit_batch(
                                     [entry[:5] for entry in entries])
                         except BaseException as exc:
+                            for window in windows:
+                                slot = slot_by_window.get(id(window))
+                                if slot is not None and slot.state in (
+                                        NativeSlotState.INPUT_READY,
+                                        NativeSlotState.COMPUTE_PENDING):
+                                    slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
                             for entry in entries:
                                 runtime._record_resource_event(
                                     "kernel", object_id=tx.object_id,
@@ -409,10 +439,24 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         import torch
 
                         try:
+                            for _, window, _ in items:
+                                lane_id = next(
+                                    i for i, lane in enumerate(lanes)
+                                    if window in lane.authority.windows
+                                )
+                                slot = slot_for(lane_id, window)
+                                slot.transition(NativeSlotState.INPUT_READY)
+                                slot.transition(NativeSlotState.COMPUTE_PENDING, stream=origin)
                             with torch.cuda.stream(origin):
                                 pendings = items[0][1]._graph_arena.batch_cache.submit_batch(
                                     [entry[:6] for entry in entries])
                         except BaseException as exc:
+                            for _, window, _ in items:
+                                slot = slot_by_window.get(id(window))
+                                if slot is not None and slot.state in (
+                                        NativeSlotState.INPUT_READY,
+                                        NativeSlotState.COMPUTE_PENDING):
+                                    slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
                             for entry in entries:
                                 tx = updates[entry[7]].transaction
                                 rt._record_resource_event(
@@ -485,6 +529,16 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                                 and page.page_version_id not in seen_versions):
                                             estimated_transfer[i] += page.byte_length
                                             seen_versions.add(page.page_version_id)
+                                    slot = slot_for(i, window)
+                                    slot.transition(
+                                        NativeSlotState.PREPARING,
+                                        tile_id=",".join(str(q) for q in candidate.physical.coordinate),
+                                        input_versions=tuple(
+                                            page.page_version_id
+                                            for page in candidate.physical.input_pages
+                                        ),
+                                        stream=lane.stream,
+                                    )
                                     u.authority.before_tile(candidate.physical, window)
                                     host_started = (perf_counter() if profile is not None
                                                     else 0.0)
@@ -503,6 +557,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                         # it overlaps the previously prefetched one.
                                         window.prefetch(u.transaction, candidate.plan,
                                                         candidate.physical, lane.transfer)
+                                    slot.transition(NativeSlotState.INPUT_PENDING)
                                     staged[i].append((window, candidate))
                                     counts[i] += 1
                                     prefetched_now = True
@@ -543,10 +598,14 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             started_ns = monotonic_ns()
                             host_started = (perf_counter() if profile is not None
                                             else 0.0)
+                            slot = slot_for(i, window)
+                            slot.transition(NativeSlotState.INPUT_READY)
+                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
                             try:
                                 window.activate(tx, u.kernel, candidate.transition,
                                                 lane.stream, transfer=lane.transfer)
                             except BaseException as exc:
+                                slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
                                 runtime._record_resource_event(
                                     "kernel", object_id=tx.object_id,
                                     logical_version=str(tx.base_manifest.generation),
@@ -604,6 +663,9 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                 for streams in graph_streams:
                     for target in streams:
                         target.synchronize()
+                if any(slot.state is not NativeSlotState.RECLAIMED
+                       for slot in slot_by_window.values()):
+                    raise RuntimeError("native group has unreclaimed execution slots")
                 for u in updates:
                     u.authority.finish()
                     u.authority.retire()
