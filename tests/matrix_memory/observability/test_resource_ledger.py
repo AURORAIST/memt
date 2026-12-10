@@ -15,7 +15,12 @@ class ResourceCostLedgerTests(unittest.TestCase):
         ledger = ResourceCostLedger(
             run_id="run-test",
             workload_id="steady-01",
-            context={"tenant_id": "tenant-a", "session_id": "session-a"},
+            context={
+                "tenant_id": "tenant-a",
+                "session_id": "session-a",
+                "policy": "managed",
+                "scheduler": "vabp",
+            },
         )
         event = ledger.record(
             "kernel",
@@ -28,6 +33,8 @@ class ResourceCostLedgerTests(unittest.TestCase):
         self.assertEqual(event.run_id, "run-test")
         self.assertEqual(event.workload_id, "steady-01")
         self.assertEqual(event.tenant_id, "tenant-a")
+        self.assertEqual(event.policy, "managed")
+        self.assertEqual(event.scheduler, "vabp")
         self.assertEqual(event.duration_ns, 45)
         self.assertEqual(ledger.events(), (event,))
 
