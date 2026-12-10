@@ -403,6 +403,8 @@ class DevicePool:
         self._peak_allocated_bytes = 0
         self._total_allocations = 0
         self._total_frees = 0
+        self._resource_ledger = None
+        self._resource_ledger_errors = 0
 
     @staticmethod
     def _validate_positive_int(value, name):
@@ -498,6 +500,22 @@ class DevicePool:
                     self._peak_allocated_bytes, self._allocated_bytes
                 )
                 self._total_allocations += 1
+                owner_page_id = owner[5:] if str(owner).startswith("page:") else None
+                self._record_resource_event(
+                    "allocate",
+                    resource_id=allocation.allocation_id,
+                    resource_tier="hbm",
+                    page_id=owner_page_id,
+                    bytes=allocation.length,
+                    metadata={
+                        "pool_id": self.pool_id,
+                        "owner": allocation.owner,
+                        "offset": allocation.offset,
+                        "generation": allocation.generation,
+                        "backend": str(getattr(self._backend, "name", type(self._backend).__name__)),
+                        "device": self.device,
+                    },
+                )
                 return DeviceBuffer(self, allocation)
 
             free_bytes = self.capacity_bytes - self._allocated_bytes
@@ -826,6 +844,20 @@ class DevicePool:
         self._allocated_bytes -= allocation.length
         self._total_frees += 1
         self._insert_and_coalesce_free_range(allocation.offset, allocation.length)
+        owner_page_id = allocation.owner[5:] if allocation.owner.startswith("page:") else None
+        self._record_resource_event(
+            "release",
+            resource_id=allocation.allocation_id,
+            resource_tier="hbm",
+            page_id=owner_page_id,
+            bytes=allocation.length,
+            metadata={
+                "pool_id": self.pool_id,
+                "owner": allocation.owner,
+                "offset": allocation.offset,
+                "generation": allocation.generation,
+            },
+        )
         return allocation.length
 
     def reap(self, *, wait: bool = False) -> DevicePoolReapReport:
@@ -950,6 +982,56 @@ class DevicePool:
             else:
                 merged.append((start, size))
         self._free_ranges = merged
+
+    @property
+    def resource_ledger(self):
+        return self._resource_ledger
+
+    @property
+    def resource_ledger_errors(self) -> int:
+        return self._resource_ledger_errors
+
+    def _record_resource_event(self, event_type, **fields):
+        ledger = self._resource_ledger
+        if ledger is None:
+            return
+        try:
+            ledger.record(event_type, **fields)
+        except Exception:
+            # Observability must never change allocator correctness or release safety.
+            self._resource_ledger_errors += 1
+
+    def set_resource_ledger(self, ledger) -> None:
+        """Attach one ledger and seed currently-live allocations as a baseline."""
+        if ledger is None or not callable(getattr(ledger, "record", None)):
+            raise TypeError("ledger must provide record(event_type, **fields)")
+        with self._lock:
+            if self._resource_ledger is ledger:
+                return
+            if self._resource_ledger is not None:
+                raise ValueError("a different resource ledger is already attached")
+            self._resource_ledger = ledger
+            for allocation in tuple(self._allocations.values()):
+                owner_page_id = (
+                    allocation.owner[5:]
+                    if allocation.owner.startswith("page:") else None
+                )
+                self._record_resource_event(
+                    "allocate",
+                    resource_id=allocation.allocation_id,
+                    resource_tier="hbm",
+                    page_id=owner_page_id,
+                    bytes=allocation.length,
+                    metadata={
+                        "pool_id": self.pool_id,
+                        "owner": allocation.owner,
+                        "offset": allocation.offset,
+                        "generation": allocation.generation,
+                        "backend": str(getattr(self._backend, "name", type(self._backend).__name__)),
+                        "device": self.device,
+                        "baseline": True,
+                    },
+                )
 
     def stats(self) -> DevicePoolStats:
         # Observational only: do not poll events or mutate allocator state here.
