@@ -70,6 +70,7 @@ def test_analyze_nsys_sqlite_separates_kernel_memcpy_and_api_time(tmp_path):
     assert report["memcpy_activity"]["count"] == 1
     assert report["memcpy_activity"]["total_bytes"] == 1024
     assert report["gpu_activity"]["busy_union_ns"] == 200
+    assert report["gpu_activity"]["per_device"]["0"]["busy_union_ns"] == 200
     assert report["gpu_activity"]["overlap_factor"] == pytest.approx(1.3)
     assert report["cuda_api_activity"]["CUPTI_ACTIVITY_KIND_RUNTIME"][
         "total_duration_ns"
