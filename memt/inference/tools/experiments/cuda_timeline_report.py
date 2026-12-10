@@ -248,6 +248,43 @@ def analyze_nsys_sqlite(
         stats["bytes"] += int(row.get("bytes", 0))
         stats["duration_ns"] += row["duration_ns"]
 
+    nvtx_attribution = []
+    for nvtx in nvtx_rows:
+        if not nvtx["label"].startswith("u53:"):
+            continue
+        range_start = nvtx["start_ns"]
+        range_end = nvtx["end_ns"]
+        overlapping_kernels = [
+            row for row in kernel_rows
+            if row["start_ns"] < range_end and row["end_ns"] > range_start
+        ]
+        overlapping_memcpys = [
+            row for row in memcpy_rows
+            if row["start_ns"] < range_end and row["end_ns"] > range_start
+        ]
+        kernel_overlap_ns = sum(
+            max(0, min(row["end_ns"], range_end) - max(row["start_ns"], range_start))
+            for row in overlapping_kernels
+        )
+        memcpy_overlap_ns = sum(
+            max(0, min(row["end_ns"], range_end) - max(row["start_ns"], range_start))
+            for row in overlapping_memcpys
+        )
+        nvtx_attribution.append({
+            "label": nvtx["label"],
+            "range_duration_ns": nvtx["duration_ns"],
+            "kernel_count": len(overlapping_kernels),
+            "kernel_overlap_sum_ns": kernel_overlap_ns,
+            "kernel_names": sorted({
+                row["name"] for row in overlapping_kernels
+            }),
+            "memcpy_count": len(overlapping_memcpys),
+            "memcpy_bytes": sum(
+                int(row.get("bytes", 0)) for row in overlapping_memcpys
+            ),
+            "memcpy_overlap_sum_ns": memcpy_overlap_ns,
+        })
+
     api_summary = {}
     for table, rows in api_by_table.items():
         by_name: dict[str, list[int]] = defaultdict(list)
@@ -307,12 +344,13 @@ def analyze_nsys_sqlite(
                 item for item in nvtx_rows
                 if item["label"].startswith("u53:")
             ],
+            "u53_activity_attribution": nvtx_attribution,
         },
         "interpretation_notes": [
             "Kernel durations come from GPU activity records, not host launch API durations.",
             "GPU busy union is the union of observed kernel and memcpy intervals; overlapping activities are counted once.",
             "Memcpy copyKind values are preserved as raw Nsight enum values because enum labels vary by export version.",
-            "This report does not infer causal attribution to replay operations unless the trace contains matching NVTX ranges.",
+            "NVTX attribution is interval overlap, not proof of exclusive causality; nested event and runtime ranges may include the same GPU activity.",
         ],
     }
     if replay_report_path is not None:
