@@ -1006,9 +1006,19 @@ class GrantBatch:
                 if any(a > b for a, b in zip(confirmed, bound)):
                     c.frozen = True
             except BaseException:
-                lane.service.unknown = True
-                c.frozen = True
+                self.unknown(grant)
                 raise
+
+    def unknown(self, grant):
+        c = self.coordinator
+        with c._lock:
+            lane = self._lane(grant, "started")
+            lane.service.unknown = True
+            c.frozen = True
+            for key in grant.claims:
+                if key in c.physical._claims:
+                    c.physical.uncertain(key)
+            lane.state = "unknown"
 
     def _finish(self, grant, lane):
         c = self.coordinator
@@ -1031,12 +1041,7 @@ class GrantBatch:
         with c._lock:
             lane = self._lane(grant, "started")
             if fenced is not True:
-                lane.service.unknown = True
-                c.frozen = True
-                for key in grant.claims:
-                    if key in c.physical._claims:
-                        c.physical.uncertain(key)
-                lane.state = "unknown"
+                self.unknown(grant)
                 raise RuntimeError("batch completion not confirmed")
             self._finish(grant, lane)
 
