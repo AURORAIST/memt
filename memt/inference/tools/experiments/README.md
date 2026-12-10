@@ -292,9 +292,22 @@ The adapter executes the trace twice against independent implementations:
   and verifies every read plus the final full-matrix state.
 
 The replay report keeps the two paths' operation counts, generation sequence,
-read checks and exact final readback separate. The inference replay currently
-uses a bounded CPU `PageManager` for correctness; `--device cuda` exercises the
-general matrix-memory Runtime's CUDA path, not inference CUDA performance. This
-does not invoke a model-specific `PatchInvalidator` or claim end-to-end model
-serving invalidation. CUDA Timeline and inference-GPU performance remain separate
-acceptance work.
+read checks and exact final readback separate. It also writes:
+
+- `resource_events.jsonl`: normalized resource events from the shared ledger;
+- `resource_cost_report.json`: peak managed bytes, exact / sampled Byte·Seconds,
+  transfer volume, transaction outcomes and timing scopes;
+- `runtime_replay_report.json`: end-to-end, general-Runtime, inference-Runtime,
+  invalidation and rebuild latency distributions, plus a compact resource-cost
+  summary and per-object event counts.
+
+Latency scopes are deliberately separate: general Runtime timings exclude
+inference execution; inference operation timings exclude the general Runtime;
+invalidation and rebuild are reported independently. The end-to-end trace-event
+latency includes both paths where both are invoked.
+
+The inference replay currently uses a bounded CPU `PageManager` for correctness;
+`--device cuda` exercises the general matrix-memory Runtime's CUDA path, not
+inference CUDA performance. This does not invoke a model-specific
+`PatchInvalidator` or claim end-to-end model serving invalidation. CUDA Timeline
+and inference-GPU performance remain separate acceptance work.
