@@ -25,6 +25,7 @@ def test_tenant_workload_is_deterministic_and_preserves_operation_identity():
     assert all(event["op"] == "read" for event in first)
     assert all(event["request_id"] == f"23:{i}" for i, event in enumerate(first))
     assert all(event["page_owner_tenant_id"] == f"tenant-{(event['page_id'] + 1) % 4:02d}" for event in first)
+    assert all(event["tenant_weights"] == {"tenant-00": 1, "tenant-01": 1, "tenant-02": 1, "tenant-03": 1} for event in first)
 
 
 @pytest.mark.parametrize("pattern", ["steady", "burst", "zipf"])
