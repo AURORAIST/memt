@@ -723,3 +723,14 @@ U7 完整实验、消融与论文
 后续执行原则：U5.6 的在线验收可独立补齐，不阻塞 U6 服务层开发；但 U7 正式性能结论必须补齐对应的真实服务和 GPU 证据。不要为了等待 CI 或单元测试排队而停止独立设计与实现工作。
 
 - U6.7.1 已新增确定性多租户 workload matrix 生成器：2/4/8/16 Tenant × steady/burst/Zipf，记录 seed、权重、请求需求、Page ID 和 SHA-256；仅生成实验输入，不声称已经执行真实竞争或测得公平性。下一步将这些 trace 接入真实共享资源执行路径。
+
+
+### U6.7.2：真实共享资源 Replay（实现已提交，等待 CI）
+
+- 新增 `tenant_fairness_replay.py`：一个共享 Runtime、DevicePool、PhysicalLedger，逐条执行 tenant-tagged trace。
+- 跨租户读取通过 BorrowLeaseManager 授权，底层 ResidencyAuthority 读完成后执行 revoke/return。
+- 输出逐请求 outcomes 与汇总指标；Jain 指数按实际成功服务字节 / trace demand 计算。
+- Replay 结束后调用 ReclaimPlanner + TenantReclaimExecutor，验证真实页面回收。
+- 明确为 serial control-path replay，不报告并发公平性、队列等待或 GPU 吞吐。
+- 增加跨租户 owner 映射，避免 steady trace 只命中请求者自己的页。
+- 下一步 U6.7.3：并发到达、Admission/DRR 事件时间线与真实等待统计；之后才开展 2/4/8/16 租户的并发公平性矩阵。
