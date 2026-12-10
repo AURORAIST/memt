@@ -226,6 +226,9 @@ def replay_runtime_workload(
             else:
                 raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
 
+            if inference_patch is not None and op not in ("patch_invalidate", "rebuild"):
+                inference_patch.apply_event(event, page_side=page_side)
+
             operation_latencies.append(perf_counter_ns() - op_started)
 
         runtime.sample_resource_usage()
@@ -257,6 +260,9 @@ def replay_runtime_workload(
         ),
         "inference_rebuild_count": (
             0 if inference_patch is None else inference_patch.rebuild_count
+        ),
+        "inference_operation_count": (
+            0 if inference_patch is None else inference_patch.operation_count
         ),
         "inference_generations": (
             [] if inference_patch is None else inference_patch.generations
