@@ -238,6 +238,40 @@ class ScopedInvalidationTests(unittest.TestCase):
             )
         self.assertIn("orphan", self.segments.active)
 
+    def test_rebuild_after_invalidation_publishes_next_generation(self):
+        value = torch.arange(16, dtype=torch.float32).view(4, 4)
+        self._create(
+            "rebuildable",
+            rebuild_source=lambda contract: {"matrix": value.clone()},
+        )
+        original_generation = self.segments.active["rebuildable"].generation
+        self.coordinator.invalidate("rebuildable", "local", "patch changed")
+        self.assertNotIn("rebuildable", self.segments.active)
+
+        rebuilt = self.coordinator.rebuild("rebuildable", self.adapter.contract)
+        self.assertEqual(rebuilt.generation, original_generation + 1)
+        self.assertIn("rebuildable", self.segments.active)
+        output = torch.empty_like(value)
+        self.segments.read_into(
+            rebuilt, self.adapter.contract.matrices[0].region, output
+        )
+        self.assertTrue(torch.equal(output, value))
+        self.assertNotIn("rebuildable", self.coordinator._invalidated_generations)
+
+    def test_failed_rebuild_after_invalidation_keeps_object_unpublished(self):
+        self._create(
+            "broken",
+            rebuild_source=lambda _contract: (_ for _ in ()).throw(
+                RuntimeError("injected rebuild source failure")
+            ),
+        )
+        self.coordinator.invalidate("broken", "local", "patch changed")
+        with self.assertRaisesRegex(RuntimeError, "injected rebuild source failure"):
+            self.coordinator.rebuild("broken", self.adapter.contract)
+        self.assertNotIn("broken", self.segments.active)
+        self.assertIn("broken", self.coordinator._invalidated_generations)
+        self.assertFalse(any(name.startswith("__rebuild__") for name in self.segments.active))
+
     def test_decisions_and_invalidations_are_audited(self):
         self._create("audited")
         segment = self.segments.active["audited"]
