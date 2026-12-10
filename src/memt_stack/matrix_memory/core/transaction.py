@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import prod
+from time import monotonic_ns
 from uuid import uuid4
 
 import numpy as np
@@ -601,8 +602,40 @@ class Transaction:
         return result
 
     def commit(self) -> CommitResult:
-        with self.runtime._metadata_lock:
-            return self._commit_locked()
+        started_ns = monotonic_ns()
+        try:
+            with self.runtime._metadata_lock:
+                result = self._commit_locked()
+        except BaseException as exc:
+            self.runtime._record_resource_event(
+                "commit",
+                object_id=self.object_id,
+                logical_version=str(self.base_manifest.generation),
+                transaction_id=self.transaction_id,
+                start_ns=started_ns,
+                end_ns=monotonic_ns(),
+                status="failed",
+                reason=type(exc).__name__,
+                metadata={"error": str(exc)},
+            )
+            raise
+        self.runtime._record_resource_event(
+            "commit",
+            object_id=self.object_id,
+            logical_version=str(result.generation),
+            transaction_id=self.transaction_id,
+            bytes=result.published_payload_bytes,
+            start_ns=started_ns,
+            end_ns=monotonic_ns(),
+            status="committed" if result.committed else "noop",
+            metadata={
+                "changed_pages": result.changed_pages,
+                "reused_pages": result.reused_pages,
+                "candidate_payload_bytes_written": result.candidate_payload_bytes_written,
+                "cleanup_error_count": len(result.cleanup_errors),
+            },
+        )
+        return result
 
     def _prepare_versions(self) -> PreparedCommit:
         """Create unreferenced candidate metadata for this transaction."""
@@ -878,22 +911,49 @@ class Transaction:
         return tuple(errors)
 
     def rollback(self):
-        self._ensure_open(for_rollback=True)
-        if self._device_pipeline is not None:
-            self._device_pipeline.close()
-            self._device_pipeline = None
-        if self._device_candidate is not None:
-            self._device_candidate.discard()
-        if self._device_tile_cleanup is not None:
-            self._device_tile_cleanup.close()
-            self._device_tile_cleanup = None
-        if not self._published:
-            self._staged_pages.clear()
-        if self.runtime.device_residency is not None:
-            self.runtime.device_residency._discard_transaction_candidates(
-                self.transaction_id, wait=True
+        started_ns = monotonic_ns()
+        was_published = self._published
+        try:
+            self._ensure_open(for_rollback=True)
+            if self._device_pipeline is not None:
+                self._device_pipeline.close()
+                self._device_pipeline = None
+            if self._device_candidate is not None:
+                self._device_candidate.discard()
+            if self._device_tile_cleanup is not None:
+                self._device_tile_cleanup.close()
+                self._device_tile_cleanup = None
+            if not self._published:
+                self._staged_pages.clear()
+            if self.runtime.device_residency is not None:
+                self.runtime.device_residency._discard_transaction_candidates(
+                    self.transaction_id, wait=True
+                )
+            self._close()
+        except BaseException as exc:
+            if not was_published:
+                self.runtime._record_resource_event(
+                    "abort",
+                    object_id=self.object_id,
+                    logical_version=str(self.base_manifest.generation),
+                    transaction_id=self.transaction_id,
+                    start_ns=started_ns,
+                    end_ns=monotonic_ns(),
+                    status="failed",
+                    reason=type(exc).__name__,
+                    metadata={"error": str(exc)},
+                )
+            raise
+        if not was_published:
+            self.runtime._record_resource_event(
+                "abort",
+                object_id=self.object_id,
+                logical_version=str(self.base_manifest.generation),
+                transaction_id=self.transaction_id,
+                start_ns=started_ns,
+                end_ns=monotonic_ns(),
+                status="aborted",
             )
-        self._close()
 
     def _close(self):
         if self._closed:
