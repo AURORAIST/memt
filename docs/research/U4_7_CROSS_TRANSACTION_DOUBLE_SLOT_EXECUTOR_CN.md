@@ -152,6 +152,20 @@ Slot 状态机：
 
 为 H2D / Compute / D2H 建立明确 Event 依赖与 Fence Receipt。Receipt 至少关联 Lane、Slot、Tile、Stream / Event 身份和完成状态；禁止以 host enqueue 时间作为完成证明。
 
+### U4.7-B 实现记录（首轮）
+
+新增 Slot 级 Event / Fence Receipt：
+
+- 普通异步搬运路径：在 H2D Stream、Compute Stream、D2H Stream 分别记录 CUDA Event；Receipt 按依赖顺序同步这些事件。
+- 显式 Graph Pipeline 路径：复用实际 H2D Event、Kernel 完成 Event、D2H 完成 Event，并记录各自真实 Stream 身份。
+- 捕获式 Graph / Batch Graph 路径：使用 Graph Replay 返回的完成 Event 作为该 Slot 的 `graph_completion` 证据，不伪造图内部不可单独观测的 H2D / Compute / D2H 边界。
+- Receipt 绑定 Lane、Slot、Tile 和事件/Stream 身份；Event 同步失败时 Slot 进入 UNKNOWN，保留资源，不继续回收。
+- `finish_oldest` 先同步 Slot Receipt，再执行原有 Window 输出收集与账本确认；原事务提交边界保持不变。
+
+为取得显式 Pipeline 的真实 Compute Event，PageGraphArena 现在保留 Kernel 完成 Event 及 Compute / D2H Stream 身份，ProtectedWindow 将其投影到 Slot Receipt。
+
+新增 CPU 测试覆盖 Receipt 的事件顺序、失败传播和仅在确认回收后清除 Event 引用。**代码已接入；CI / 本地测试和真实 CUDA 验收尚未确认。** Graph Batch 当前只提供整体 Replay 完成 Event，不宣称已具备捕获图内部各阶段的独立时间戳；后续 U7 Timeline 会以 Nsight Systems 原始证据验证实际阶段关系。
+
 ### U4.7-C：逐 Lane 独立 Drain / Finish
 
 允许 Lane A 在自身全部 Slot Fence 后独立 finish / retire / settle，而 Lane B 继续执行。共享 Resident 的 Reader Lease 按 Lane 独立释放。
