@@ -43,6 +43,7 @@ def test_reader_lease_is_retained_until_cuda_graph_event_is_synchronized():
     )
     lease_id = c._reader_leases[grant.grant_id]
     c.start(grant)
+    c.submit(grant, 0, work(4))
 
     stream = torch.cuda.Stream()
     graph = torch.cuda.CUDAGraph()
@@ -63,6 +64,7 @@ def test_reader_lease_is_retained_until_cuda_graph_event_is_synchronized():
 
     completion.synchronize()
     torch.testing.assert_close(target, source * 3.0 + 7.0)
+    c.confirm(grant, 0, work(4))
     c.finish(grant, fenced=True)
 
     assert lease_id not in c.physical._reader_index
