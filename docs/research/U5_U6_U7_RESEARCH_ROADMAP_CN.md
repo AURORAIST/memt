@@ -714,5 +714,6 @@ U7 完整实验、消融与论文
 - U6.1 初始代码已新增 `runtime/tenant_resources.py`：唯一物理 resource_id 去重、Tenant 所有权、borrower 标记、active/locked/in-flight/unknown 保护、确认释放、资源账本事件导入和租户聚合快照。该注册表当前是服务层归属视图，尚未自动接管 GMMR PageManager 的分配/释放；后续接入必须以已确认物理事件为准。
 - U6.2 已新增 `runtime/tenant_quota.py`：静态权重配额按整数 Byte 精确分配，余数稳定分配；输出 owned / borrowed-in / borrowed-out / protected / reclaimable / idle / over-quota 资源视图。
 - U6.3 已新增 `runtime/tenant_leases.py`：ACTIVE / REVOKE_REQUESTED / OVERDUE / RETURNED Lease 状态机；过期不会强制释放，归还必须通过页面 inactive / unlocked / no-in-flight / known 状态检查。
+- U6.4 已新增 `runtime/tenant_reclaim.py`：只读最小伤害回收规划，先过滤保护页，再按借用归还、超配额和显式允许的配额内回收分组；已知成本按单位回收字节预期损失排序，未知成本保守后置。当前仅生成计划，不执行物理释放。
 
 后续执行原则：U5.6 的在线验收可独立补齐，不阻塞 U6 服务层开发；但 U7 正式性能结论必须补齐对应的真实服务和 GPU 证据。不要为了等待 CI 或单元测试排队而停止独立设计与实现工作。
