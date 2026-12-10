@@ -718,5 +718,6 @@ U7 完整实验、消融与论文
 - U6.5 已新增 `runtime/tenant_reclaim_executor.py`，复用 GMMR `ResidencyAuthority.reclaim_selected()` / 原生 `PageResidencyManager.evict()`，按 generation-qualified resource_id 精确回收并核对 DevicePool 与 PhysicalLedger 确认；Host/SSD 和真正的跨租户底层借用仍不在本阶段验收范围。
 - U6.6 已新增 `runtime/tenant_fairness.py`：统计 quota attainment、demand satisfaction、Jain demand-satisfaction、borrow-in/out、Lease return latency、admission wait 和重建损失归因。U6.7 需由真实多租户负载提供输入，当前 Reporter 不代替实验。
 - U6.3 访问路径补充：BorrowLeaseManager 的 begin/end access 与 GMMR ResidencyAuthority / StateCoordinator 已连接；跨租户只读 resident Page 访问需要 ACTIVE、未过期 Lease，并在 DeviceLease Fence 完成后归还访问计数。物理 Page owner 不变，跨租户写入不在范围内。
+- U6.7 第一条端到端实验路径已新增 `memt/inference/tools/experiments/tenant_fairness_experiment.py`：固定 DevicePool、两租户 Page、无 Lease 拒绝、Lease 授权只读、owner demand/revoke、Fence 后归还、U6.5 确认物理回收，并对比 baseline/borrowed demand-satisfaction。该 runner 仅是控制路径 smoke，不是完整多租户公平性实验矩阵。
 
 后续执行原则：U5.6 的在线验收可独立补齐，不阻塞 U6 服务层开发；但 U7 正式性能结论必须补齐对应的真实服务和 GPU 证据。不要为了等待 CI 或单元测试排队而停止独立设计与实现工作。
