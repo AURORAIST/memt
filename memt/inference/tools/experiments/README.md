@@ -89,6 +89,55 @@ transfer volumes, transaction outcomes, and timing scopes. CUDA
 `host_enqueue` is reported as host submission latency, never GPU execution
 time.
 
+## Same-budget matrix-memory baselines (U5.2.2)
+
+The runner builds one deterministic tenant/page access trace and replays that
+exact trace against five arms:
+
+- `independent`: per-tenant reference caches with isolated equal shares;
+- `fifo` / `lru`: shared reference cache models;
+- `memt-existing`: the current fixed-preallocation `PagedStatePool`;
+- `gmmr-managed`: the real matrix-memory `Runtime`, `DevicePool` and
+  `PageResidencyManager`.
+
+CPU smoke:
+
+```bash
+python -m tools.experiments.baseline_runner \
+  --output-dir tools/experiments/results/u522-smoke \
+  --device cpu --tenants 4 --pages-per-object 4 \
+  --page-side 8 --pool-bytes 2048 --rounds 1
+```
+
+For a real 1 GiB CUDA pool, use a larger working set so the run actually
+experiences pressure. This example creates four 512 MiB logical matrices and
+replays their pages without constructing a full host-side matrix:
+
+```bash
+python -m tools.experiments.baseline_runner \
+  --output-dir tools/experiments/results/u522-cuda-1g \
+  --device cuda --tenants 4 --pages-per-object 2048 \
+  --page-side 256 --pool-bytes 1073741824 \
+  --host-bytes 268435456 --ssd-bytes 8589934592 --rounds 1
+```
+
+Each arm writes its own `resource_events.jsonl` and `cost_report.json`;
+the top-level `baseline_summary.json` records the configuration, Git SHA,
+environment, exact trace hash and arm outcomes. `access_trace.jsonl` is saved
+so the same workload can be replayed later.
+
+Important interpretation rules:
+
+- Independent/FIFO/LRU are deterministic reference models. Their simulation
+  latency is not comparable with the measured MemT or GMMR runtime latency.
+- MemT's current `PagedStatePool` preallocates all session pages and has no
+  eviction or Host/SSD spill in this baseline. If its allocation exceeds the
+  shared budget, the result is explicitly `budget_exceeded`.
+- GMMR runs through the actual Runtime and bounded DevicePool. `--device cpu`
+  is a BytearrayDeviceBackend correctness smoke, not GPU evidence.
+- This first trace measures read-only page residency. Transaction updates,
+  Patch invalidation/rebuild and CUDA Timeline costs remain separate workloads.
+
 ## Serving fidelity (inherited quality)
 
 `e4b_recall` asks the serving-side question, not the model-side one: after a fact
