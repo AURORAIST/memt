@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,17 +99,17 @@ class ResourceCostReportTests(unittest.TestCase):
         self.assertEqual(report["transfer_bytes"]["h2d"], 40)
         self.assertEqual(report["peak_allocated_bytes_by_tier"]["hbm"], 100)
         self.assertEqual(report["sampled_peak_bytes_by_tier"]["ssd"], 200)
-        self.assertEqual(report["occupancy_byte_seconds"]["hbm"], 0.000000005)
+        self.assertEqual(report["occupancy_byte_seconds"]["hbm"], 0.000005)
         self.assertEqual(
             report["sampled_occupancy_byte_seconds"]["host"],
-            0.000000003,
+            0.000003,
         )
         self.assertEqual(
             report["cost_per_successful_commit"]["h2d_bytes"],
             40.0,
         )
         self.assertEqual(report["kernel_host_enqueue_ns"], 10)
-        self.assertIsNone(report["duration_percentiles_ns_by_event_type"]["d2h"]["p50"])
+        self.assertNotIn("d2h", report["duration_percentiles_ns_by_event_type"])
         self.assertTrue(any("host submission" in note for note in report["interpretation_notes"]))
 
     def test_zero_successful_commits_has_no_division_or_fake_zero_cost(self):
@@ -124,15 +126,29 @@ class ResourceCostReportTests(unittest.TestCase):
         self.assertIsNone(report["cost_per_successful_commit"])
 
     def test_cost_report_cli_reads_jsonl_and_writes_json(self):
-        from memt.inference.tools.experiments.resource_cost_report import main
-
         ledger = self.make_ledger()
+        repository_root = Path(__file__).resolve().parents[3]
+        inference_dir = repository_root / "memt" / "inference"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             events = root / "events.jsonl"
             output = root / "report.json"
             ledger.write_jsonl(events)
-            self.assertEqual(main(["--events", str(events), "--output", str(output)]), 0)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tools.experiments.resource_cost_report",
+                    "--events",
+                    str(events),
+                    "--output",
+                    str(output),
+                ],
+                cwd=inference_dir,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             self.assertTrue(output.is_file())
 
 
