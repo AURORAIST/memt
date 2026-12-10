@@ -418,6 +418,22 @@ def _torch_environment(device: str):
     return torch, None
 
 
+def _write_memt_slot(pool, slot_id: int, tenant: int, pages: int, page_side: int, torch, device):
+    values = torch.empty(
+        (1, pages, page_side, page_side),
+        dtype=torch.float32,
+        device=device,
+    )
+    for page in range(pages):
+        values[0, page].fill_(float(tenant * pages + page))
+    pool.write_layer(slot_id, 0, values)
+
+
+def _read_memt_page(pool, slot_id: int, page_index: int, expected: float, torch) -> bool:
+    page = pool.page_views(0, slot_id)[page_index]
+    return bool(torch.all(page == expected).item())
+
+
 def _run_memt_existing(
     trace: list[tuple[int, int]],
     *,
@@ -470,8 +486,6 @@ def _run_memt_existing(
     latencies = []
     correct_accesses = 0
     allocation_bytes = 0
-    page = None
-    values = None
     allocation_started = monotonic_ns()
     try:
         pool = PagedStatePool(
@@ -502,15 +516,10 @@ def _run_memt_existing(
         for tenant in range(tenants):
             lease = pool.take_slot()
             leases.append(lease)
-            values = torch.empty(
-                (1, pages_per_object, page_side, page_side),
-                dtype=torch.float32,
-                device=torch_device,
+            _write_memt_slot(
+                pool, lease.slot_id, tenant, pages_per_object, page_side,
+                torch, torch_device,
             )
-            for page in range(pages_per_object):
-                values[0, page].fill_(float(tenant * pages_per_object + page))
-            pool.write_layer(lease.slot_id, 0, values)
-            del values
 
         _sample_all(
             ledger,
@@ -520,9 +529,10 @@ def _run_memt_existing(
         )
         for tenant, page_index in trace:
             access_started = perf_counter_ns()
-            page = pool.page_views(0, leases[tenant].slot_id)[page_index]
             expected = float(tenant * pages_per_object + page_index)
-            valid = bool(torch.all(page == expected).item())
+            valid = _read_memt_page(
+                pool, leases[tenant].slot_id, page_index, expected, torch
+            )
             access_ended = perf_counter_ns()
             latencies.append(access_ended - access_started)
             correct_accesses += int(valid)
@@ -566,8 +576,6 @@ def _run_memt_existing(
                 status = "failed"
                 error = error or "MemT slot cleanup failed"
         leases.clear()
-        page = None
-        values = None
         del pool
         gc.collect()
         if tier == "hbm":
