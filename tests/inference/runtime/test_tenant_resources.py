@@ -159,3 +159,26 @@ def test_resource_event_without_tenant_identity_is_not_guessed():
     )
     with pytest.raises(ValueError, match="tenant_id"):
         registry.ingest_resource_event(event)
+
+
+def test_release_event_cannot_reassign_or_release_another_tenants_page():
+    from memt_stack.matrix_memory.observability.resource_ledger import ResourceEvent
+
+    registry = TenantResourceRegistry()
+    registry.register(_page())
+    forged = ResourceEvent(
+        schema_version=1,
+        event_type="release",
+        event_id="release-wrong-owner",
+        run_id="run-1",
+        resource_id="hbm:page-1",
+        resource_tier="hbm",
+        tenant_id="tenant-b",
+        bytes=4096,
+        start_ns=2,
+        end_ns=2,
+        status="completed",
+    )
+    with pytest.raises(ValueError, match="does not match page ownership"):
+        registry.ingest_resource_event(forged)
+    assert registry.snapshot()["page_count"] == 1
