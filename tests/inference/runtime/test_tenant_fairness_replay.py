@@ -63,6 +63,9 @@ def test_drr_arrival_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_
     ]
     assert sorted(row["seq"] for row in outcomes) == list(range(8))
     assert all("queue_wait_ns" in row and row["queue_wait_ns"] >= 0 for row in outcomes)
+    assert sorted(row["dispatch_index"] for row in outcomes) == list(range(8))
+    assert all(row["queue_depth_at_selection"] == 2 for row in outcomes)
+    assert all(row["eligible_tenant_count"] == 2 for row in outcomes)
     assert all(row["status"] == "success" for row in outcomes)
     assert all(row["bytes_served"] > 0 for row in outcomes)
     assert all(row["borrowed"] for row in outcomes)
@@ -103,3 +106,16 @@ def test_arrival_batches_are_deterministic_and_monotonic():
     assert [row["arrival_ns"] for row in first] == [row["arrival_ns"] for row in second]
     assert [row["arrival_ns"] for row in first] == sorted(row["arrival_ns"] for row in first)
     assert len({row["arrival_ns"] for row in first}) == 5
+
+
+def test_trace_validation_requires_nondecreasing_arrival_times():
+    trace = generate_tenant_workload(
+        tenant_count=2, steps=8, page_count=4, seed=43
+    )
+    trace[3]["arrival_ns"] = 0
+    try:
+        validate_trace(trace)
+    except ValueError as exc:
+        assert "nondecreasing" in str(exc)
+    else:
+        raise AssertionError("out-of-order arrival timestamps were accepted")
