@@ -253,7 +253,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
 
                     def remember_compute_and_d2h(lane_id, window, stream):
                         slot = slot_for(lane_id, window)
-                        compute_stream = window.graph_stream or stream
+                        compute_stream = stream
                         record_slot_event(slot, "compute", compute_stream)
                         transfer = lanes[lane_id].transfer
                         d2h_stream = (
@@ -668,8 +668,13 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                 )
                                 raise
                             slot.transition(NativeSlotState.INPUT_READY)
-                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
-                            remember_compute_and_d2h(i, window, lane.stream)
+                            slot.transition(
+                                NativeSlotState.COMPUTE_PENDING,
+                                stream=window.graph_stream or lane.stream,
+                            )
+                            remember_compute_and_d2h(
+                                i, window, window.graph_stream or lane.stream,
+                            )
                             runtime._record_resource_event(
                                 "kernel", object_id=tx.object_id,
                                 logical_version=str(tx.base_manifest.generation),
