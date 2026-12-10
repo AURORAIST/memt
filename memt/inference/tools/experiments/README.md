@@ -249,3 +249,22 @@ storage growth, and E7 the sensitivity panels.
   only for the Qwen2 main model.
 - The scripts use one process per server and fixed seeds; repeat runs to obtain
   confidence intervals before making statistical claims.
+
+
+## Deterministic matrix-memory workload traces (U5.3)
+
+Generate a replayable operation trace without running or timing a backend:
+
+```bash
+python -m tools.experiments.matrix_workloads \
+  --output-dir tools/experiments/results/u53-sparse-zipf \
+  --initial-pages 256 --steps 2000 \
+  --update-mode sparse --access-pattern zipf \
+  --seed 42 --patch-every 250
+```
+
+Supported update modes: `fixed`, `append`, `resize`, `sparse`, `local`,
+and `full`. Supported access patterns: `steady`, `burst`, and bounded
+Zipf-like `zipf`. The output contains `matrix_workload.jsonl` and a manifest
+with the exact parameters and SHA-256 trace digest. This is a workload
+specification only; it is not a runtime replay or performance measurement.
