@@ -309,5 +309,37 @@ latency includes both paths where both are invoked.
 The inference replay currently uses a bounded CPU `PageManager` for correctness;
 `--device cuda` exercises the general matrix-memory Runtime's CUDA path, not
 inference CUDA performance. This does not invoke a model-specific
-`PatchInvalidator` or claim end-to-end model serving invalidation. CUDA Timeline
-and inference-GPU performance remain separate acceptance work.
+`PatchInvalidator` or claim end-to-end model serving invalidation.
+
+### CUDA Timeline capture and analysis
+
+On a CUDA host with Nsight Systems installed, capture the general Runtime replay
+with CUDA activity and NVTX operation ranges enabled automatically:
+
+```bash
+nsys profile --trace=cuda,nvtx -o tools/experiments/results/u53-sparse-zipf/runtime-cuda \
+  python -m tools.experiments.runtime_workload_replay \
+  --trace tools/experiments/results/u53-sparse-zipf/matrix_workload.jsonl \
+  --output-dir tools/experiments/results/u53-sparse-zipf/runtime-cuda-output \
+  --page-side 8 --device cuda
+```
+
+Export the capture to SQLite and analyze the observed GPU activity:
+
+```bash
+nsys export --type sqlite \
+  --output tools/experiments/results/u53-sparse-zipf/runtime-cuda.sqlite \
+  tools/experiments/results/u53-sparse-zipf/runtime-cuda.nsys-rep
+
+python -m tools.experiments.cuda_timeline_report \
+  --sqlite tools/experiments/results/u53-sparse-zipf/runtime-cuda.sqlite \
+  --replay-report tools/experiments/results/u53-sparse-zipf/runtime-cuda-output/runtime_replay_report.json \
+  --output tools/experiments/results/u53-sparse-zipf/cuda_timeline_report.json
+```
+
+The analyzer reports kernel execution duration and busy-time union separately
+from CUDA Runtime/Driver API duration, memcpy volume and NVTX replay ranges.
+It uses SQLite schema introspection because Nsight export columns vary by
+version. Kernel execution values come only from GPU activity records; host
+launch API duration is never presented as kernel time. The inference replay is
+still CPU correctness coverage and is not included in this CUDA capture.
