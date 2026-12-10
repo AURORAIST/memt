@@ -104,7 +104,7 @@ class MatrixMixin:
             if step is not None:
                 self.last_gmmr_page_report = step.last_page_report
                 if (
-                    self.coordinated_pipeline_depth == 2
+                    self.coordinated_pipeline_depth >= 2
                     and step.last_page_report is not None
                     and step.last_page_report.depth == 2
                     and write_slots is not None

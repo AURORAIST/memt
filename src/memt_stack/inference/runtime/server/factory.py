@@ -85,8 +85,10 @@ def _create_coordinated_runtime(shapes, config, device):
     pinned = config.coordinated_pinned_bytes
     if config.coordinated_host_bytes - pinned < 8 * page_bytes:
         raise ValueError("Coordinated Host budget cannot hold the protected pageable window")
-    if config.coordinated_pipeline_depth == 2 and pinned < 4 * page_bytes:
-        raise ValueError("Coordinated double-slot staging requires four Head Pages of pinned memory")
+    depth = config.coordinated_pipeline_depth
+    if depth >= 2 and pinned < 2 * depth * page_bytes:
+        raise ValueError(
+            "Coordinated multi-slot staging requires two Head Pages of pinned memory per slot")
     if config.coordinated_ssd_bytes < 3 * state_bytes:
         raise ValueError("Coordinated SSD must hold source, destination and staged state")
     budget = ResourceBudget(
@@ -108,7 +110,7 @@ def _create_coordinated_runtime(shapes, config, device):
              for tenant, floor, borrow, timeout in config.tenants],
             CostProfile("coordinated-logical-state-v1", (1,) * 8),
             quantum=max(page_bytes, 1), max_cost=max(16 * state_bytes, 1),
-            pinned_bytes=pinned, recorder=store.telemetry,
+            pinned_bytes=pinned,
         )
     except BaseException:
         store.close()

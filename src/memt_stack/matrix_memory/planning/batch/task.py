@@ -35,8 +35,8 @@ class PageTaskOperation:
             raise TypeError("page operation requires a callable kernel")
         if type(self.ready_window) is not int or self.ready_window <= 0:
             raise ValueError("ready_window must be a positive integer")
-        if type(self.pipeline_depth) is not int or self.pipeline_depth not in (1, 2):
-            raise ValueError("pipeline_depth must be 1 (serial) or 2 (R2 two-slot pipeline)")
+        if type(self.pipeline_depth) is not int or self.pipeline_depth not in (1, 2, 4):
+            raise ValueError("pipeline_depth must be 1 (serial), 2 or 4 (deep pipeline)")
 
 
 @dataclass(frozen=True)

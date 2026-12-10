@@ -73,6 +73,28 @@ class MetricsTests(unittest.TestCase):
         sessions.reset("a", close=True)
         self.assertEqual(runtime.metrics_snapshot()["counters"]["memt_session_closed_total"], 1)
 
+    def test_u6_ready_scheduler_fairness_gauges_are_exported(self):
+        from types import SimpleNamespace
+
+        from memt_stack.inference.runtime.server.fairness import TenantReadyScheduler
+
+        runtime = MemoryRuntime(pool())
+        ready = TenantReadyScheduler()
+        waiting = SimpleNamespace(rid="memt|b|query|1")
+        running = SimpleNamespace(rid="memt|a|query|2")
+        owners = {waiting.rid: "b", running.rid: "a"}
+        ready.observe([waiting], lambda req: owners[req.rid], running=[running])
+        ready.mark_scheduled("a")
+        ready.mark_deferred("b")
+        runtime._tenant_ready_scheduler = ready
+
+        gauges = runtime.metrics_snapshot()["gauges"]
+        self.assertEqual(gauges['memt_ready_deferred_total{tenant="b"}'], 1)
+        self.assertEqual(gauges["memt_ready_deferred_total"], 1)
+        self.assertEqual(gauges["memt_fair_peak_competing_tenants"], 2)
+        self.assertEqual(gauges["memt_ready_peak_waiting_tenants"], 1)
+        self.assertLessEqual(gauges["memt_ready_normalized_service_gap"], 1.0)
+
     def test_runtime_counts_aborts(self):
         runtime = MemoryRuntime(pool())
         sessions = runtime.worker_sessions

@@ -1,0 +1,38 @@
+{
+  "claim_level": "verified",
+  "errors": 0,
+  "failures": 0,
+  "http_fairness": {
+    "active": 0.0,
+    "blocked_coverage": 1.0,
+    "blocked_time_seconds_observed": 0.05823345738463104,
+    "drained": true,
+    "normalized_service_gap": 0.3290529695024077,
+    "normalized_service_gap_observed": 0.3290529695024077,
+    "normalized_service_gap_per_session": 0.004807692307692308,
+    "passed": true,
+    "peak_active": 3.0,
+    "peak_competing_tenants": 2.0,
+    "queued": 0.0,
+    "served_by_tenant": {
+      "a": 414.0,
+      "b": 209.0
+    },
+    "sessions_by_tenant": {
+      "a": 2,
+      "b": 1
+    },
+    "timeouts_by_tenant": {
+      "a": 0.0,
+      "b": 0.0
+    },
+    "total_served": 623.0
+  },
+  "skipped": 0,
+  "sources": [
+    "tests/inference/runtime/test_u6_fairness.py",
+    "u7-http.json"
+  ],
+  "status": "passed",
+  "tests": 16
+}

@@ -1,0 +1,4973 @@
+{
+  "scope": "real HTTP, joint worker",
+  "git_sha": null,
+  "run_id": null,
+  "rounds": 100,
+  "latency_by_tenant": {
+    "a": {
+      "requests": 200,
+      "ttlt_p50_ms": 781.0465728398412,
+      "ttlt_p95_ms": 1027.3264800198376,
+      "ttlt_p99_ms": 1200.3901309799403
+    },
+    "b": {
+      "requests": 100,
+      "ttlt_p50_ms": 707.4674339964986,
+      "ttlt_p95_ms": 901.5284378547221,
+      "ttlt_p99_ms": 1112.8734690137208
+    }
+  },
+  "goodput_requests_per_second": 1.8250966187937552,
+  "latency_definition": "ttlt = full request wall time; ttft/tbt require a streaming client and are not measured by this probe",
+  "rebuild_commits": 300,
+  "resource_samples": [
+    {
+      "round": 0,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 1,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 2,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 3,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 4,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 5,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 6,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 7,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 8,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 9,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 10,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 11,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 12,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 13,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 14,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 15,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 16,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 17,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 18,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 19,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 20,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 21,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 22,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 23,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 24,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 25,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 26,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 27,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 28,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 29,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 30,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 31,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 32,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 33,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 34,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 35,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 36,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 37,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 38,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 39,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 40,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 41,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 42,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 43,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 44,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 45,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 46,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 47,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 48,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 49,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 50,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 51,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 52,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 53,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 54,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 55,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 56,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 57,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 58,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 59,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 60,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 61,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 62,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 63,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 64,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 65,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 66,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 67,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 68,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 69,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 70,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 71,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 72,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 73,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 74,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 75,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 76,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 77,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 78,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 79,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 80,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 81,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 82,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 83,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 84,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 85,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 86,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 87,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 88,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 89,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 90,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 91,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 92,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 93,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 94,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 95,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 96,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 97,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 98,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    },
+    {
+      "round": 99,
+      "ssd_bytes": 37748736.0,
+      "host_bytes": 37748736.0,
+      "hbm_bytes": 37748736.0,
+      "prepared_writers": 0.0,
+      "uncertain_permits": 0.0
+    }
+  ],
+  "stable_ssd_bytes": 37748736.0,
+  "sessions": 3,
+  "tenants": 2,
+  "joint_forward_required": true,
+  "grant_group_layers": 486.0,
+  "grant_group_lanes": 956.0,
+  "grant_group_pages": 7648.0,
+  "grant_group_tenant_layers": {
+    "a": 486.0,
+    "b": 470.0
+  },
+  "grant_group_dual_layers": 470.0,
+  "grant_group_async_dma_layers": 486.0,
+  "fairness": {
+    "served_by_tenant": {
+      "a": 414.0,
+      "b": 209.0
+    },
+    "timeouts_by_tenant": {
+      "a": 0.0,
+      "b": 0.0
+    },
+    "total_served": 623.0,
+    "normalized_service_gap": 0.3290529695024077,
+    "normalized_service_gap_observed": 0.3290529695024077,
+    "blocked_time_seconds_observed": 0.05823345738463104,
+    "blocked_coverage": 1.0,
+    "peak_active": 3.0,
+    "peak_competing_tenants": 2.0,
+    "queued": 0.0,
+    "active": 0.0,
+    "drained": true,
+    "sessions_by_tenant": {
+      "a": 2,
+      "b": 1
+    },
+    "normalized_service_gap_per_session": 0.004807692307692308,
+    "passed": true
+  },
+  "passed": true,
+  "rows": [
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 0,
+      "start_seconds": 3.493344377959147,
+      "wall_ms": 424.4968560524285,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 0,
+      "start_seconds": 3.493864663178101,
+      "wall_ms": 541.6963698808104,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 0,
+      "start_seconds": 3.4925365450326353,
+      "wall_ms": 463.27343792654574,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 1,
+      "start_seconds": 4.678325982997194,
+      "wall_ms": 661.2708901520818,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 1,
+      "start_seconds": 4.678984369151294,
+      "wall_ms": 581.9350448437035,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 1,
+      "start_seconds": 4.677887323079631,
+      "wall_ms": 545.4832040704787,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 2,
+      "start_seconds": 5.901542524108663,
+      "wall_ms": 808.0484608653933,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 2,
+      "start_seconds": 5.902195299975574,
+      "wall_ms": 603.9298931136727,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 2,
+      "start_seconds": 5.901094540022314,
+      "wall_ms": 604.4920310378075,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 3,
+      "start_seconds": 7.270664502168074,
+      "wall_ms": 469.6803209371865,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 3,
+      "start_seconds": 7.271331200143322,
+      "wall_ms": 549.4055608287454,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 3,
+      "start_seconds": 7.270235798088834,
+      "wall_ms": 469.72629986703396,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 4,
+      "start_seconds": 8.541585911996663,
+      "wall_ms": 558.3166100550443,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 4,
+      "start_seconds": 8.541279623983428,
+      "wall_ms": 481.7106439732015,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 4,
+      "start_seconds": 8.540976802119985,
+      "wall_ms": 481.49979184381664,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 5,
+      "start_seconds": 9.689288824098185,
+      "wall_ms": 636.1637678928673,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 5,
+      "start_seconds": 9.688612341182306,
+      "wall_ms": 746.0575168952346,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 5,
+      "start_seconds": 9.687903519021347,
+      "wall_ms": 569.7129780892283,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 6,
+      "start_seconds": 10.993988760048524,
+      "wall_ms": 1299.4340430013835,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 6,
+      "start_seconds": 10.99369078502059,
+      "wall_ms": 1196.9094511587173,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 6,
+      "start_seconds": 10.993063107132912,
+      "wall_ms": 1198.0837229639292,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 7,
+      "start_seconds": 12.880459762178361,
+      "wall_ms": 637.7024699468166,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 7,
+      "start_seconds": 12.880078108981252,
+      "wall_ms": 535.1368710398674,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 7,
+      "start_seconds": 12.879626370035112,
+      "wall_ms": 536.2298591062427,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 8,
+      "start_seconds": 14.312826181063429,
+      "wall_ms": 598.638917086646,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 8,
+      "start_seconds": 14.31349533307366,
+      "wall_ms": 502.13515502400696,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 8,
+      "start_seconds": 14.312059852061793,
+      "wall_ms": 503.1382660381496,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 9,
+      "start_seconds": 15.552800809033215,
+      "wall_ms": 596.121720969677,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 9,
+      "start_seconds": 15.552133330143988,
+      "wall_ms": 699.2482079658657,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 9,
+      "start_seconds": 15.551546144066378,
+      "wall_ms": 546.9962379429489,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 10,
+      "start_seconds": 16.910047738114372,
+      "wall_ms": 584.8595190327615,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 10,
+      "start_seconds": 16.91045017214492,
+      "wall_ms": 672.2922269254923,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 10,
+      "start_seconds": 16.909129076171666,
+      "wall_ms": 586.0339009668678,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 11,
+      "start_seconds": 18.18981717596762,
+      "wall_ms": 627.1110370289534,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 11,
+      "start_seconds": 18.189389524050057,
+      "wall_ms": 482.7325181104243,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 11,
+      "start_seconds": 18.188644617097452,
+      "wall_ms": 520.4088820610195,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 12,
+      "start_seconds": 19.49167129700072,
+      "wall_ms": 585.6930750887841,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 12,
+      "start_seconds": 19.492089305073023,
+      "wall_ms": 491.5118939243257,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 12,
+      "start_seconds": 19.49115326697938,
+      "wall_ms": 492.96961817890406,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 13,
+      "start_seconds": 20.729129546089098,
+      "wall_ms": 649.4293080177158,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 13,
+      "start_seconds": 20.72847870318219,
+      "wall_ms": 556.4261579420418,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 13,
+      "start_seconds": 20.728212487185374,
+      "wall_ms": 556.3166697975248,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 14,
+      "start_seconds": 22.00035528000444,
+      "wall_ms": 525.849532103166,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 14,
+      "start_seconds": 21.999745419016108,
+      "wall_ms": 630.0797499716282,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 14,
+      "start_seconds": 21.999311137013137,
+      "wall_ms": 472.28056914173067,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 15,
+      "start_seconds": 23.31452685315162,
+      "wall_ms": 664.4570499192923,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 15,
+      "start_seconds": 23.315298340050504,
+      "wall_ms": 581.906161038205,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 15,
+      "start_seconds": 23.313596623018384,
+      "wall_ms": 584.1554030776024,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 16,
+      "start_seconds": 24.639794487971812,
+      "wall_ms": 539.51211203821,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 16,
+      "start_seconds": 24.64038886502385,
+      "wall_ms": 624.6465521398932,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 16,
+      "start_seconds": 24.639118236023933,
+      "wall_ms": 539.5058421418071,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 17,
+      "start_seconds": 25.892453202046454,
+      "wall_ms": 656.5074969548732,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 17,
+      "start_seconds": 25.892055405071005,
+      "wall_ms": 570.0986289884895,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 17,
+      "start_seconds": 25.891541481018066,
+      "wall_ms": 570.2756789978594,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 18,
+      "start_seconds": 27.13946815417148,
+      "wall_ms": 721.7060970142484,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 18,
+      "start_seconds": 27.13894840097055,
+      "wall_ms": 613.4722069837153,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 18,
+      "start_seconds": 27.13835440413095,
+      "wall_ms": 614.6353730000556,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 19,
+      "start_seconds": 28.4687701810617,
+      "wall_ms": 558.9910841081291,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 19,
+      "start_seconds": 28.468137035146356,
+      "wall_ms": 643.1482408661395,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 19,
+      "start_seconds": 28.467468976043165,
+      "wall_ms": 559.9776690360159,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 20,
+      "start_seconds": 29.724818407092243,
+      "wall_ms": 568.1148678995669,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 20,
+      "start_seconds": 29.724115905119106,
+      "wall_ms": 491.6463359259069,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 20,
+      "start_seconds": 29.723451832076535,
+      "wall_ms": 492.94371507130563,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 21,
+      "start_seconds": 31.07804237003438,
+      "wall_ms": 530.2732919808477,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 21,
+      "start_seconds": 31.077385056996718,
+      "wall_ms": 611.1569260247052,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 21,
+      "start_seconds": 31.07685899408534,
+      "wall_ms": 477.5573068764061,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 22,
+      "start_seconds": 32.28489323705435,
+      "wall_ms": 615.9873299766332,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 22,
+      "start_seconds": 32.28555847215466,
+      "wall_ms": 539.2468099016696,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 22,
+      "start_seconds": 32.28425330109894,
+      "wall_ms": 540.3507840819657,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 23,
+      "start_seconds": 33.488083301112056,
+      "wall_ms": 470.09309590794146,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 23,
+      "start_seconds": 33.488740113098174,
+      "wall_ms": 552.1381669677794,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 23,
+      "start_seconds": 33.487606012960896,
+      "wall_ms": 432.09092412143946,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 24,
+      "start_seconds": 34.61365306703374,
+      "wall_ms": 515.7910429406911,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 24,
+      "start_seconds": 34.61289536114782,
+      "wall_ms": 698.6221729312092,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 24,
+      "start_seconds": 34.61242251005024,
+      "wall_ms": 516.1978430114686,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 25,
+      "start_seconds": 36.085031188093126,
+      "wall_ms": 601.7531100660563,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 25,
+      "start_seconds": 36.08571304916404,
+      "wall_ms": 707.4997718445957,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 25,
+      "start_seconds": 36.08462788304314,
+      "wall_ms": 602.1104550454766,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 26,
+      "start_seconds": 37.49829590297304,
+      "wall_ms": 895.227300003171,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 26,
+      "start_seconds": 37.497646311996505,
+      "wall_ms": 776.3449409976602,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 26,
+      "start_seconds": 37.49725315300748,
+      "wall_ms": 732.721186010167,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 27,
+      "start_seconds": 39.03960835700855,
+      "wall_ms": 872.318095061928,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 27,
+      "start_seconds": 39.038932024966925,
+      "wall_ms": 763.1649961695075,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 27,
+      "start_seconds": 39.03812356106937,
+      "wall_ms": 763.6267109774053,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 28,
+      "start_seconds": 40.57277807616629,
+      "wall_ms": 868.687585927546,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 28,
+      "start_seconds": 40.57207170804031,
+      "wall_ms": 756.4135689754039,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 28,
+      "start_seconds": 40.57123476197012,
+      "wall_ms": 756.6844020038843,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 29,
+      "start_seconds": 42.11786842113361,
+      "wall_ms": 892.7613040432334,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 29,
+      "start_seconds": 42.117475270992145,
+      "wall_ms": 773.5604380723089,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 29,
+      "start_seconds": 42.11708833114244,
+      "wall_ms": 773.5069659538567,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 30,
+      "start_seconds": 43.752587534021586,
+      "wall_ms": 568.5819019563496,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 30,
+      "start_seconds": 43.75220241607167,
+      "wall_ms": 683.007701067254,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 30,
+      "start_seconds": 43.75179640715942,
+      "wall_ms": 568.6999019235373,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 31,
+      "start_seconds": 45.15220780414529,
+      "wall_ms": 623.9537878427655,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 31,
+      "start_seconds": 45.15259844996035,
+      "wall_ms": 708.6782641708851,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 31,
+      "start_seconds": 45.15176208410412,
+      "wall_ms": 624.1688160225749,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 32,
+      "start_seconds": 46.62250483012758,
+      "wall_ms": 792.6183079835027,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 32,
+      "start_seconds": 46.622260516975075,
+      "wall_ms": 695.9379690233618,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 32,
+      "start_seconds": 46.62198978406377,
+      "wall_ms": 696.4630100410432,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 33,
+      "start_seconds": 48.11032792716287,
+      "wall_ms": 925.1127690076828,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 33,
+      "start_seconds": 48.109891542000696,
+      "wall_ms": 715.905160177499,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 33,
+      "start_seconds": 48.10948848701082,
+      "wall_ms": 716.0336461383849,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 34,
+      "start_seconds": 49.76824268698692,
+      "wall_ms": 878.0109211802483,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 34,
+      "start_seconds": 49.768910004990175,
+      "wall_ms": 689.8354541044682,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 34,
+      "start_seconds": 49.76796992099844,
+      "wall_ms": 690.3519220650196,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 35,
+      "start_seconds": 51.381997301010415,
+      "wall_ms": 1160.2298840880394,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 35,
+      "start_seconds": 51.382448248099536,
+      "wall_ms": 1272.1879768650979,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 35,
+      "start_seconds": 51.38130237115547,
+      "wall_ms": 1112.8734690137208,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 36,
+      "start_seconds": 53.39667419111356,
+      "wall_ms": 706.2616508919746,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 36,
+      "start_seconds": 53.396011831006035,
+      "wall_ms": 866.1597941536456,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 36,
+      "start_seconds": 53.39523670799099,
+      "wall_ms": 706.980578135699,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 37,
+      "start_seconds": 54.997583413962275,
+      "wall_ms": 617.4614240881056,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 37,
+      "start_seconds": 54.99821705999784,
+      "wall_ms": 616.2675030063838,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 37,
+      "start_seconds": 54.996946833096445,
+      "wall_ms": 748.0886469129473,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 38,
+      "start_seconds": 56.56442136201076,
+      "wall_ms": 736.4555201493204,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 38,
+      "start_seconds": 56.565118425060064,
+      "wall_ms": 914.6837899461389,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 38,
+      "start_seconds": 56.56385685107671,
+      "wall_ms": 737.5599739607424,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 39,
+      "start_seconds": 58.70018573803827,
+      "wall_ms": 830.5663161445409,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 39,
+      "start_seconds": 58.69962915009819,
+      "wall_ms": 1070.1697738841176,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 39,
+      "start_seconds": 58.699240867979825,
+      "wall_ms": 831.9752539973706,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 40,
+      "start_seconds": 60.451370008988306,
+      "wall_ms": 797.7934230584651,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 40,
+      "start_seconds": 60.45073263696395,
+      "wall_ms": 985.8575311955065,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 40,
+      "start_seconds": 60.45031990809366,
+      "wall_ms": 798.394878860563,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 41,
+      "start_seconds": 62.21117275208235,
+      "wall_ms": 872.5872079376131,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 41,
+      "start_seconds": 62.2107693371363,
+      "wall_ms": 733.6213579401374,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 41,
+      "start_seconds": 62.21012448309921,
+      "wall_ms": 734.0858469251543,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 42,
+      "start_seconds": 63.89803919708356,
+      "wall_ms": 787.4465729109943,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 42,
+      "start_seconds": 63.89735208917409,
+      "wall_ms": 906.6891819238663,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 42,
+      "start_seconds": 63.8966510000173,
+      "wall_ms": 789.1896120272577,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 43,
+      "start_seconds": 65.48632316407748,
+      "wall_ms": 967.1876810025424,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 43,
+      "start_seconds": 65.48698657611385,
+      "wall_ms": 854.6729160007089,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 43,
+      "start_seconds": 65.48593202815391,
+      "wall_ms": 855.5090609006584,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 44,
+      "start_seconds": 67.23781017609872,
+      "wall_ms": 801.6914399340749,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 44,
+      "start_seconds": 67.23843869403936,
+      "wall_ms": 661.5539949852973,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 44,
+      "start_seconds": 67.23741537402384,
+      "wall_ms": 662.3731839936227,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 45,
+      "start_seconds": 68.81492945505306,
+      "wall_ms": 947.8077960666269,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 45,
+      "start_seconds": 68.81451964005828,
+      "wall_ms": 659.7940139472485,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 45,
+      "start_seconds": 68.81386315915734,
+      "wall_ms": 728.4774398431182,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 46,
+      "start_seconds": 70.53176134708337,
+      "wall_ms": 854.95994403027,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 46,
+      "start_seconds": 70.53243816900067,
+      "wall_ms": 734.2083570547402,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 46,
+      "start_seconds": 70.53138595516793,
+      "wall_ms": 682.5765788089484,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 47,
+      "start_seconds": 72.16765719512478,
+      "wall_ms": 825.1295329537243,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 47,
+      "start_seconds": 72.16727499314584,
+      "wall_ms": 703.394423937425,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 47,
+      "start_seconds": 72.16689869901165,
+      "wall_ms": 703.4247701521963,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 48,
+      "start_seconds": 73.78338603000157,
+      "wall_ms": 761.0727110877633,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 48,
+      "start_seconds": 73.78300224500708,
+      "wall_ms": 651.9773481413722,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 48,
+      "start_seconds": 73.78252669912763,
+      "wall_ms": 652.6694349013269,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 49,
+      "start_seconds": 75.23576545715332,
+      "wall_ms": 846.8215938191861,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 49,
+      "start_seconds": 75.23625392117538,
+      "wall_ms": 932.7358049340546,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 49,
+      "start_seconds": 75.23521757102571,
+      "wall_ms": 848.1150360312313,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 50,
+      "start_seconds": 76.90582667500712,
+      "wall_ms": 890.9029301721603,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 50,
+      "start_seconds": 76.90625929506496,
+      "wall_ms": 1018.9599369186908,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 50,
+      "start_seconds": 76.90515461098403,
+      "wall_ms": 891.8886419851333,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 51,
+      "start_seconds": 78.63601251412183,
+      "wall_ms": 801.2366949114949,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 51,
+      "start_seconds": 78.6353807609994,
+      "wall_ms": 908.4291299805045,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 51,
+      "start_seconds": 78.63472506217659,
+      "wall_ms": 740.5322298873216,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 52,
+      "start_seconds": 80.27288845018484,
+      "wall_ms": 839.5335269160569,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 52,
+      "start_seconds": 80.27350814500824,
+      "wall_ms": 725.1723171211779,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 52,
+      "start_seconds": 80.27246393309906,
+      "wall_ms": 726.024255855009,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 53,
+      "start_seconds": 81.93705428112298,
+      "wall_ms": 938.9874979387969,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 53,
+      "start_seconds": 81.93666548817419,
+      "wall_ms": 815.4091059695929,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 53,
+      "start_seconds": 81.93626903416589,
+      "wall_ms": 815.3914788272232,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 54,
+      "start_seconds": 83.58917143801227,
+      "wall_ms": 876.9707891624421,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 54,
+      "start_seconds": 83.58956998609938,
+      "wall_ms": 992.8083249833435,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 54,
+      "start_seconds": 83.58873415109701,
+      "wall_ms": 876.8913978710771,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 55,
+      "start_seconds": 85.37340291705914,
+      "wall_ms": 890.6068240758032,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 55,
+      "start_seconds": 85.37299206107855,
+      "wall_ms": 770.4014529008418,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 55,
+      "start_seconds": 85.37235820502974,
+      "wall_ms": 770.728562027216,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 56,
+      "start_seconds": 87.00107604707591,
+      "wall_ms": 793.2290500029922,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 56,
+      "start_seconds": 87.00188446999528,
+      "wall_ms": 677.0534981042147,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 56,
+      "start_seconds": 87.00068554212339,
+      "wall_ms": 678.0552049167454,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 57,
+      "start_seconds": 88.59081742307171,
+      "wall_ms": 675.4637130070478,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 57,
+      "start_seconds": 88.58924059011042,
+      "wall_ms": 829.1473248973489,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 57,
+      "start_seconds": 88.5887393259909,
+      "wall_ms": 627.2399469744414,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 58,
+      "start_seconds": 90.10989531013183,
+      "wall_ms": 1027.3264800198376,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 58,
+      "start_seconds": 90.10947358701378,
+      "wall_ms": 746.8423941172659,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 58,
+      "start_seconds": 90.10889580613002,
+      "wall_ms": 816.4130300283432,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 59,
+      "start_seconds": 91.85300521808676,
+      "wall_ms": 870.3112269286066,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 59,
+      "start_seconds": 91.85252655902877,
+      "wall_ms": 662.8306489437819,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 59,
+      "start_seconds": 91.85186999803409,
+      "wall_ms": 709.1353249270469,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 60,
+      "start_seconds": 93.53694952698424,
+      "wall_ms": 868.9836210105568,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 60,
+      "start_seconds": 93.53745050099678,
+      "wall_ms": 749.2426971439272,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 60,
+      "start_seconds": 93.53630877099931,
+      "wall_ms": 749.7039099689573,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 61,
+      "start_seconds": 95.18840990914032,
+      "wall_ms": 960.1398969534785,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 61,
+      "start_seconds": 95.18780246307142,
+      "wall_ms": 728.292706888169,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 61,
+      "start_seconds": 95.18740933504887,
+      "wall_ms": 660.9632361214608,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 62,
+      "start_seconds": 96.91920838016085,
+      "wall_ms": 923.6921397969127,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 62,
+      "start_seconds": 96.91883026412688,
+      "wall_ms": 808.9065200183541,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 62,
+      "start_seconds": 96.91843888699077,
+      "wall_ms": 808.9205729775131,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 63,
+      "start_seconds": 98.5075527401641,
+      "wall_ms": 976.6378139611334,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 63,
+      "start_seconds": 98.50695172417909,
+      "wall_ms": 789.4159138668329,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 63,
+      "start_seconds": 98.5063061111141,
+      "wall_ms": 860.4670779313892,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 64,
+      "start_seconds": 100.29276499710977,
+      "wall_ms": 859.8135479260236,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 64,
+      "start_seconds": 100.29184255213477,
+      "wall_ms": 749.7260659001768,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 64,
+      "start_seconds": 100.29117417312227,
+      "wall_ms": 750.6812019273639,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 65,
+      "start_seconds": 101.87682198616676,
+      "wall_ms": 964.2764059826732,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 65,
+      "start_seconds": 101.87638379912823,
+      "wall_ms": 724.3824708275497,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 65,
+      "start_seconds": 101.87573357811198,
+      "wall_ms": 849.0477569866925,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 66,
+      "start_seconds": 103.5259134969674,
+      "wall_ms": 766.9676681980491,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 66,
+      "start_seconds": 103.5252849899698,
+      "wall_ms": 874.838903080672,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 66,
+      "start_seconds": 103.52476242301054,
+      "wall_ms": 698.0266880709678,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 67,
+      "start_seconds": 105.17773534613661,
+      "wall_ms": 1022.0970578957349,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 67,
+      "start_seconds": 105.17836113995872,
+      "wall_ms": 816.8385832104832,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 67,
+      "start_seconds": 105.17732408014126,
+      "wall_ms": 766.9120468199253,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 68,
+      "start_seconds": 106.90663080406375,
+      "wall_ms": 899.3648139294237,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 68,
+      "start_seconds": 106.90728245698847,
+      "wall_ms": 809.158924035728,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 68,
+      "start_seconds": 106.90621359809302,
+      "wall_ms": 809.9400550127029,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 69,
+      "start_seconds": 108.62674774508923,
+      "wall_ms": 1001.4818608760834,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 69,
+      "start_seconds": 108.62610379396938,
+      "wall_ms": 806.0466651804745,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 69,
+      "start_seconds": 108.62540465802886,
+      "wall_ms": 806.1811709776521,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 70,
+      "start_seconds": 110.30015559308231,
+      "wall_ms": 600.7991449441761,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 70,
+      "start_seconds": 110.29955262411386,
+      "wall_ms": 842.2577590681612,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 70,
+      "start_seconds": 110.29912091698498,
+      "wall_ms": 601.2721450533718,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 71,
+      "start_seconds": 111.89953464502469,
+      "wall_ms": 919.2034499719739,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 71,
+      "start_seconds": 111.89903666614555,
+      "wall_ms": 840.0200738105923,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 71,
+      "start_seconds": 111.89828666415997,
+      "wall_ms": 841.3959599565715,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 72,
+      "start_seconds": 113.57174818217754,
+      "wall_ms": 1076.6872838139534,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 72,
+      "start_seconds": 113.57131287897937,
+      "wall_ms": 944.3469180259854,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 72,
+      "start_seconds": 113.57065014913678,
+      "wall_ms": 944.8863200377673,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 73,
+      "start_seconds": 115.43119407095946,
+      "wall_ms": 762.807022081688,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 73,
+      "start_seconds": 115.43081772816367,
+      "wall_ms": 763.7595830019563,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 73,
+      "start_seconds": 115.43017407716252,
+      "wall_ms": 900.2531208097935,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 74,
+      "start_seconds": 117.15788085502572,
+      "wall_ms": 694.0555931068957,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 74,
+      "start_seconds": 117.15851521096192,
+      "wall_ms": 914.1774291638285,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 74,
+      "start_seconds": 117.15747322398238,
+      "wall_ms": 694.7395650204271,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 75,
+      "start_seconds": 118.90386134712026,
+      "wall_ms": 651.0867120232433,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 75,
+      "start_seconds": 118.90317866718397,
+      "wall_ms": 791.9486598111689,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 75,
+      "start_seconds": 118.90275310911238,
+      "wall_ms": 603.548594051972,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 76,
+      "start_seconds": 120.52892107702792,
+      "wall_ms": 749.1393280215561,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 76,
+      "start_seconds": 120.52848704508506,
+      "wall_ms": 633.8654500432312,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 76,
+      "start_seconds": 120.52778288302943,
+      "wall_ms": 634.3549750745296,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 77,
+      "start_seconds": 122.10660645202734,
+      "wall_ms": 685.2800331544131,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 77,
+      "start_seconds": 122.10598058905452,
+      "wall_ms": 852.9923940077424,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 77,
+      "start_seconds": 122.10529781901278,
+      "wall_ms": 686.0599110368639,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 78,
+      "start_seconds": 123.70963655412197,
+      "wall_ms": 830.9614439494908,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 78,
+      "start_seconds": 123.70906910998747,
+      "wall_ms": 1002.1176610607654,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 78,
+      "start_seconds": 123.70827882597223,
+      "wall_ms": 831.7590891383588,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 79,
+      "start_seconds": 125.39535664697178,
+      "wall_ms": 981.6636731848121,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 79,
+      "start_seconds": 125.39494298701175,
+      "wall_ms": 775.5862150806934,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 79,
+      "start_seconds": 125.39454176509753,
+      "wall_ms": 776.2271519750357,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 80,
+      "start_seconds": 127.12353987712413,
+      "wall_ms": 930.8951899874955,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 80,
+      "start_seconds": 127.1228929720819,
+      "wall_ms": 749.1270150057971,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 80,
+      "start_seconds": 127.1224413041491,
+      "wall_ms": 698.0096148326993,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 81,
+      "start_seconds": 128.7552940340247,
+      "wall_ms": 821.5470630675554,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 81,
+      "start_seconds": 128.7545164700132,
+      "wall_ms": 942.2618690878153,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 81,
+      "start_seconds": 128.75381855713204,
+      "wall_ms": 822.5941669661552,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 82,
+      "start_seconds": 130.4854480230715,
+      "wall_ms": 703.6119620315731,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 82,
+      "start_seconds": 130.4850427461788,
+      "wall_ms": 819.5460347924381,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 82,
+      "start_seconds": 130.4847611670848,
+      "wall_ms": 703.5121899098158,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 83,
+      "start_seconds": 132.1157291070558,
+      "wall_ms": 824.0067108999938,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 83,
+      "start_seconds": 132.1165118191857,
+      "wall_ms": 707.0359259378165,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 83,
+      "start_seconds": 132.11542199901305,
+      "wall_ms": 707.4674339964986,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 84,
+      "start_seconds": 133.7499704111833,
+      "wall_ms": 1200.3901309799403,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 84,
+      "start_seconds": 133.74954935000278,
+      "wall_ms": 1067.7877990528941,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 84,
+      "start_seconds": 133.74911870411597,
+      "wall_ms": 1068.828925024718,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 85,
+      "start_seconds": 135.71387301618233,
+      "wall_ms": 1033.91353180632,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 85,
+      "start_seconds": 135.71343086310662,
+      "wall_ms": 901.4069219119847,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 85,
+      "start_seconds": 135.71305085415952,
+      "wall_ms": 901.5284378547221,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 86,
+      "start_seconds": 137.462431877153,
+      "wall_ms": 981.3771080225706,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 86,
+      "start_seconds": 137.46307382406667,
+      "wall_ms": 805.685305967927,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 86,
+      "start_seconds": 137.46179443597794,
+      "wall_ms": 807.3509021196514,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 87,
+      "start_seconds": 139.21553888707422,
+      "wall_ms": 789.9165588896722,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 87,
+      "start_seconds": 139.21506660804152,
+      "wall_ms": 935.3677469771355,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 87,
+      "start_seconds": 139.21456690714695,
+      "wall_ms": 790.0867778807878,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 88,
+      "start_seconds": 140.80185339809395,
+      "wall_ms": 794.7919708676636,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 88,
+      "start_seconds": 140.80116946715862,
+      "wall_ms": 957.5857669115067,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 88,
+      "start_seconds": 140.8007134720683,
+      "wall_ms": 796.0642580874264,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 89,
+      "start_seconds": 142.51126929512247,
+      "wall_ms": 892.5603909883648,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 89,
+      "start_seconds": 142.51193721196614,
+      "wall_ms": 785.3353451937437,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 89,
+      "start_seconds": 142.51088566100225,
+      "wall_ms": 786.5822629537433,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 90,
+      "start_seconds": 144.25767840398476,
+      "wall_ms": 998.3970050234348,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 90,
+      "start_seconds": 144.2571816581767,
+      "wall_ms": 741.318121785298,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 90,
+      "start_seconds": 144.25659753917716,
+      "wall_ms": 678.3634829334915,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 91,
+      "start_seconds": 145.96642300998792,
+      "wall_ms": 859.8141351249069,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 91,
+      "start_seconds": 145.96589972404763,
+      "wall_ms": 775.2724541351199,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 91,
+      "start_seconds": 145.96538498997688,
+      "wall_ms": 775.4791490733624,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 92,
+      "start_seconds": 147.6193827141542,
+      "wall_ms": 863.8380349148065,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 92,
+      "start_seconds": 147.61873148195446,
+      "wall_ms": 1073.3612030744553,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 92,
+      "start_seconds": 147.6183285890147,
+      "wall_ms": 803.4597751684487,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 93,
+      "start_seconds": 149.36843416513875,
+      "wall_ms": 781.0465728398412,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 93,
+      "start_seconds": 149.36928785406053,
+      "wall_ms": 978.8611510302871,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 93,
+      "start_seconds": 149.3675879361108,
+      "wall_ms": 782.24689187482,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 94,
+      "start_seconds": 151.14936113799922,
+      "wall_ms": 990.181348985061,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 94,
+      "start_seconds": 151.14872129401192,
+      "wall_ms": 856.3268000725657,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 94,
+      "start_seconds": 151.14825264015235,
+      "wall_ms": 799.5216848794371,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 95,
+      "start_seconds": 152.89168565603904,
+      "wall_ms": 815.2203070931137,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 95,
+      "start_seconds": 152.8921032520011,
+      "wall_ms": 689.4894209690392,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 95,
+      "start_seconds": 152.8911804780364,
+      "wall_ms": 691.1045790184289,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 96,
+      "start_seconds": 154.50497371400706,
+      "wall_ms": 880.7001879904419,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 96,
+      "start_seconds": 154.504531461047,
+      "wall_ms": 796.4078539516777,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 96,
+      "start_seconds": 154.5039729999844,
+      "wall_ms": 796.7008410487324,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 97,
+      "start_seconds": 156.1094579079654,
+      "wall_ms": 998.967707157135,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 97,
+      "start_seconds": 156.109130209079,
+      "wall_ms": 904.8184540588409,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 97,
+      "start_seconds": 156.1085662310943,
+      "wall_ms": 905.0779689569026,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 98,
+      "start_seconds": 157.92178491014056,
+      "wall_ms": 833.4340148139745,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 98,
+      "start_seconds": 157.92245479905978,
+      "wall_ms": 730.2716579288244,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 98,
+      "start_seconds": 157.92111665313132,
+      "wall_ms": 662.8243930172175,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a1",
+      "tenant": "a",
+      "round": 99,
+      "start_seconds": 159.58623718610033,
+      "wall_ms": 802.4972809944302,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "a2",
+      "tenant": "a",
+      "round": 99,
+      "start_seconds": 159.58566298196092,
+      "wall_ms": 690.9019411541522,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    },
+    {
+      "session": "b1",
+      "tenant": "b",
+      "round": 99,
+      "start_seconds": 159.58510337001644,
+      "wall_ms": 691.0808531101793,
+      "output_ids": [
+        198,
+        760,
+        9476,
+        1324
+      ]
+    }
+  ],
+  "before": {
+    "memt_fair_served_total": 0.0,
+    "memt_fair_timeout_total": 0.0,
+    "memt_forward_tokens_total": 0.0,
+    "memt_forward_total{commits=\"0\"}": 8.0,
+    "memt_active_requests": 0.0,
+    "memt_coordinated_frozen": 0.0,
+    "memt_coordinated_hbm_allocated_bytes": 0.0,
+    "memt_coordinated_hbm_committed_bytes": 0.0,
+    "memt_coordinated_hbm_peak_bytes": 0.0,
+    "memt_coordinated_host_actual_bytes": 0.0,
+    "memt_coordinated_host_committed_bytes": 0.0,
+    "memt_coordinated_idle": 1.0,
+    "memt_coordinated_pinned_active_bytes": 0.0,
+    "memt_coordinated_prepared_writers": 0.0,
+    "memt_coordinated_ssd_actual_bytes": 0.0,
+    "memt_coordinated_ssd_committed_bytes": 0.0,
+    "memt_external_slots_free": 5.0,
+    "memt_external_slots_total": 5.0,
+    "memt_fair_active": 0.0,
+    "memt_fair_blocked_coverage": 0.0,
+    "memt_fair_blocked_time_seconds": 0.0,
+    "memt_fair_normalized_service_gap": 0.0,
+    "memt_fair_peak_active": 0.0,
+    "memt_fair_peak_competing_tenants": 0.0,
+    "memt_fair_queued": 0.0,
+    "memt_fair_uncertain_active": 0.0,
+    "memt_gpu_state_allocated_bytes": 0.0,
+    "memt_open_transactions": 0.0,
+    "memt_pending_transfers": 0.0,
+    "memt_pinned_slots": 0.0,
+    "memt_ready_deferred_total": 0.0,
+    "memt_ready_normalized_service_gap": 0.0,
+    "memt_ready_peak_competing_tenants": 0.0,
+    "memt_ready_peak_waiting_requests": 0.0,
+    "memt_ready_peak_waiting_tenants": 0.0,
+    "memt_resource_ledger_errors": 0.0,
+    "memt_retired_states": 0.0,
+    "memt_sessions": 0.0,
+    "memt_states": 0.0,
+    "memt_u4_adopted_candidate_bytes": 0.0,
+    "memt_u4_adopted_candidates_total": 0.0,
+    "memt_u4_reclaimed_candidate_bytes": 0.0,
+    "memt_u4_reclaimed_candidates_total": 0.0,
+    "memt_u4_resident_bytes": 0.0,
+    "memt_u4_resident_upload_bytes": 0.0
+  },
+  "active": {
+    "memt_abort_total": 1.0,
+    "memt_commit_prepared_total": 310.0,
+    "memt_coordinated_batch_kind_total{commits=\"0\",samples=\"2\"}": 1638.0,
+    "memt_coordinated_batch_kind_total{commits=\"2\",samples=\"2\"}": 486.0,
+    "memt_coordinated_batch_layers_total": 2124.0,
+    "memt_coordinated_batch_samples_total": 4248.0,
+    "memt_fair_served_total": 623.0,
+    "memt_fair_served_total{tenant=\"a\"}": 414.0,
+    "memt_fair_served_total{tenant=\"b\"}": 209.0,
+    "memt_fair_timeout_total": 0.0,
+    "memt_forward_tokens_total": 5928.0,
+    "memt_forward_total{commits=\"0\"}": 985.0,
+    "memt_forward_total{commits=\"1\"}": 148.0,
+    "memt_forward_total{commits=\"2\"}": 81.0,
+    "memt_ready_deferred_total{tenant=\"a\"}": 98.0,
+    "memt_ready_deferred_total{tenant=\"b\"}": 2.0,
+    "memt_ready_selected_total{tenant=\"a\"}": 414.0,
+    "memt_ready_selected_total{tenant=\"b\"}": 209.0,
+    "memt_session_created_total{cloned=\"0\"}": 3.0,
+    "memt_transaction_begun_total": 310.0,
+    "memt_u4_grant_group_async_dma_layers_total": 486.0,
+    "memt_u4_grant_group_dual_layers_total": 470.0,
+    "memt_u4_grant_group_lanes_total": 956.0,
+    "memt_u4_grant_group_layers_total": 486.0,
+    "memt_u4_grant_group_pages_total": 7648.0,
+    "memt_u4_grant_group_tenant_layers_total{tenant=\"a\"}": 486.0,
+    "memt_u4_grant_group_tenant_layers_total{tenant=\"b\"}": 470.0,
+    "memt_u4_head_candidate_observations_total": 222768.0,
+    "memt_u4_head_estimated_transfer_bytes_total": 0.0,
+    "memt_u4_head_executions_total": 26208.0,
+    "memt_u4_head_joint_choices_total": 24570.0,
+    "memt_u4_joint_head_layers_total": 2124.0,
+    "memt_u4_pipeline_depth_two_layers_total": 888.0,
+    "memt_active_requests": 0.0,
+    "memt_coordinated_frozen": 0.0,
+    "memt_coordinated_hbm_allocated_bytes": 37748736.0,
+    "memt_coordinated_hbm_committed_bytes": 0.0,
+    "memt_coordinated_hbm_peak_bytes": 39845888.0,
+    "memt_coordinated_host_actual_bytes": 37748736.0,
+    "memt_coordinated_host_committed_bytes": 37748736.0,
+    "memt_coordinated_idle": 1.0,
+    "memt_coordinated_pinned_active_bytes": 0.0,
+    "memt_coordinated_prepared_writers": 0.0,
+    "memt_coordinated_service_credits{tenant=\"a\"}": 13573816320.0,
+    "memt_coordinated_service_credits{tenant=\"b\"}": 6857687040.0,
+    "memt_coordinated_ssd_actual_bytes": 37748736.0,
+    "memt_coordinated_ssd_committed_bytes": 37748736.0,
+    "memt_external_slots_free": 2.0,
+    "memt_external_slots_total": 5.0,
+    "memt_fair_active": 0.0,
+    "memt_fair_blocked_coverage": 1.0,
+    "memt_fair_blocked_time_seconds": 0.05823345738463104,
+    "memt_fair_normalized_service_gap": 0.3290529695024077,
+    "memt_fair_peak_active": 3.0,
+    "memt_fair_peak_competing_tenants": 2.0,
+    "memt_fair_queued": 0.0,
+    "memt_fair_uncertain_active": 0.0,
+    "memt_gpu_state_allocated_bytes": 0.0,
+    "memt_open_transactions": 0.0,
+    "memt_pending_transfers": 0.0,
+    "memt_pinned_slots": 0.0,
+    "memt_ready_deferred_total": 100.0,
+    "memt_ready_normalized_service_gap": 0.3290529695024077,
+    "memt_ready_peak_competing_tenants": 2.0,
+    "memt_ready_peak_waiting_requests": 2.0,
+    "memt_ready_peak_waiting_tenants": 2.0,
+    "memt_resource_ledger_errors": 0.0,
+    "memt_retired_states": 0.0,
+    "memt_sessions": 3.0,
+    "memt_states": 3.0,
+    "memt_u4_adopted_candidate_bytes": 0.0,
+    "memt_u4_adopted_candidates_total": 0.0,
+    "memt_u4_reclaimed_candidate_bytes": 0.0,
+    "memt_u4_reclaimed_candidates_total": 0.0,
+    "memt_u4_resident_bytes": 37748736.0,
+    "memt_u4_resident_upload_bytes": 3862953984.0
+  },
+  "after_close": {
+    "memt_abort_total": 1.0,
+    "memt_commit_prepared_total": 310.0,
+    "memt_coordinated_batch_kind_total{commits=\"0\",samples=\"2\"}": 1638.0,
+    "memt_coordinated_batch_kind_total{commits=\"2\",samples=\"2\"}": 486.0,
+    "memt_coordinated_batch_layers_total": 2124.0,
+    "memt_coordinated_batch_samples_total": 4248.0,
+    "memt_fair_served_total": 623.0,
+    "memt_fair_served_total{tenant=\"a\"}": 414.0,
+    "memt_fair_served_total{tenant=\"b\"}": 209.0,
+    "memt_fair_timeout_total": 0.0,
+    "memt_forward_tokens_total": 5928.0,
+    "memt_forward_total{commits=\"0\"}": 985.0,
+    "memt_forward_total{commits=\"1\"}": 148.0,
+    "memt_forward_total{commits=\"2\"}": 81.0,
+    "memt_ready_deferred_total{tenant=\"a\"}": 98.0,
+    "memt_ready_deferred_total{tenant=\"b\"}": 2.0,
+    "memt_ready_selected_total{tenant=\"a\"}": 414.0,
+    "memt_ready_selected_total{tenant=\"b\"}": 209.0,
+    "memt_session_closed_total": 3.0,
+    "memt_session_created_total{cloned=\"0\"}": 3.0,
+    "memt_transaction_begun_total": 310.0,
+    "memt_u4_grant_group_async_dma_layers_total": 486.0,
+    "memt_u4_grant_group_dual_layers_total": 470.0,
+    "memt_u4_grant_group_lanes_total": 956.0,
+    "memt_u4_grant_group_layers_total": 486.0,
+    "memt_u4_grant_group_pages_total": 7648.0,
+    "memt_u4_grant_group_tenant_layers_total{tenant=\"a\"}": 486.0,
+    "memt_u4_grant_group_tenant_layers_total{tenant=\"b\"}": 470.0,
+    "memt_u4_head_candidate_observations_total": 222768.0,
+    "memt_u4_head_estimated_transfer_bytes_total": 0.0,
+    "memt_u4_head_executions_total": 26208.0,
+    "memt_u4_head_joint_choices_total": 24570.0,
+    "memt_u4_joint_head_layers_total": 2124.0,
+    "memt_u4_pipeline_depth_two_layers_total": 888.0,
+    "memt_active_requests": 0.0,
+    "memt_coordinated_frozen": 0.0,
+    "memt_coordinated_hbm_allocated_bytes": 0.0,
+    "memt_coordinated_hbm_committed_bytes": 0.0,
+    "memt_coordinated_hbm_peak_bytes": 39845888.0,
+    "memt_coordinated_host_actual_bytes": 0.0,
+    "memt_coordinated_host_committed_bytes": 0.0,
+    "memt_coordinated_idle": 1.0,
+    "memt_coordinated_pinned_active_bytes": 0.0,
+    "memt_coordinated_prepared_writers": 0.0,
+    "memt_coordinated_service_credits{tenant=\"a\"}": 13573816320.0,
+    "memt_coordinated_service_credits{tenant=\"b\"}": 6857687040.0,
+    "memt_coordinated_ssd_actual_bytes": 0.0,
+    "memt_coordinated_ssd_committed_bytes": 0.0,
+    "memt_external_slots_free": 5.0,
+    "memt_external_slots_total": 5.0,
+    "memt_fair_active": 0.0,
+    "memt_fair_blocked_coverage": 1.0,
+    "memt_fair_blocked_time_seconds": 0.05823345738463104,
+    "memt_fair_normalized_service_gap": 0.3290529695024077,
+    "memt_fair_peak_active": 3.0,
+    "memt_fair_peak_competing_tenants": 2.0,
+    "memt_fair_queued": 0.0,
+    "memt_fair_uncertain_active": 0.0,
+    "memt_gpu_state_allocated_bytes": 0.0,
+    "memt_open_transactions": 0.0,
+    "memt_pending_transfers": 0.0,
+    "memt_pinned_slots": 0.0,
+    "memt_ready_deferred_total": 100.0,
+    "memt_ready_normalized_service_gap": 0.3290529695024077,
+    "memt_ready_peak_competing_tenants": 2.0,
+    "memt_ready_peak_waiting_requests": 2.0,
+    "memt_ready_peak_waiting_tenants": 2.0,
+    "memt_resource_ledger_errors": 0.0,
+    "memt_retired_states": 0.0,
+    "memt_sessions": 0.0,
+    "memt_states": 0.0,
+    "memt_u4_adopted_candidate_bytes": 0.0,
+    "memt_u4_adopted_candidates_total": 0.0,
+    "memt_u4_reclaimed_candidate_bytes": 0.0,
+    "memt_u4_reclaimed_candidates_total": 0.0,
+    "memt_u4_resident_bytes": 0.0,
+    "memt_u4_resident_upload_bytes": 3862953984.0
+  },
+  "abort_preserved_query_output": true,
+  "online_cancel_preserved_both_tenants": true
+}

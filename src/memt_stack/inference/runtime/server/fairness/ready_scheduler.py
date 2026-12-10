@@ -4,10 +4,14 @@ Only admitted requests count as service. A blocked head yields the next
 selection attempt without losing FIFO position within its own tenant.
 """
 
+import os
+import time
 from collections import Counter, deque
 from functools import wraps
 
 from memt_stack.inference.protocol import SessionError, is_memt_rid
+
+from .admission import normalized_service_gap
 
 
 class TenantReadyScheduler:
@@ -25,6 +29,7 @@ class TenantReadyScheduler:
         self.rotation = deque()
         self._known_tenants = set()
         self.scheduled = Counter()
+        self.deferred = Counter()
         self.peak_waiting_requests = 0
         self.peak_waiting_tenants = 0
         self.peak_competing_tenants = 0
@@ -111,11 +116,15 @@ class TenantReadyScheduler:
         if not isinstance(tenant, str) or not tenant:
             raise ValueError("deferred tenant identity is required")
         self.last_tenant = tenant
+        self.deferred[tenant] += 1
 
     def snapshot(self):
         return {
             "last_tenant": self.last_tenant,
             "scheduled": dict(self.scheduled),
+            "deferred": dict(self.deferred),
+            "deferred_total": sum(self.deferred.values()),
+            "normalized_service_gap": normalized_service_gap(self.scheduled),
             "peak_waiting_requests": self.peak_waiting_requests,
             "peak_waiting_tenants": self.peak_waiting_tenants,
             "peak_competing_tenants": self.peak_competing_tenants,
@@ -208,6 +217,31 @@ def install_tenant_ready_scheduler(scheduler_class):
             chunked = getattr(self, "chunked_req", None)
             if chunked is not None and live(chunked):
                 occupied.add(id(chunked))
+            # 实验性共批窗口：只有一个提交在等待时，先暂缓一次 prefill，
+            # 让并发提交进入等待队列，从而在同一个 forward 中形成双 Grant。
+            window_ms = float(os.environ.get("MEMT_JOINT_BATCH_WINDOW_MS", "0") or 0)
+            if window_ms > 0 and not running and chunked is None:
+                prepared = getattr(runtime.worker_sessions, "requests", {})
+
+                def operation(req):
+                    item = prepared.get(getattr(req, "rid", None))
+                    return getattr(getattr(item, "request", None), "operation", None)
+
+                commits = [req for req in memt if operation(req) == "commit"]
+                if limit - len(occupied) >= 2 and len(commits) == 1:
+                    rid = getattr(commits[0], "rid", None)
+                    now = time.monotonic()
+                    seen = getattr(self, "_memt_joint_batch_wait", None)
+                    if seen is None or seen[0] != rid:
+                        self._memt_joint_batch_wait = (rid, now)
+                        from sglang.srt.managers.schedule_batch import NextBatchPlan
+
+                        return NextBatchPlan(batch_to_run=None, running_batch=running_batch)
+                    if now - seen[1] < window_ms / 1000:
+                        from sglang.srt.managers.schedule_batch import NextBatchPlan
+
+                        return NextBatchPlan(batch_to_run=None, running_batch=running_batch)
+                    self._memt_joint_batch_wait = None
             choices = ready.select_batch(
                 memt, tenant_for, max(0, limit - len(occupied))
             )

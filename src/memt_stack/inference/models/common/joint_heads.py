@@ -248,17 +248,27 @@ def execute_group_heads(samples, *, ready_window, metrics, schedule="vabp"):
     keep the established joint-Head path. Any execution failure propagates
     after the group's own fail-closed cleanup.
     """
-    if len(samples) != 2 or any(item.writer is None for item in samples):
+    import os
+
+    def _abort(reason):
+        if os.environ.get("MEMT_PAGE_GRAPH_DEBUG") == "1":
+            print(f"[group_heads] skip: {reason}", flush=True)
         return False
+
+    if len(samples) != 2 or any(item.writer is None for item in samples):
+        return _abort(
+            f"not two writer samples n={len(samples)} "
+            f"writers={sum(item.writer is not None for item in samples)}"
+        )
     dispatches = [item.bindings.step.native_dispatch for item in samples]
     if any(dispatch is None for dispatch in dispatches):
-        return False
+        return _abort("missing native dispatch")
     coordinator = dispatches[0].coordinator
     if any(dispatch.coordinator is not coordinator for dispatch in dispatches):
-        return False
+        return _abort("different coordinators")
     runtime = samples[0].bindings.step.pool.runtime
     if runtime.budget.pinned_bytes <= 0:
-        return False
+        return _abort("no pinned budget")
     from memt_stack.inference.runtime.matrix.matrix_memory_native_step import (
         build_native_group_admission,
     )
@@ -272,7 +282,7 @@ def execute_group_heads(samples, *, ready_window, metrics, schedule="vabp"):
         plan, admission = build_native_group_admission(sample.writer, sample.coordinates)
         summary = admission.preflight()
         if not sample.coordinates or summary.tile_count != len(sample.coordinates):
-            return False
+            return _abort("tile count mismatch")
         operation = dispatch.group_operation(
             sample.writer, plan, sample.coordinates, sequence,
         )
@@ -283,10 +293,11 @@ def execute_group_heads(samples, *, ready_window, metrics, schedule="vabp"):
         for *_, summary in staged
     )
     if required > runtime.budget.pinned_bytes:
-        return False
+        return _abort(
+            f"pinned {required} > {runtime.budget.pinned_bytes} for depth {depth}")
     group = coordinator.choose_group(tuple(item[-2] for item in staged))
     if group is None:
-        return False
+        return _abort("no grant group")
     by_operation = {item[-2]: item for item in staged}
     updates = []
     for operation in group.operations:
@@ -320,6 +331,14 @@ def execute_group_heads(samples, *, ready_window, metrics, schedule="vabp"):
         metrics.increment("memt_u4_grant_group_layers_total")
         metrics.increment("memt_u4_grant_group_pages_total", value=sum(report.pages))
         metrics.increment("memt_u4_grant_group_lanes_total", value=len(group.operations))
+        if len(group.operations) >= 2:
+            metrics.increment("memt_u4_grant_group_dual_layers_total")
+        # 每个被选中的租户各记一层，HTTP 探针据此断言组内租户构成，
+        # 而不是只看累计 lane 数。
+        for tenant in sorted({op.owner.tenant for op in group.operations}):
+            metrics.increment(
+                "memt_u4_grant_group_tenant_layers_total", tenant=tenant
+            )
         if report.async_dma:
             metrics.increment("memt_u4_grant_group_async_dma_layers_total")
         if report.graph_captures:

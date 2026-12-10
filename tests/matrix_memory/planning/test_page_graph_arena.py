@@ -9,7 +9,9 @@ from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
     PageGraphArena,
     PageGraphSlot,
     page_graph_batch_enabled,
+    page_graph_cross_lane_enabled,
     page_graph_enabled,
+    page_graph_nonjoint_enabled,
     page_graph_transport_enabled,
 )
 
@@ -40,6 +42,18 @@ class PageGraphSwitchTests(unittest.TestCase):
         with patch.dict(os.environ, {"MEMT_PAGE_GRAPH": "1"}, clear=True):
             self.assertFalse(page_graph_transport_enabled())
 
+    def test_nonjoint_switch_requires_both_switches(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(page_graph_nonjoint_enabled())
+        with patch.dict(os.environ, {"MEMT_PAGE_GRAPH_NONJOINT": "1"}):
+            self.assertFalse(page_graph_nonjoint_enabled())
+        with patch.dict(os.environ, {"MEMT_PAGE_GRAPH": "1"}):
+            self.assertFalse(page_graph_nonjoint_enabled())
+        with patch.dict(
+            os.environ, {"MEMT_PAGE_GRAPH": "1", "MEMT_PAGE_GRAPH_NONJOINT": "1"}
+        ):
+            self.assertTrue(page_graph_nonjoint_enabled())
+
     def test_batch_switch_defaults_off(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(page_graph_batch_enabled())
@@ -47,6 +61,30 @@ class PageGraphSwitchTests(unittest.TestCase):
             self.assertTrue(page_graph_batch_enabled())
         with patch.dict(os.environ, {"MEMT_PAGE_GRAPH_TRANSPORT": "1"}):
             self.assertTrue(page_graph_transport_enabled())
+
+    def test_cross_lane_switch_requires_batch_and_transport(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(page_graph_cross_lane_enabled())
+        with patch.dict(
+            os.environ, {"MEMT_PAGE_GRAPH_CROSS_LANE": "1"}, clear=True
+        ):
+            self.assertFalse(page_graph_cross_lane_enabled())
+        with patch.dict(
+            os.environ,
+            {"MEMT_PAGE_GRAPH_CROSS_LANE": "1", "MEMT_PAGE_GRAPH_BATCH": "1"},
+            clear=True,
+        ):
+            self.assertFalse(page_graph_cross_lane_enabled())
+        with patch.dict(
+            os.environ,
+            {
+                "MEMT_PAGE_GRAPH_CROSS_LANE": "1",
+                "MEMT_PAGE_GRAPH_BATCH": "1",
+                "MEMT_PAGE_GRAPH_TRANSPORT": "1",
+            },
+            clear=True,
+        ):
+            self.assertTrue(page_graph_cross_lane_enabled())
 
 
 class PageGraphArenaTests(unittest.TestCase):

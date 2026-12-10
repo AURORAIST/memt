@@ -63,6 +63,8 @@ class PageResidencyManager(CandidateMixin):
         self._reclaimed_candidate_bytes = 0
         self._adopted_candidate_count = 0
         self._adopted_candidate_bytes = 0
+        self._adopted_candidate_lifetime_ns = 0
+        self._reclaimed_candidate_lifetime_ns = 0
         self._resident_bytes = 0
         self._peak_resident_bytes = 0
         self._upload_count = 0
@@ -722,6 +724,8 @@ class PageResidencyManager(CandidateMixin):
                 candidate_cleanup_pending_bytes=pending_bytes,
                 adopted_candidate_count=self._adopted_candidate_count,
                 adopted_candidate_bytes=self._adopted_candidate_bytes,
+                adopted_candidate_lifetime_ns=self._adopted_candidate_lifetime_ns,
+                reclaimed_candidate_lifetime_ns=self._reclaimed_candidate_lifetime_ns,
             )
 
     def close(self, *, wait: bool = False) -> None:

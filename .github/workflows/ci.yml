@@ -27,6 +27,10 @@ jobs:
         run: python -m pytest tests/matrix_memory tests/snapshot_store tests/test_architecture.py -q
       - name: U3 release evidence unit tests
         run: python -m pytest tests/test_u3_release_evidence.py -q
+      - name: U6 tenant fairness CPU gate
+        run: python -m pytest tests/inference/runtime/test_u6_fairness.py -q
+      - name: U7 experiment skeleton CPU gate
+        run: python -m pytest tests/inference/runtime/test_u7_matrix.py -q
       - name: Lint
         run: ruff check src/memt_stack memt/inference/tools memt/training
 
@@ -49,7 +53,8 @@ jobs:
             "${RUNNER_TEMP}"/u35-coordinated-http.json \
             "${RUNNER_TEMP}"/u36-coordinated-http.json \
             "${RUNNER_TEMP}"/u3-deepseek-checkpoint.json \
-            "${RUNNER_TEMP}"/u3-release-evidence.json
+            "${RUNNER_TEMP}"/u3-release-evidence.json \
+            "${RUNNER_TEMP}"/ac10-page-overlap.json
           nvidia-smi
           test -x "${MEMT_CI_PYTHON:?runner .env must set MEMT_CI_PYTHON}"
           "${MEMT_CI_PYTHON}" -V
@@ -71,6 +76,17 @@ jobs:
         with:
           name: u3-coordinated-checkpoint
           path: ${{ runner.temp }}/u3-coordinated-checkpoint.json
+          if-no-files-found: warn
+      - name: AC-10 GPU-bound page overlap gate
+        run: |
+          "${MEMT_CI_PYTHON}" scripts/ci/check_page_overlap.py \
+            --output "${RUNNER_TEMP}/ac10-page-overlap.json" --trials 3
+      - name: Upload AC-10 overlap evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ac10-page-overlap
+          path: ${{ runner.temp }}/ac10-page-overlap.json
           if-no-files-found: warn
       - name: Live server smoke
         run: bash scripts/ci/run_inference_smoke.sh

@@ -22,7 +22,6 @@ class CommitMixin:
             try:
                 result = self._commit_locked()
             except BaseException as exc:
-                self._telemetry_end("failed")
                 self.runtime._record_resource_event(
                     "commit",
                     object_id=self.object_id,
@@ -35,10 +34,6 @@ class CommitMixin:
                     metadata={"error": str(exc)},
                 )
                 raise
-            self._telemetry_end(
-                "committed" if result.committed else "unchanged",
-                nbytes=result.published_payload_bytes,
-            )
             self.runtime._record_resource_event(
                 "commit",
                 object_id=self.object_id,
@@ -56,7 +51,14 @@ class CommitMixin:
                     "cleanup_error_count": len(result.cleanup_errors),
                 },
             )
-            return result
+        # 在锁外补一次占用采样，使 byte-seconds 有周期性锚点；观测失败
+        # 不得影响提交结果。
+        if getattr(self.runtime, "resource_ledger", None) is not None:
+            try:
+                self.runtime.sample_resource_usage()
+            except Exception:
+                pass
+        return result
 
     def _prepare_versions(self) -> PreparedCommit:
         """Create unreferenced candidate metadata for this transaction."""

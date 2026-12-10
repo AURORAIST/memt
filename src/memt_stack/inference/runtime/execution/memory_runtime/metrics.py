@@ -4,8 +4,20 @@
 
 
 class MetricsMixin:
+    def _maybe_sample_matrix_resources(self):
+        """Throttled U5 sampling, also covering pure-query runs between scrapes."""
+        runtime = getattr(getattr(self, "_matrix_bridge", None), "runtime", None)
+        sampler = getattr(runtime, "maybe_sample_resource_usage", None)
+        if sampler is not None:
+            try:
+                sampler()
+            except Exception:
+                # 观测失败不影响指标端点。
+                pass
+
     def metrics_snapshot(self):
         """Live gauges plus accumulated counters served by the metrics endpoint."""
+        self._maybe_sample_matrix_resources()
         migration = self.residency.migration
         registry = self.worker_sessions.states
         gauges = {
@@ -105,8 +117,24 @@ class MetricsMixin:
                         "memt_u4_resident_upload_bytes": device_stats.upload_bytes,
                         "memt_u4_adopted_candidate_bytes": device_stats.adopted_candidate_bytes,
                         "memt_u4_reclaimed_candidate_bytes": device_stats.reclaimed_candidate_bytes,
+                        "memt_u4_adopted_candidates_total": device_stats.adopted_candidate_count,
+                        "memt_u4_reclaimed_candidates_total": device_stats.reclaimed_candidate_count,
                     }
                 )
+                # candidate_lifetime：候选保留到采纳/回收的平均时长。
+                lifetime_total = (
+                    device_stats.adopted_candidate_lifetime_ns
+                    + device_stats.reclaimed_candidate_lifetime_ns
+                )
+                lifetime_count = (
+                    device_stats.adopted_candidate_count
+                    + device_stats.reclaimed_candidate_count
+                )
+                if lifetime_count and lifetime_total:
+                    gauges["memt_u4_candidate_lifetime_samples_total"] = lifetime_count
+                    gauges["memt_u4_candidate_mean_lifetime_ms"] = (
+                        lifetime_total / lifetime_count / 1_000_000
+                    )
             snapshot["coordinated_state"] = {
                 "mode": (
                     "joint_native"
@@ -140,20 +168,76 @@ class MetricsMixin:
             snapshot["gauges"]["memt_ready_peak_waiting_tenants"] = ready_state["peak_waiting_tenants"]
             snapshot["gauges"]["memt_ready_peak_competing_tenants"] = ready_state["peak_competing_tenants"]
             snapshot["gauges"]["memt_ready_peak_waiting_requests"] = ready_state["peak_waiting_requests"]
+            # U6：deferred 只让出一轮选择，不计服务量子；按租户暴露便于定位饿死。
+            for tenant, count in ready_state["deferred"].items():
+                snapshot["gauges"][f'memt_ready_deferred_total{{tenant="{tenant}"}}'] = count
+            snapshot["gauges"]["memt_ready_deferred_total"] = ready_state["deferred_total"]
+            snapshot["gauges"]["memt_ready_normalized_service_gap"] = ready_state[
+                "normalized_service_gap"
+            ]
+            # 规格指标名的兼容别名，与 memt_ready_* 同源。
+            snapshot["gauges"]["memt_fair_peak_competing_tenants"] = ready_state[
+                "peak_competing_tenants"
+            ]
         matrix_runtime = getattr(getattr(self, "_matrix_bridge", None), "runtime", None)
-        telemetry = getattr(matrix_runtime, "telemetry", None)
-        if telemetry is not None:
-            events = telemetry.snapshot()
-            snapshot["resource_events"] = events
-            totals = events["totals"]
-            snapshot["gauges"].update({
-                "memt_telemetry_allocated_bytes": totals["allocated_bytes"],
-                "memt_telemetry_freed_bytes": totals["freed_bytes"],
-                "memt_telemetry_current_bytes": totals["current_bytes"],
-                "memt_telemetry_occupied_byte_ns": totals["occupied_byte_ns"],
-                "memt_telemetry_h2d_bytes": events["tiers"]["hbm"]["transferred_in_bytes"],
-                "memt_telemetry_d2h_bytes": events["tiers"]["hbm"]["transferred_out_bytes"],
-                "memt_telemetry_commit_events": totals["commit_events"],
-                "memt_telemetry_abort_events": totals["abort_events"],
-            })
+        if matrix_runtime is not None:
+            # 账本写失败只累加计数；暴露出来避免“观测静默丢失”。
+            ledger_errors = getattr(matrix_runtime, "resource_ledger_errors", 0)
+            pool = getattr(matrix_runtime, "device_pool", None)
+            snapshot["gauges"]["memt_resource_ledger_errors"] = (
+                ledger_errors + getattr(pool, "resource_ledger_errors", 0)
+            )
+        ledger = getattr(matrix_runtime, "resource_ledger", None)
+        if ledger is not None:
+            try:
+                summary = ledger.summary()
+            except Exception:
+                # 观测失败不得影响指标端点。
+                summary = None
+            if summary is not None:
+                snapshot["resource_events"] = summary
+                counts = summary["counts_by_event_type"]
+                by_type = summary["bytes_by_event_type"]
+                occupied = summary["occupancy_byte_ns"]
+                snapshot["gauges"].update({
+                    "memt_resource_current_bytes": sum(
+                        summary["current_bytes_by_tier"].values()
+                    ),
+                    "memt_resource_occupied_byte_ns": sum(occupied.values()),
+                    "memt_resource_h2d_bytes": by_type.get("h2d", 0),
+                    "memt_resource_d2h_bytes": by_type.get("d2h", 0),
+                    "memt_resource_commit_events": counts.get("commit", 0),
+                    "memt_resource_abort_events": counts.get("abort", 0),
+                    # U5 调度归因：native_group_report 是唯一来源，
+                    # 指标与资源成本报告共用同一 summary 计算。
+                    "memt_resource_scheduler_seconds_total": (
+                        summary["native_group"]["scheduler_seconds"]
+                    ),
+                    "memt_resource_estimated_transfer_bytes_total": (
+                        summary["native_group"]["estimated_transfer_bytes"]
+                    ),
+                    "memt_resource_actual_transfer_bytes_total": (
+                        summary["native_group"]["actual_transfer_bytes"]
+                    ),
+                    "memt_resource_native_group_layers_total": (
+                        summary["native_group"]["reports"]
+                    ),
+                    "memt_resource_native_group_lanes_total": (
+                        summary["native_group"]["lanes"]
+                    ),
+                    "memt_resource_native_group_fallbacks_total": (
+                        summary["native_group"]["fallbacks"]
+                    ),
+                    "memt_u4_resident_hit_rate": (
+                        summary["native_group"]["resident_hit_rate"] or 0.0
+                    ),
+                    # 旧指标名保留兼容，但统一由 observability 账本派生，
+                    # 避免与 MatrixLedger 形成两个搬运/占用口径。
+                    "memt_ledger_h2d_bytes": by_type.get("h2d", 0),
+                    "memt_ledger_d2h_bytes": by_type.get("d2h", 0),
+                    "memt_ledger_hbm_byte_seconds": occupied["hbm"] / 1_000_000_000,
+                    "memt_ledger_physical_hbm_byte_seconds": (
+                        occupied["hbm"] / 1_000_000_000
+                    ),
+                })
         return snapshot

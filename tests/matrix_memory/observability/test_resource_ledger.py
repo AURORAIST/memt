@@ -181,6 +181,38 @@ class ResourceCostLedgerTests(unittest.TestCase):
         self.assertNotIn("d2h", summary["completed_bytes_by_event_type"])
         self.assertEqual(summary["duration_ns_by_event_type"]["d2h"], 4)
 
+    def test_native_group_metadata_is_aggregated_for_metrics_and_reports(self):
+        ledger = ResourceCostLedger(run_id="native-group")
+        for start, estimated, actual, pages, hits in (
+            (10, (100, 200), (90, 180), 4, 3),
+            (20, (50,), (40,), 2, 0),
+        ):
+            ledger.record(
+                "metadata",
+                start_ns=start,
+                status="completed",
+                metadata={
+                    "phase": "native_group_report",
+                    "scheduler_seconds": 0.5,
+                    "estimated_transfer_bytes": list(estimated),
+                    "actual_transfer_bytes": list(actual),
+                    "lanes": len(estimated),
+                    "pages": pages,
+                    "resident_hits": hits,
+                    "fallback_reason": None,
+                },
+            )
+        group = ledger.summary()["native_group"]
+        self.assertEqual(group["reports"], 2)
+        self.assertAlmostEqual(group["scheduler_seconds"], 1.0)
+        self.assertEqual(group["estimated_transfer_bytes"], 350)
+        self.assertEqual(group["actual_transfer_bytes"], 310)
+        self.assertEqual(group["lanes"], 3)
+        self.assertEqual(group["pages"], 6)
+        self.assertEqual(group["resident_hits"], 3)
+        self.assertEqual(group["resident_hit_rate"], 0.5)
+        self.assertEqual(group["fallbacks"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,76 @@ from memt_stack.matrix_memory.planning.update.update_compiler import (
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+def test_single_lane_group_stages_one_transaction(device):
+    """The non-joint deep path reuses GrantGroup with exactly one operation."""
+    cuda = device.startswith("cuda")
+    if cuda:
+        import torch
+        if not torch.cuda.is_available():
+            pytest.skip("requires CUDA")
+    pinned = 64 if cuda else 0
+    budget = ResourceBudget(device_bytes=4096, host_payload_bytes=16384,
+                            pinned_bytes=pinned, storage_bytes=4096)
+    desc = MatrixDescriptor("float32", (8,), (4,), LayoutDescriptor("logical-c", (0,), 0))
+    coords = ((0,), (1,))
+    data = np.arange(8, dtype=np.float32)
+    with Runtime.open(device=device, budget=budget) as rt:
+        caps = {"hbm": 4096, "host": rt.page_store.cache.capacity_bytes, "ssd": 4096}
+        c = StateCoordinator(caps, [TenantQuota("a", tuple(caps.items()))],
+                             CostProfile("lane", (1,) * 8), quantum=1024,
+                             max_cost=1024, pinned_bytes=pinned)
+        rt.configure_backing_tenants({"a": {"host": caps["host"], "ssd": 4096}},
+                                     authority=c.physical)
+        residency = ResidencyAuthority(rt, c)
+        rt.device_residency.configure_residency_authority(residency)
+        a = rt.create_matrix(desc, data, tenant_id="a")
+
+        class Policy:
+            def validate_output(self, descriptor):
+                assert descriptor == desc
+
+            def read_regions(self, output):
+                return (ReadRegion(0, output),)
+
+            def workspace_bytes(self, output):
+                return 0
+
+        def kernel(inputs, output, workspace, tile, stream, transition):
+            if cuda:
+                torch.add(inputs.pages[0], 1, out=output)
+            else:
+                np.add(inputs.pages[0], 1, out=output)
+
+        with a.begin_transaction() as ta:
+            ta.reserve_update_pages(coords)
+            work = (8, 32 if cuda else 0, 32 if cuda else 0,
+                    0 if cuda else 64, 0, 32, 0, 0)
+            op = Operation(
+                Owner("a", "s0", "1", ta.transaction_id, rt.runtime_id,
+                      "native-update", "state0", "r0"),
+                "op0", ta.base_snapshot.manifest_id, native_scope(coords), work, 0,
+            )
+            group = c.choose_group((op,))
+            assert group is not None and len(group.operations) == 1
+            spec = UpdateSpec(desc, tuple(desc.page_valid_region(q) for q in coords))
+            authority = NativeWindowAuthority(c, op, group=group, residency=residency,
+                                              revalidate=lambda candidate, op=op: candidate == op)
+            admission = UpdateAdmission(
+                compile_snapshot_update(spec, ta.handle, ta.base_snapshot),
+                Policy(), coordinates=coords,
+            )
+            report = stage_native_group(
+                group, (NativeGroupUpdate(authority, ta, admission, kernel),),
+            )
+            assert report.pages == (2,)
+            assert report.depth == 1
+            assert ta.commit().committed
+            np.testing.assert_array_equal(a.read(), data + 1)
+            residency.flush()
+            assert rt.device_pool.stats().allocated_bytes == 0
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 @pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.parametrize("warm", [False, True])
 @pytest.mark.parametrize("schedule", ["fifo", "vabp", "ve-vabp"])

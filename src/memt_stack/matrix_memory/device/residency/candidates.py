@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from time import monotonic_ns
 from uuid import uuid4
 
 from ...errors import DeviceBufferLeased, DeviceBufferReleased, DevicePoolBusy
@@ -70,7 +71,8 @@ class CandidateMixin:
             # Reserve metadata before moving. Registry is inaccessible while
             # the lock is held. Failed physical validation leaves the caller owner.
             record = _BackedCandidate(key, buffer, receipt=receipt,
-                                      successor_preferred=bool(successor_preferred))
+                                      successor_preferred=bool(successor_preferred),
+                                      retained_at_ns=monotonic_ns())
             self._backed_candidates[key] = record
             try:
                 record.buffer = self.pool._move_unleased_buffer(buffer)
@@ -116,6 +118,11 @@ class CandidateMixin:
                 if reclaimed:
                     self._reclaimed_candidate_count += 1
                     self._reclaimed_candidate_bytes += buffer.byte_length
+                    retained_at = getattr(record, "retained_at_ns", 0)
+                    if retained_at:
+                        self._reclaimed_candidate_lifetime_ns += max(
+                            0, monotonic_ns() - retained_at
+                        )
         return True
 
     def _invalidate_backed_candidate(
@@ -266,6 +273,11 @@ class CandidateMixin:
                 )
                 self._adopted_candidate_count += 1
                 self._adopted_candidate_bytes += buffer.byte_length
+                retained_at = getattr(record, "retained_at_ns", 0)
+                if retained_at:
+                    self._adopted_candidate_lifetime_ns += max(
+                        0, monotonic_ns() - retained_at
+                    )
         return tuple(errors)
 
     def _reclaim_one_backed_locked(self):

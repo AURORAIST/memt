@@ -1,0 +1,327 @@
+{
+  "arms": {
+    "combined": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 73400320,
+        "median_workload_ms": 1395.0369069352746
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "cot": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 71303168,
+        "median_workload_ms": 1258.8808829896152
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "host_vabp": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 75497472,
+        "median_workload_ms": 1284.729559905827
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "native_resident": {
+      "reason": "数值 oracle；不作为同预算性能基线",
+      "repeats": 0,
+      "status": "oracle"
+    },
+    "no_cross_request": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 150994944,
+        "median_workload_ms": 1296.5962910093367
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "pipeline": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 150994944,
+        "median_workload_ms": 1441.7710478883237
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "residency": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 75497472,
+        "median_workload_ms": 1248.9787340164185
+      },
+      "repeats": 3,
+      "status": "passed"
+    },
+    "u3_joint": {
+      "mechanism_activation": {
+        "comparison_passed": true,
+        "max_abs_difference": 0.0
+      },
+      "performance": {
+        "median_d2h_bytes": 50331648,
+        "median_h2d_bytes": 150994944,
+        "median_workload_ms": 1209.771818947047
+      },
+      "repeats": 3,
+      "status": "passed"
+    }
+  },
+  "baseline_completeness": {
+    "missing": [],
+    "oracle": "native_resident",
+    "required": [
+      "u3_joint",
+      "no_cross_request",
+      "residency",
+      "host_vabp",
+      "pipeline",
+      "cot",
+      "combined"
+    ]
+  },
+  "claim_level": "statistical",
+  "fairness": {
+    "claim_level": "verified",
+    "status": "passed"
+  },
+  "figures": {
+    "ablation_bars": {
+      "metric": "median_workload_ms",
+      "series": [
+        {
+          "arm": "u3_joint",
+          "delta_vs_u3_joint": 0.0,
+          "median_workload_ms": 1209.771818947047
+        },
+        {
+          "arm": "no_cross_request",
+          "delta_vs_u3_joint": 0.07176929624452602,
+          "median_workload_ms": 1296.5962910093367
+        },
+        {
+          "arm": "residency",
+          "delta_vs_u3_joint": 0.032408520727070754,
+          "median_workload_ms": 1248.9787340164185
+        },
+        {
+          "arm": "host_vabp",
+          "delta_vs_u3_joint": 0.06196023066897133,
+          "median_workload_ms": 1284.729559905827
+        },
+        {
+          "arm": "pipeline",
+          "delta_vs_u3_joint": 0.19177106402032293,
+          "median_workload_ms": 1441.7710478883237
+        },
+        {
+          "arm": "cot",
+          "delta_vs_u3_joint": 0.04059365846801707,
+          "median_workload_ms": 1258.8808829896152
+        },
+        {
+          "arm": "combined",
+          "delta_vs_u3_joint": 0.1531405221105889,
+          "median_workload_ms": 1395.0369069352746
+        }
+      ]
+    },
+    "benefit_decomposition": {
+      "baseline": "u3_joint",
+      "series": [
+        {
+          "arm": "u3_joint",
+          "delta_vs_u3_joint": 0.0,
+          "median_workload_ms": 1209.771818947047
+        },
+        {
+          "arm": "no_cross_request",
+          "delta_vs_u3_joint": 0.07176929624452602,
+          "median_workload_ms": 1296.5962910093367
+        },
+        {
+          "arm": "residency",
+          "delta_vs_u3_joint": 0.032408520727070754,
+          "median_workload_ms": 1248.9787340164185
+        },
+        {
+          "arm": "host_vabp",
+          "delta_vs_u3_joint": 0.06196023066897133,
+          "median_workload_ms": 1284.729559905827
+        },
+        {
+          "arm": "pipeline",
+          "delta_vs_u3_joint": 0.19177106402032293,
+          "median_workload_ms": 1441.7710478883237
+        },
+        {
+          "arm": "cot",
+          "delta_vs_u3_joint": 0.04059365846801707,
+          "median_workload_ms": 1258.8808829896152
+        },
+        {
+          "arm": "combined",
+          "delta_vs_u3_joint": 0.1531405221105889,
+          "median_workload_ms": 1395.0369069352746
+        }
+      ]
+    },
+    "budget_latency": {
+      "failed": [
+        {
+          "multiplier": 0.5,
+          "reason": "AssertionError:  @ coordinated_checkpoint.py:291"
+        }
+      ],
+      "metric": "median_workload_ms",
+      "points": [
+        {
+          "median_workload_ms_by_arm": {
+            "combined": 1395.0369069352746,
+            "cot": 1258.8808829896152,
+            "host_vabp": 1284.729559905827,
+            "no_cross_request": 1296.5962910093367,
+            "pipeline": 1441.7710478883237,
+            "residency": 1248.9787340164185,
+            "u3_joint": 1209.771818947047
+          },
+          "multiplier": 1.0,
+          "pinned_bytes": 1048576,
+          "pool_bytes": 28311552
+        },
+        {
+          "median_workload_ms_by_arm": {
+            "combined": 1336.49737900123,
+            "cot": 1180.139889009297,
+            "host_vabp": 1191.6911820881069,
+            "no_cross_request": 1195.1827348675579,
+            "pipeline": 1614.3659299705178,
+            "residency": 1396.4222869835794,
+            "u3_joint": 1278.692948166281
+          },
+          "multiplier": 1.5,
+          "pinned_bytes": 1572864,
+          "pool_bytes": 42467328
+        }
+      ],
+      "status": "available"
+    },
+    "tenant_fairness": {
+      "http_latency_by_tenant": {
+        "a": {
+          "requests": 200,
+          "ttlt_p50_ms": 781.0465728398412,
+          "ttlt_p95_ms": 1027.3264800198376,
+          "ttlt_p99_ms": 1200.3901309799403
+        },
+        "b": {
+          "requests": 100,
+          "ttlt_p50_ms": 707.4674339964986,
+          "ttlt_p95_ms": 901.5284378547221,
+          "ttlt_p99_ms": 1112.8734690137208
+        }
+      },
+      "http_normalized_service_gap": 0.004807692307692308,
+      "http_served_by_tenant": {
+        "a": 414.0,
+        "b": 209.0
+      },
+      "http_sessions_by_tenant": {
+        "a": 2,
+        "b": 1
+      },
+      "source": "u6-fairness.json",
+      "u6_claim_level": "verified"
+    }
+  },
+  "http": {
+    "activation": {
+      "grant_group_dual_layers": 470.0,
+      "grant_group_lanes": 956.0,
+      "grant_group_layers": 486.0,
+      "joint_forward_required": true
+    },
+    "goodput_requests_per_second": 1.8250966187937552,
+    "latency_by_tenant": {
+      "a": {
+        "requests": 200,
+        "ttlt_p50_ms": 781.0465728398412,
+        "ttlt_p95_ms": 1027.3264800198376,
+        "ttlt_p99_ms": 1200.3901309799403
+      },
+      "b": {
+        "requests": 100,
+        "ttlt_p50_ms": 707.4674339964986,
+        "ttlt_p95_ms": 901.5284378547221,
+        "ttlt_p99_ms": 1112.8734690137208
+      }
+    },
+    "latency_definition": "ttlt = full request wall time; ttft/tbt require a streaming client and are not measured by this probe",
+    "status": "passed"
+  },
+  "limitations": [
+    "本报告只汇总已有 artifact，不补造缺失数据。",
+    "artifact 与清单的 checkpoint/sha/重复次数/轮转/预算/中位数会交叉校验；任一错误即降级为 skeleton。",
+    "native_resident 仅是数值 oracle，不与同预算臂做性能排序。",
+    "没有 3 次重复、强基线或在线 HTTP 证据时只能标记 skeleton。"
+  ],
+  "mechanism_claim": "confirmed",
+  "performance_claim": "statistical",
+  "repeats": {
+    "observed": {
+      "combined": 3,
+      "cot": 3,
+      "host_vabp": 3,
+      "no_cross_request": 3,
+      "pipeline": 3,
+      "residency": 3,
+      "u3_joint": 3
+    },
+    "required": 3
+  },
+  "review_gate": {
+    "analysis_depth": 5,
+    "baseline_completeness": 5,
+    "falsifiable_design": 5,
+    "note": "三个维度均需 >=4 才达到论文级；未满足时不得宣称结论。"
+  },
+  "schema_version": 1,
+  "status": "complete",
+  "validation": {
+    "errors": [],
+    "ok": true,
+    "warnings": [
+      "budget 0.5x 失败：AssertionError:  @ coordinated_checkpoint.py:291"
+    ]
+  }
+}

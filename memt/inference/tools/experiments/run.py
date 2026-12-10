@@ -12,6 +12,7 @@ COMMANDS = {
     "e6": "e6_storage",
     "e7": "e7_sensitivity",
     "e8": "e8_trace_baseline",
+    "u7": "u7_matrix",
 }
 
 

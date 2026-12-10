@@ -1,12 +1,15 @@
 """Microbenchmark for page H2D / kernel / D2H overlap.
 
-Runs one lane of synthetic Head Pages through three schedules:
+Runs one lane of synthetic Head Pages through four schedules:
 
 * ``eager``    - H2D, kernel and D2H sequentially on one stream.
 * ``graph``    - one captured graph per window slot, replayed with a bounded
                  queue so several pages can be in flight.
 * ``pipeline`` - explicit H2D on a copy stream, kernel on a compute stream and
                  D2H on a second copy stream, one stream trio per slot.
+* ``deep``     - one multi-stream graph replay per wave of ``slots`` pages,
+                 so the whole wave's H2D is queued before any of its kernels
+                 finish (whole-layer deep queue).
 
 The workload keeps every page kernel busy long enough to expose overlap and
 cycles a small set of pinned host pages so host preparation never dominates.
@@ -38,7 +41,7 @@ from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
     PageGraphSlot,
 )
 
-MODES = ("eager", "graph", "pipeline")
+MODES = ("eager", "graph", "pipeline", "deep")
 
 
 def _launch(iters):
@@ -107,6 +110,33 @@ def run_pipeline(slot, pages, host_pages, launch, device, slots):
     torch.cuda.synchronize(device)
 
 
+def run_deep(slot, pages, host_pages, launch, device, slots):
+    """One multi-stream graph replay per wave, collected only after replay.
+
+    All ``slots`` pages of a wave are prefetched into pinned host staging and
+    then submitted with a single ``submit_batch``; the replay queues every
+    page's H2D before the first page's kernel completes, which is what a
+    whole-layer deep queue does in the production scheduler.
+    """
+    streams = _slots(slots, device)
+    batch = []
+
+    def flush():
+        with torch.cuda.stream(streams[0]):
+            for item in slot.submit_batch(batch):
+                slot.collect(item)
+        batch.clear()
+
+    for index in range(pages):
+        owner = index % slots
+        batch.append((owner, 0, host_pages[index % len(host_pages)].numpy(), None, launch))
+        if len(batch) >= slots:
+            flush()
+    if batch:
+        flush()
+    torch.cuda.synchronize(device)
+
+
 def _buffers(shape, slots, device):
     return [
         (torch.empty(shape, device=device),
@@ -136,6 +166,8 @@ def benchmark(args):
         "graph": lambda: run_graph(
             slot, args.pages, host_pages, launch, device, args.slots),
         "pipeline": lambda: run_pipeline(
+            slot, args.pages, host_pages, launch, device, args.slots),
+        "deep": lambda: run_deep(
             slot, args.pages, host_pages, launch, device, args.slots),
     }
     for mode in args.modes:
@@ -169,16 +201,15 @@ def _union(intervals):
     return merged
 
 
-def analyze(path):
+def measure(path):
+    """Return per-mode window/kernel/copy statistics from an nsys SQLite export."""
     con = sqlite3.connect(path)
     rows = con.execute(
         "select text,start,end from NVTX_EVENTS where text like 'bench:%'"
     ).fetchall()
     if not rows:
         raise SystemExit("no bench:<mode> NVTX ranges in the trace")
-    print(f"{'mode':10s} {'window':>9s} {'kern_busy':>10s} {'kern_union':>11s} "
-          f"{'h2d':>8s} {'h2d_ov':>8s} {'h2d%':>6s} "
-          f"{'d2h':>8s} {'d2h_ov':>8s} {'d2h%':>6s}")
+    result = {}
     for text, start, end in rows:
         kernels = con.execute(
             "select start,end from CUPTI_ACTIVITY_KIND_KERNEL "
@@ -204,20 +235,40 @@ def analyze(path):
             overlap = sum(covered(a, b) for a, b in events)
             return total, overlap
 
-        busy = sum(b - a for a, b in kernels)
         h2d, h2d_ov = stats(1)
         d2h, d2h_ov = stats(2)
-        def ms(value):
-            return value / 1e6
-
-        def ratio(part, whole):
-            return (part / whole) if whole else 0.0
-
-        print(f"{text.split(':', 1)[1]:10s} {ms(end - start):9.1f} "
-              f"{ms(busy):10.1f} {ms(sum(b - a for a, b in union)):11.1f} "
-              f"{ms(h2d):8.2f} {ms(h2d_ov):8.2f} {ratio(h2d_ov, h2d):6.3f} "
-              f"{ms(d2h):8.2f} {ms(d2h_ov):8.2f} {ratio(d2h_ov, d2h):6.3f}")
+        result[text.split(":", 1)[1]] = {
+            "window_ns": end - start,
+            "kernel_busy_ns": sum(b - a for a, b in kernels),
+            "kernel_union_ns": sum(b - a for a, b in union),
+            "h2d_ns": h2d,
+            "h2d_overlap_ns": h2d_ov,
+            "d2h_ns": d2h,
+            "d2h_overlap_ns": d2h_ov,
+            "h2d_ratio": (h2d_ov / h2d) if h2d else 0.0,
+            "d2h_ratio": (d2h_ov / d2h) if d2h else 0.0,
+        }
     con.close()
+    return result
+
+
+def analyze(path):
+    stats = measure(path)
+    print(f"{'mode':10s} {'window':>9s} {'kern_busy':>10s} {'kern_union':>11s} "
+          f"{'h2d':>8s} {'h2d_ov':>8s} {'h2d%':>6s} "
+          f"{'d2h':>8s} {'d2h_ov':>8s} {'d2h%':>6s}")
+
+    def ms(value):
+        return value / 1e6
+
+    for mode, row in stats.items():
+        print(f"{mode:10s} {ms(row['window_ns']):9.1f} "
+              f"{ms(row['kernel_busy_ns']):10.1f} "
+              f"{ms(row['kernel_union_ns']):11.1f} "
+              f"{ms(row['h2d_ns']):8.2f} {ms(row['h2d_overlap_ns']):8.2f} "
+              f"{row['h2d_ratio']:6.3f} "
+              f"{ms(row['d2h_ns']):8.2f} {ms(row['d2h_overlap_ns']):8.2f} "
+              f"{row['d2h_ratio']:6.3f}")
 
 
 def main():

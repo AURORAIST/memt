@@ -8,11 +8,6 @@ from types import MappingProxyType
 from ..tenancy import TenantPool, TenantQuotaError
 from .identifiers import AllocationKey, Owner, identity, integer
 
-try:
-    from memt_stack.matrix_memory.telemetry import ResourceRecorder
-except ImportError:  # pragma: no cover - 兼容裁剪安装
-    ResourceRecorder = None
-
 
 @dataclass
 class _Claim:
@@ -37,7 +32,7 @@ class PhysicalLedger:
     preparation/retirement freezes admission and keeps the commitment charged.
     """
     def __init__(self, budgets, quotas, *, pinned_bytes=0, max_claims=4096,
-                 max_holders=4096, clock=monotonic_ns, lock=None, recorder=None):
+                 max_holders=4096, clock=monotonic_ns, lock=None):
         budgets = dict(budgets)
         quotas = tuple(quotas)
         if not quotas or any(k not in ("hbm", "host", "ssd") for k in budgets):
@@ -62,10 +57,6 @@ class PhysicalLedger:
         self._max_holders = integer(max_holders, 1)
         self._closed_ns = {p: 0 for p in budgets}
         self.frozen = False
-        # 统一资源事件记录器：只观测分配/释放/隔离，不影响准入与调度。
-        if recorder is None and ResourceRecorder is not None:
-            recorder = ResourceRecorder(clock=clock)
-        self.telemetry = recorder
 
     def reserve(self, owner, pool, nbytes, *, role="window", pinned=False):
         integer(nbytes, 1)
@@ -105,7 +96,6 @@ class PhysicalLedger:
             except TenantQuotaError:
                 return None
             self._backing_tickets.add(ticket)
-            self._record_backing(ticket, tenant, pool, nbytes)
             return ticket
 
     def return_backing(self, ticket, nbytes=None):
@@ -119,9 +109,6 @@ class PhysicalLedger:
                 self._pool.return_bytes(ticket, {pool: nbytes})
             if ticket.released:
                 self._backing_tickets.remove(ticket)
-                self._record_backing_return(ticket, pool, None)
-            elif nbytes is not None:
-                self._record_backing_return(ticket, pool, nbytes)
 
     def freeze_backing(self):
         with self._lock:
@@ -150,7 +137,6 @@ class PhysicalLedger:
             c.started_ns = self._clock()
             c.state = "active"
             self._allocations[allocation] = claim
-            self._record_allocation(c, claim, allocation)
 
     def cancel(self, claim, *, confirmed_no_allocation=False):
         with self._lock:
@@ -211,7 +197,6 @@ class PhysicalLedger:
                 raise RuntimeError("no external operation")
             c.state = "quarantine"
             self.frozen = True
-            self._record_release(c, claim, "quarantine")
 
     def retire(self, receipt):
         with self._lock:
@@ -227,59 +212,6 @@ class PhysicalLedger:
             self._closed_ns[c.pool] += c.nbytes * elapsed
             del self._allocations[c.allocation]
             del self._claims[receipt.claim]
-            self._record_release(c, receipt.claim, "freed")
-
-    # -- 统一资源事件（只观测） ------------------------------------------
-    def _record_allocation(self, c, claim, allocation):
-        if self.telemetry is None:
-            return
-        try:
-            self.telemetry.allocation(
-                c.pool, c.role, claim, c.nbytes,
-                tenant=c.owner.tenant, session=c.owner.session,
-                transaction=c.owner.transaction,
-                detail=(("role", c.role), ("pinned", str(c.pinned).lower()),
-                        ("allocation", f"{allocation.pool}:{allocation.epoch}:"
-                                       f"{allocation.generation}")),
-            )
-        except Exception:
-            # 观测失败不得改变准入/调度路径。
-            return
-
-    def _record_release(self, c, claim, status):
-        if self.telemetry is None or c.allocation is None:
-            return
-        try:
-            self.telemetry.release(
-                c.pool, claim, status=status, nbytes=c.nbytes,
-                tenant=c.owner.tenant, session=c.owner.session,
-                transaction=c.owner.transaction,
-                detail=(("role", c.role),),
-            )
-        except Exception:
-            return
-
-    def _record_backing(self, ticket, tenant, pool, nbytes):
-        if self.telemetry is None:
-            return
-        try:
-            self.telemetry.allocation(
-                pool, "backing", f"backing-{id(ticket)}", nbytes, tenant=tenant,
-            )
-        except Exception:
-            return
-
-    def _record_backing_return(self, ticket, pool, nbytes):
-        if self.telemetry is None:
-            return
-        try:
-            identity_key = f"backing-{id(ticket)}"
-            if nbytes is None:
-                self.telemetry.release(pool, identity_key)
-            else:
-                self.telemetry.shrink(pool, identity_key, nbytes)
-        except Exception:
-            return
 
     def snapshot(self):
         with self._lock:

@@ -146,8 +146,8 @@ class RuntimeConfig:
                 raise ValueError(f"{name} must be boolean")
         depth = self.coordinated_pipeline_depth
         pinned = self.coordinated_pinned_bytes
-        if type(depth) is not int or depth not in (1, 2):
-            raise ValueError("Coordinated pipeline depth must be one or two")
+        if type(depth) is not int or depth not in (1, 2, 4):
+            raise ValueError("Coordinated pipeline depth must be one, two or four")
         if type(pinned) is not int or pinned < 0:
             raise ValueError("Coordinated pinned budget must be nonnegative")
         if (self.coordinated_resident_query or self.coordinated_head_vabp
@@ -157,8 +157,8 @@ class RuntimeConfig:
             raise ValueError("Head VABP requires coordinated batch and resident execution")
         if self.coordinated_cot and not self.coordinated_resident_query:
             raise ValueError("Coordinated COT requires accounted resident execution")
-        if depth == 2 and not pinned:
-            raise ValueError("Coordinated double-slot pipeline requires a pinned budget")
+        if depth >= 2 and not pinned:
+            raise ValueError("Coordinated multi-slot pipeline requires a pinned budget")
         # The existing unified Host entitlement is deliberately conservative:
         # cache and staging compete within half of the remaining pageable
         # budget; the other half remains available to transient CPU reads.

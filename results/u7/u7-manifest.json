@@ -1,0 +1,179 @@
+{
+  "arms": [
+    {
+      "ablation": null,
+      "id": "native_resident",
+      "kind": "oracle",
+      "role": "原生 resident 数值 oracle；不参与同预算性能排序",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "u3_joint",
+      "id": "u3_joint",
+      "kind": "baseline",
+      "role": "GMMR U3 joint 同预算基线",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "no_cross_request",
+      "id": "no_cross_request",
+      "kind": "strong_baseline",
+      "role": "无跨请求共享 / 无候选写回执行路径",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "residency",
+      "id": "residency",
+      "kind": "ablation",
+      "role": "驻留窗口复用",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "residency_vabp",
+      "id": "host_vabp",
+      "kind": "ablation",
+      "role": "Host/Head VABP 版本感知预取",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "pipeline",
+      "id": "pipeline",
+      "kind": "ablation",
+      "role": "双窗口流水深度",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "residency_cot",
+      "id": "cot",
+      "kind": "ablation",
+      "role": "多候选 COT 写回",
+      "source": "checkpoint"
+    },
+    {
+      "ablation": "combined",
+      "id": "combined",
+      "kind": "ablation",
+      "role": "residency + VABP + pipeline + COT 组合",
+      "source": "checkpoint"
+    }
+  ],
+  "checkpoint": "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+  "claim_level": "skeleton",
+  "claim_policy": "机制激活与统计性能分开报告；缺少 3 次重复、任一消融臂或强基线时，claim_level 只能是 skeleton，不得宣称论文级结论。",
+  "commands": {
+    "checkpoint": [
+      "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+      "tests/inference/integration/coordinated_checkpoint.py",
+      "--checkpoint",
+      "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+      "--output",
+      "/tmp/u7-8/u7-checkpoint.json",
+      "--layer-count",
+      "6",
+      "--atol",
+      "0.0",
+      "--u4-ablation",
+      "--u4-repeats",
+      "3",
+      "--u4-budget-multipliers",
+      "0.5,1,1.5"
+    ],
+    "http": [
+      "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+      "tests/inference/integration/coordinated_http.py",
+      "--url",
+      "http://127.0.0.1:31000",
+      "--checkpoint",
+      "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+      "--output",
+      "/tmp/u7-8/u7-http.json",
+      "--joint",
+      "--rounds",
+      "100"
+    ],
+    "u6_fairness": [
+      "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+      "-m",
+      "pytest",
+      "tests/inference/runtime/test_u6_fairness.py",
+      "-q",
+      "--junitxml=/tmp/u7-8/u6-junit.xml"
+    ]
+  },
+  "controls": {
+    "atol": 0.0,
+    "budget_multipliers": [
+      0.5,
+      1.0,
+      1.5
+    ],
+    "input_seed": 20261209,
+    "layer_count": 6,
+    "same_budget": "每个 checkpoint 臂使用同一 pool/pinned/backing 预算",
+    "same_checkpoint": true,
+    "same_inputs": true,
+    "same_slo": "同一 HTTP 轮次与并发形状",
+    "same_trace": "同一 checkpoint 输入与 HTTP 请求轨迹"
+  },
+  "deliverables": {
+    "checkpoint": "/tmp/u7-8/u7-checkpoint.json",
+    "fairness": "/tmp/u7-8/u6-fairness.json",
+    "http": "/tmp/u7-8/u7-http.json",
+    "manifest": "/tmp/u7-8/u7-manifest.json",
+    "report": "/tmp/u7-8/u7-report.json"
+  },
+  "environment": {
+    "checkpoint": "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+    "cuda_available": true,
+    "git_sha": "d230bbc98c9343d8da33fb922ddfef0bcd09dbbd",
+    "gpu_name": "NVIDIA GeForce RTX 5090",
+    "hidden_size": null,
+    "machine": "x86_64",
+    "model_type": "memt_qwen3_5_dense",
+    "num_heads": null,
+    "numpy": "2.3.5",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "processor": "x86_64",
+    "python": "3.11.18",
+    "sglang": "0.5.16",
+    "torch": "2.11.0+cu130"
+  },
+  "http_rounds": 100,
+  "output_dir": "/tmp/u7-8",
+  "repeats": 3,
+  "rotation": {
+    "0": [
+      "native_resident",
+      "u3_joint",
+      "no_cross_request",
+      "residency",
+      "host_vabp",
+      "pipeline",
+      "cot",
+      "combined"
+    ],
+    "1": [
+      "u3_joint",
+      "no_cross_request",
+      "residency",
+      "host_vabp",
+      "pipeline",
+      "cot",
+      "combined",
+      "native_resident"
+    ],
+    "2": [
+      "no_cross_request",
+      "residency",
+      "host_vabp",
+      "pipeline",
+      "cot",
+      "combined",
+      "native_resident",
+      "u3_joint"
+    ]
+  },
+  "schema_version": 1,
+  "status": "skeleton",
+  "url": "http://127.0.0.1:31000"
+}

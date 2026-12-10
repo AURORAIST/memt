@@ -137,6 +137,12 @@ class ProtectedWindow:
         self._graph_host = None
         self._graph_source = None
         self._graph_pending = None
+        # 显式预取流水：H2D 先于内核发出，D2H 在独立流上完成。
+        self._pipe_state = None
+        self._pipe_source = None
+        self._pipe_event = None
+        self._pipe_done = None
+        self._pipe_device = None
         # 双缓冲窗口槽编号（0/1），由 group 执行器在预取前设置。
         self.graph_slot_id = 0
         # 每个窗口槽的独立 stream，使跨页 H2D/内核/D2H 真正重叠。
@@ -362,6 +368,7 @@ class ProtectedWindow:
             self.hot_input_bytes += page.byte_length
             self._graph_source = hot.view()
             self._graph_host = None
+            self._pipe_prefetch(arena, None)
             return
         if 4 * page.byte_length > host_window(tx.runtime):
             raise ResourceBudgetExceeded("protected input exceeds pageable Host window")
@@ -380,6 +387,25 @@ class ProtectedWindow:
             "host", "hbm", page.byte_length, resource="page",
             identity=page.page_version_id,
         )
+        self._pipe_prefetch(arena, self._graph_host)
+
+    def _pipe_prefetch(self, arena, host_input):
+        """Issue the H2D now so it can overlap an earlier page's kernel."""
+        from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
+            page_prefetch_enabled,
+        )
+        if not page_prefetch_enabled():
+            return
+        import torch
+        device = torch.device("cuda", arena.key.device_index)
+        source, event = arena.prefetch_page(
+            self._graph_slot_id, host_input, self._graph_source, device)
+        self._pipe_state = arena._slot_buffers(
+            self._graph_slot_id, (arena.key.rows, arena.key.cols),
+            torch.float32, device)
+        self._pipe_source = source
+        self._pipe_event = event
+        self._pipe_device = device
 
     def activate(self, tx, kernel, transition, stream, *, transfer=None):
         """Enqueue the Page kernel after prefetched inputs (and its D2H)."""
@@ -388,6 +414,16 @@ class ProtectedWindow:
             # matching finish only waits for this page's D2H to complete.
             import torch
 
+            if self._pipe_state is not None:
+                compute = (self.graph_stream if self.graph_stream is not None
+                           else stream)
+                with ExitStack() as uses:
+                    for hot in self.hot:
+                        uses.enter_context(hot.use_on(compute))
+                    _, self._pipe_done = self._graph_arena.enqueue_page(
+                        self._graph_slot_id, self._graph_launch, self._pipe_source,
+                        self._pipe_event, compute, self._pipe_device)
+                return
             target = self.graph_stream if self.graph_stream is not None else stream
             context = torch.cuda.stream(target) if target is not None else nullcontext()
             with context:
@@ -442,8 +478,12 @@ class ProtectedWindow:
     def finish(self, tx, *, transfer=None):
         tile = self.tile
         if self._graph_arena is not None:
-            payload = self._graph_arena.collect(self._graph_pending)
-            payload = np.asarray(payload).reshape(tile.output.shape)
+            if self._pipe_done is not None:
+                self._pipe_done.synchronize()
+                payload = self._pipe_state["host_out"].numpy().reshape(tile.output.shape)
+            else:
+                payload = self._graph_arena.collect(self._graph_pending)
+                payload = np.asarray(payload).reshape(tile.output.shape)
             tx._put_staged_page(tile.coordinate, payload)
             self._telemetry_transfer(
                 "hbm", "host", tile.output_bytes, resource="page",
@@ -456,6 +496,11 @@ class ProtectedWindow:
             self._graph_host = None
             self._graph_source = None
             self._graph_pending = None
+            self._pipe_state = None
+            self._pipe_source = None
+            self._pipe_event = None
+            self._pipe_done = None
+            self._pipe_device = None
             self._release_tile()
             return
         self.fence()

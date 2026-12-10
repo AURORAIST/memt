@@ -29,9 +29,9 @@ def stage_update(tx, admission, kernel, *, stream=None, schedule="fifo", ready_w
         raise ValueError("schedule must be fifo, vabp or ve-vabp")
     if type(ready_window) is not int or ready_window <= 0:
         raise ValueError("ready_window must be a positive integer")
-    if type(pipeline_depth) is not int or pipeline_depth not in (1, 2):
-        raise ValueError("pipeline_depth must be 1 or 2")
-    if scratch is not None and pipeline_depth != 2:
+    if type(pipeline_depth) is not int or pipeline_depth not in (1, 2, 4):
+        raise ValueError("pipeline_depth must be 1, 2 or 4")
+    if scratch is not None and pipeline_depth < 2:
         raise NotImplementedError("named scratch currently requires the update pipeline")
     with tx.runtime._execution_lock:
         admission.bound.validate_transaction(tx)

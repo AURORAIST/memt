@@ -1,0 +1,40 @@
+{
+  "checkpoint": [
+    "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+    "tests/inference/integration/coordinated_checkpoint.py",
+    "--checkpoint",
+    "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+    "--output",
+    "/tmp/u7-8/u7-checkpoint.json",
+    "--layer-count",
+    "6",
+    "--atol",
+    "0.0",
+    "--u4-ablation",
+    "--u4-repeats",
+    "3",
+    "--u4-budget-multipliers",
+    "0.5,1,1.5"
+  ],
+  "http": [
+    "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+    "tests/inference/integration/coordinated_http.py",
+    "--url",
+    "http://127.0.0.1:31000",
+    "--checkpoint",
+    "/home/ustc1958/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial",
+    "--output",
+    "/tmp/u7-8/u7-http.json",
+    "--joint",
+    "--rounds",
+    "100"
+  ],
+  "u6_fairness": [
+    "/home/ustc1958/lxy/RSI/memt-stack/../.venv-memt/bin/python",
+    "-m",
+    "pytest",
+    "tests/inference/runtime/test_u6_fairness.py",
+    "-q",
+    "--junitxml=/tmp/u7-8/u6-junit.xml"
+  ]
+}

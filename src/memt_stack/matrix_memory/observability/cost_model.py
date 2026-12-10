@@ -209,6 +209,8 @@ def build_resource_cost_report(
             "sample_count_by_tier": summary["sample_count_by_tier"],
             "summary_end_ns": summary["summary_end_ns"],
         },
+        # U5 调度归因：来自 VABP 执行器的 native_group_report 元数据事件。
+        "native_group_scheduling": summary["native_group"],
         "interpretation_notes": [
             "Exact Byte-Second occupancy is derived from allocate/release events.",
             "Host and SSD Byte-Second occupancy is a last-observation-hold estimate between explicit samples.",

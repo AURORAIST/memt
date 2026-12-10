@@ -173,8 +173,10 @@ def _query_head(reader, matrix_id, callback, stream):
         with lease.use_on(stream):
             callback(lease.view().view(head.rows, head.columns))
     finally:
-        lease.close(wait=True)
-        backend.runtime.device_residency.reap(wait=True)
+        # 释放交给 DevicePool 的事件轮询在步骤围栏处完成；逐头 wait=True
+        # 会在每个 query Head 后同步排空 GPU，直接抹掉跨页重叠。
+        lease.close(wait=False)
+        backend.runtime.device_residency.reap(wait=False)
         step._native_query_leases.remove(lease)
 
 
@@ -353,11 +355,54 @@ def execute_native_forward(
     lengths = tuple(request.lengths)
     descriptors = adapter.contract.matrices
     deepseek = isinstance(block, DeepSeekMemoryBlock)
+    # 非 joint 的单样本路径也复用同一页图竞技场：投影操作数写入固定篮子，
+    # 页内核以稳定的 reads 累加器/页缓冲做纯函数捕获。默认关闭，且要求
+    # 均匀 Head 几何、稳定提交计划缓存与无 COT 输出保留。
+    arena = None
+    if writer is not None and reader is not None:
+        from memt_stack.inference.runtime.features import enabled
+        from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
+            page_graph_nonjoint_enabled,
+            record_page_graph_fallback,
+        )
+
+        if compute_envelope is not None:
+            reason = "managed compute envelope"
+        elif backend.runtime.retain_backed_outputs:
+            reason = "retained COT outputs"
+        elif not descriptors:
+            reason = "empty head contract"
+        else:
+            heads = tuple(backend._heads[d.matrix_id] for d in descriptors)
+            first = heads[0]
+            if not page_graph_nonjoint_enabled():
+                reason = "page graph nonjoint switch off"
+            elif not enabled("COMMIT_PLAN_CACHE"):
+                reason = "commit plan cache off"
+            elif not all(head.rows == first.rows and head.columns == first.columns
+                         for head in heads):
+                reason = "non-uniform head geometry"
+            else:
+                reason = None
+                arena = backend.runtime.page_graph_arena.slot(
+                    lane=reader.object_id,
+                    family=("deepseek" if deepseek else "qwen"),
+                    device=hidden.device, rows=first.rows, cols=first.columns,
+                    tokens=len(hidden), heads=len(heads),
+                    head_cols=adapter._head_cols, fused=enabled("FUSED_WY_U"),
+                )
+        if arena is None and reason is not None:
+            # 开关链未满足时留下可归因的回退原因，而不是静默逐页执行。
+            step.page_graph_fallback = reason
+            record_page_graph_fallback(
+                backend.runtime, "page_graph_fallback", reason,
+            )
     # Only commit Heads use the two-slot pipeline. Its per-flight scratch
     # prevents the declaration-order phase assumptions from constraining VABP.
+    # 图化路径把读写操作数固定在竞技场，无需按 flight 的 TileScratch。
     tile_scratch = (
         _build_head_tile_scratch(adapter, hidden, deepseek=deepseek)
-        if writer is not None and pipeline else None
+        if writer is not None and pipeline and arena is None else None
     )
     scope = None
     if compute_envelope is not None:
@@ -371,7 +416,10 @@ def execute_native_forward(
     try:
         with (nullcontext() if scope is None else scope):
             options = {}
-            if tile_scratch is not None:
+            if arena is not None:
+                # 竞技场路径：投影操作数固定在槽内，读写走竞技场缓冲。
+                options["arena"] = arena
+            elif tile_scratch is not None:
                 options["head_copy"] = lambda role, index, tensor, tile_scope=None: (
                     _copy_managed_head(
                         tile_scope, role, index, tensor, tile_local=True,
@@ -393,7 +441,12 @@ def execute_native_forward(
             read, prepared, finish, dtype = prepare(
                 adapter, hidden, request.commit, lengths, **options,
             )
-            if scope is not None:
+            if arena is not None:
+                reads = arena.ensure_reads(
+                    (1, len(hidden), len(descriptors), adapter._head_cols),
+                    dtype, hidden.device,
+                )
+            elif scope is not None:
                 if dtype != torch.bfloat16:
                     raise ValueError("Managed read assembly requires BF16 model output")
                 reads = scope.view("reads")
@@ -425,6 +478,7 @@ def execute_native_forward(
                     prepare_scan, consume, stream=stream,
                     live_schedule=live_schedule, ready_window=ready_window,
                     scratch=tile_scratch, launch_fn=launch_prepared_head,
+                    arena=arena,
                 )
             else:
                 for index, descriptor in enumerate(descriptors):

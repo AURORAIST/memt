@@ -379,6 +379,8 @@ class ResourceCostLedger:
                     boundary_ns - last_ns
                 )
 
+        native_group = _native_group_summary(events)
+
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.run_id,
@@ -401,4 +403,45 @@ class ResourceCostLedger:
             "current_bytes_by_tier": dict(sorted(current_bytes.items())),
             "live_allocation_count": len(live_allocations),
             "summary_end_ns": boundary_ns,
+            "native_group": native_group,
         }
+
+
+def _native_group_summary(events: tuple[ResourceEvent, ...]) -> dict[str, Any]:
+    """Aggregate ``phase=native_group_report`` metadata events for U5 metrics.
+
+    These events carry scheduler cost plus logical/actual transfer bytes from
+    the VABP executor. They are observational only; this summary derives
+    totals and a resident-hit rate so metrics and cost reports share one
+    calculation instead of re-parsing metadata independently.
+    """
+    reports = 0
+    scheduler_seconds = 0.0
+    estimated = actual = lanes = pages = hits = 0
+    fallbacks = 0
+    for event in events:
+        if event.event_type != "metadata":
+            continue
+        metadata = event.metadata
+        if metadata.get("phase") != "native_group_report":
+            continue
+        reports += 1
+        scheduler_seconds += float(metadata.get("scheduler_seconds", 0.0) or 0.0)
+        estimated += sum(metadata.get("estimated_transfer_bytes", ()) or ())
+        actual += sum(metadata.get("actual_transfer_bytes", ()) or ())
+        lanes += int(metadata.get("lanes", 0) or 0)
+        pages += int(metadata.get("pages", 0) or 0)
+        hits += int(metadata.get("resident_hits", 0) or 0)
+        if metadata.get("fallback_reason"):
+            fallbacks += 1
+    return {
+        "reports": reports,
+        "scheduler_seconds": scheduler_seconds,
+        "estimated_transfer_bytes": int(estimated),
+        "actual_transfer_bytes": int(actual),
+        "lanes": lanes,
+        "pages": pages,
+        "resident_hits": hits,
+        "resident_hit_rate": (hits / pages) if pages else None,
+        "fallbacks": fallbacks,
+    }

@@ -24,12 +24,14 @@ class NativeWindowAuthority:
         self.authorization.validate_selection(operation)
         if not callable(revalidate):
             raise TypeError("snapshot revalidation callback required")
-        if type(pipeline_depth) is not int or pipeline_depth not in (1, 2):
+        if type(pipeline_depth) is not int or pipeline_depth not in (1, 2, 4):
             raise ValueError("invalid coordinated pipeline depth")
         self.coordinator = coordinator
         self.operation = operation
         self.revalidate = revalidate
         self.pipeline_depth = pipeline_depth
+        # 分配的窗口数可大于调度深度：多流图需要至少两批同时在飞来产生重叠。
+        self.window_slots = pipeline_depth
         self.retain_output = retain_output
         self._outputs = {}
         self.grant = self.receipt = None
@@ -255,8 +257,14 @@ class NativeWindowAuthority:
         # A group lane may keep up to pipeline_depth Pages in flight. All
         # windows share the same authorized input/output sets.
         windows = []
-        for _ in range(self.pipeline_depth):
-            _, window = self._allocate_window(tx, nbytes, alignment)
+        for _ in range(self.window_slots):
+            try:
+                _, window = self._allocate_window(tx, nbytes, alignment)
+            except (TenantQuotaError, DeviceOutOfMemory):
+                # Deep pipelines degrade to the windows the pool can hold.
+                if not windows:
+                    raise
+                break
             window.authorized_input_versions = frozenset()
             window.authorized_outputs = {}
             windows.append(window)

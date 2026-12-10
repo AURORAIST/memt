@@ -33,7 +33,6 @@ class Transaction(WriterMixin, CommitMixin):
         self.backing_tenant = runtime._backing_tenants.get(self.object_id)
         runtime._validate_backing_tenant(self.backing_tenant)
         self.transaction_id = f"transaction-{uuid4().hex}"
-        self._telemetry_begin()
         self._retained_candidate_keys = {}
         self._candidate_cleanup_errors = []
         self.base_snapshot = handle.snapshot()
@@ -54,7 +53,6 @@ class Transaction(WriterMixin, CommitMixin):
             # The base Snapshot is a GC root. Leaking it here would make the
             # Runtime impossible to close after any constructor failure.
             self.base_snapshot.close()
-            self._telemetry_end("failed")
             raise
         self.descriptor = self.base_descriptor
         self._closed = False
@@ -144,7 +142,6 @@ class Transaction(WriterMixin, CommitMixin):
                 )
         finally:
             if not self._published:
-                self._telemetry_end("aborted")
                 self.runtime._record_resource_event(
                     "abort",
                     object_id=self.object_id,
@@ -154,30 +151,19 @@ class Transaction(WriterMixin, CommitMixin):
                     end_ns=monotonic_ns(),
                     status="aborted",
                 )
+        self._record_sample_after_rollback()
         self._close()
 
+    def _record_sample_after_rollback(self):
+        """回滚释放资源后补一次占用采样；观测失败不影响回滚。"""
+        if getattr(self.runtime, "resource_ledger", None) is None:
+            return
+        try:
+            self.runtime.sample_resource_usage()
+        except Exception:
+            return
+
     # -- 统一资源事件（只观测） ------------------------------------------
-    def _telemetry_begin(self):
-        recorder = getattr(self.runtime, "telemetry", None)
-        if recorder is None:
-            return
-        try:
-            recorder.begin_transaction(
-                self.transaction_id, tenant=self.backing_tenant,
-                detail=(("object", self.object_id),),
-            )
-        except Exception:
-            return
-
-    def _telemetry_end(self, status, *, nbytes=0):
-        recorder = getattr(self.runtime, "telemetry", None)
-        if recorder is None:
-            return
-        try:
-            recorder.end_transaction(self.transaction_id, status, nbytes=nbytes)
-        except Exception:
-            return
-
     def _close(self):
         if self._closed:
             return

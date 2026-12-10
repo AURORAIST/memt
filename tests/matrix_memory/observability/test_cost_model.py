@@ -125,6 +125,32 @@ class ResourceCostReportTests(unittest.TestCase):
         self.assertEqual(report["successful_commits"], 0)
         self.assertIsNone(report["cost_per_successful_commit"])
 
+    def test_report_consumes_native_group_scheduling_metadata(self):
+        ledger = ResourceCostLedger(run_id="group")
+        ledger.record(
+            "metadata",
+            start_ns=1,
+            status="completed",
+            metadata={
+                "phase": "native_group_report",
+                "scheduler_seconds": 0.25,
+                "estimated_transfer_bytes": [10, 20],
+                "actual_transfer_bytes": [8, 16],
+                "lanes": 2,
+                "pages": 4,
+                "resident_hits": 1,
+                "fallback_reason": "budget",
+            },
+        )
+        report = build_resource_cost_report(ledger)
+        group = report["native_group_scheduling"]
+        self.assertEqual(group["reports"], 1)
+        self.assertEqual(group["scheduler_seconds"], 0.25)
+        self.assertEqual(group["estimated_transfer_bytes"], 30)
+        self.assertEqual(group["actual_transfer_bytes"], 24)
+        self.assertEqual(group["resident_hit_rate"], 0.25)
+        self.assertEqual(group["fallbacks"], 1)
+
     def test_cost_report_cli_reads_jsonl_and_writes_json(self):
         ledger = self.make_ledger()
         repository_root = Path(__file__).resolve().parents[3]

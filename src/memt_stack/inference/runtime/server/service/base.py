@@ -76,19 +76,33 @@ class SessionServiceBase:
         if self.fairness is not None and snapshots:
             state = self.fairness.snapshot()
             snapshots[0]["fair_admission"] = state
+            fair = state["fairness"]
             snapshots[0]["gauges"].update(
                 memt_fair_queued=state["queued"], memt_fair_active=state["active"],
                 memt_fair_peak_active=state["peak_active"],
                 memt_fair_uncertain_active=sum(
                     item.uncertain_admission is not None for item in self.sessions.values()
                 ),
+                memt_fair_normalized_service_gap=fair["normalized_service_gap"],
+                memt_fair_blocked_time_seconds=fair["blocked_time_seconds"],
+                memt_fair_blocked_coverage=fair["blocked_coverage"],
             )
+            # 聚合值便于快速读取；按租户的标签化计数才是 U7 在线公平性
+            # 快照的数据源（HTTP 端只做窗口差分，不重复推导服务量子）。
             snapshots[0]["counters"]["memt_fair_served_total"] = sum(
                 state["served"].values()
             )
             snapshots[0]["counters"]["memt_fair_timeout_total"] = sum(
                 state["timeouts"].values()
             )
+            for tenant, count in state["served"].items():
+                snapshots[0]["counters"][
+                    f'memt_fair_served_total{{tenant="{tenant}"}}'
+                ] = count
+            for tenant, count in state["timeouts"].items():
+                snapshots[0]["counters"][
+                    f'memt_fair_timeout_total{{tenant="{tenant}"}}'
+                ] = count
         return snapshots
 
     def capabilities(self):

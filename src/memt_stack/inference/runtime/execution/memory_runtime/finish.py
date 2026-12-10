@@ -29,7 +29,12 @@ class FinishMixin:
                 raise SessionError("External cleanup pending; call finish(False) to retry cleanup")
             return self._cleanup_external(cancel=self._external_cleanup_cancel)
         with self.tracer.span("memt.step.finish", success=success, status="finishing"):
-            return self._finish(success)
+            try:
+                return self._finish(success)
+            finally:
+                # 纯查询请求不会经过 commit/rollback 采样点，因此在每次
+                # forward 收尾补一次节流采样。
+                self._maybe_sample_matrix_resources()
 
     def _finish(self, success: bool) -> None:
         if self.ranks.size == 1:

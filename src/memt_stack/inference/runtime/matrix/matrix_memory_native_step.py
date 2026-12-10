@@ -139,7 +139,7 @@ def stage_prepared_head(writer, matrix_id, prepared, *, stream=None, read_callba
 def stage_prepared_heads(
     writer, matrix_ids, prepare_head, read_head, *, stream=None,
     live_schedule=False, ready_window=8, scratch=None, launch_fn=None,
-    authority=None,
+    authority=None, arena=None,
 ):
     """Stage one Layer's independent Head Pages inside the existing candidate.
 
@@ -198,6 +198,11 @@ def stage_prepared_heads(
             workspace_for_head=lambda mid, shape: 0,
         )
 
+        def page_launch(index, source_view, output_view):
+            """Read + scan one Head Page; the body a captured graph replays."""
+            read_head(index, source_view)
+            launch_fn(prepare_head(index), source_view, output_view)
+
         def kernel(inputs, out, workspace, tile, active_stream, scratch_scope=None):
             if len(inputs.pages) != 1 or workspace is not None:
                 raise RuntimeError("Expected one immutable input head")
@@ -207,6 +212,16 @@ def stage_prepared_heads(
             # (flat page shape from the residency record); reshape to the
             # head's logical 2-D shape for the kernel.
             src = inputs.pages[0].reshape(shape)
+            if arena is not None:
+                if scratch is not None or scratch_scope is not None:
+                    raise RuntimeError(
+                        "page graph capture cannot use per-flight scratch"
+                    )
+                arena.run_or_capture(
+                    index, src, out.reshape(shape),
+                    lambda s, d, index=index: page_launch(index, s, d),
+                )
+                return
             if scratch is None:
                 if scratch_scope is not None:
                     raise RuntimeError("Unexpected TileScratch scope")
@@ -225,7 +240,85 @@ def stage_prepared_heads(
             # reshape to the head's logical 2-D shape for the kernel.
             launch_fn(operands, src, out.reshape(shape))
 
+        if arena is not None:
+            # 深队列/批量提交按坐标直接取（索引, 页启动闭包），与 joint 路径一致。
+            from functools import partial
+
+            kernel.graph_pages = {
+                tuple(coordinate): (index, partial(page_launch, index))
+                for coordinate, (index, _) in head_by_coordinate.items()
+            }
+
         protected = writer.transaction._completion is not None
+        # 非 joint 单 lane 的整层深队列：复用 GrantGroup（单 op）与
+        # NativeGroupExecutor 的窗口调度；要求传输图、批量提交和 >2 窗口。
+        # 条件不满足时保持既有双槽/逐页路径，默认开关全关，并记录回退原因。
+        if arena is not None:
+            from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
+                page_graph_batch_enabled,
+                page_graph_transport_enabled,
+                page_graph_window_slots,
+                page_prefetch_enabled,
+                record_page_graph_fallback,
+            )
+
+            if not protected:
+                reason = "transaction is not protected"
+            elif authority is not None:
+                reason = "caller-supplied authority"
+            elif step.native_dispatch is None:
+                reason = "no coordinated native dispatch"
+            elif not backend.runtime.device_pool.device.startswith("cuda"):
+                reason = "device is not CUDA"
+            elif backend.runtime.retain_backed_outputs:
+                reason = "retained COT outputs"
+            elif scratch is not None:
+                reason = "per-flight TileScratch"
+            elif not page_graph_batch_enabled():
+                reason = "page graph batch switch off"
+            elif not page_graph_transport_enabled():
+                reason = "page graph transport switch off"
+            elif page_graph_window_slots() <= 2:
+                reason = "window slots <= 2"
+            elif page_prefetch_enabled():
+                reason = "page prefetch mode"
+            else:
+                reason = None
+            if reason is None:
+                from memt_stack.inference.runtime.matrix.native_group_executor import (
+                    NativeGroupUpdate,
+                    stage_native_group,
+                )
+
+                group_plan, admission = build_native_group_admission(
+                    writer, coordinates,
+                )
+                operation = step.native_dispatch.group_operation(
+                    writer, group_plan, coordinates, 0,
+                )
+                group = step.native_dispatch.coordinator.choose_group((operation,))
+                if group is None:
+                    reason = "coordinator did not grant a group"
+                else:
+                    lane_authority = step.native_dispatch.group_authority(
+                        operation, group,
+                    )
+                    report = stage_native_group(
+                        group,
+                        (NativeGroupUpdate(
+                            lane_authority, writer.transaction, admission, kernel,
+                            source_snapshot=snapshot, arena=arena,
+                        ),),
+                        schedule="fifo", ready_window=ready_window,
+                    )
+                    if sum(report.pages) != len(coordinates):
+                        raise RuntimeError("native group staging incomplete")
+                    writer.written.extend(regions)
+                    return report
+            step.page_graph_deep_fallback = reason
+            record_page_graph_fallback(
+                backend.runtime, "page_graph_deep_fallback", reason,
+            )
         if step.native_dispatch is not None:
             if authority is not None or not protected:
                 raise ValueError("coordinated native dispatch cannot bypass transaction authorization")

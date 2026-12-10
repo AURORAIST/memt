@@ -19,6 +19,7 @@ from transformers import AutoTokenizer
 
 from memt_stack.inference.client import NativeClient
 from memt_stack.inference.client.native import MemTClientError
+from memt_stack.inference.runtime.server.fairness import fairness_report
 
 
 def metrics(url):
@@ -89,12 +90,14 @@ def run(url, checkpoint, *, joint=False, rounds=None):
         with client.lease(name) as lease:
             if not abort:
                 with client.transaction(name, lease=lease) as txn:
-                    client.request(name, "commit", ids, max_new_tokens=0, lease=lease, transaction=txn)
+                    client.request(name, "commit", ids, max_new_tokens=0,
+                                   lease=lease, transaction=txn)
             else:
                 txn = "rollback-probe"
                 client.control(name, "begin", lease=lease, transaction=txn)
                 try:
-                    client.request(name, "commit", ids, max_new_tokens=0, lease=lease, transaction=txn)
+                    client.request(name, "commit", ids, max_new_tokens=0,
+                                   lease=lease, transaction=txn)
                 finally:
                     client.control(name, "abort", lease=lease, transaction=txn)
 
@@ -186,13 +189,23 @@ def run(url, checkpoint, *, joint=False, rounds=None):
         if joint:
             # Two independent private writes may now coexist. Each published
             # result is compared to that session's own serial replay.
-            update_ids = {name: tokenizer.encode(f"Remember joint update {name}.", add_special_tokens=False)
+            # 先在 barrier 之前完成 lease/transaction 两条控制请求，
+            # 确保 barrier 之后真正并发发出的是两个 commit POST，而不是
+            # 被控制面往返错开。
+            update_ids = {name: tokenizer.encode(
+                              f"Remember joint update {name}.",
+                              add_special_tokens=False)
                           for name in ("a1", "b1")}
             barrier = threading.Barrier(2)
 
             def joint_write(name):
-                barrier.wait(timeout=30)
-                write(name, update_ids[name])
+                client = clients[name]
+                with client.lease(name) as lease:
+                    with client.transaction(name, lease=lease) as txn:
+                        barrier.wait(timeout=30)
+                        client.request(name, "commit", update_ids[name],
+                                       max_new_tokens=0, lease=lease,
+                                       transaction=txn)
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 futures = [executor.submit(joint_write, name) for name in update_ids]
@@ -210,9 +223,43 @@ def run(url, checkpoint, *, joint=False, rounds=None):
             assert query("a2") == expected["a2"]
             assert_drained(metrics(url))
         active = metrics(url)
+        # 在线公平性证据：租户服务计数来自真实请求路径，不依赖 pytest 记录。
+        # a 有两个会话、b 只有一个；按会话归一化后才能比较服务量。
+        session_counts = {
+            tenant: sum(name.startswith(tenant) for name in names)
+            for tenant in ("a", "b")
+        }
+        fairness = fairness_report(
+            before, active, sessions_by_tenant=session_counts
+        )
+        assert set(fairness["served_by_tenant"]) >= {"a", "b"}, fairness
+        assert fairness["total_served"] >= 2 * rounds, fairness
+        assert fairness["drained"], fairness
         if joint:
             assert active.get("memt_coordinated_batch_layers_total", 0) > 0, active
             assert active.get("memt_coordinated_batch_samples_total", 0) >= 2, active
+            # 真实 HTTP 请求路径上的双 Grant 组选择证据：两个提交在同一个
+            # forward 中由同一个 GrantGroup 选中并执行。
+            lanes = active.get("memt_u4_grant_group_lanes_total", 0)
+            assert lanes >= 2, (
+                "HTTP joint writes never formed a dual-Grant group",
+                lanes, active.get("memt_coordinated_batch_kind_total"),
+            )
+            assert active.get("memt_u4_grant_group_layers_total", 0) > 0, active
+            assert (
+                active.get("memt_u4_grant_group_dual_layers_total", 0)
+                - before.get("memt_u4_grant_group_dual_layers_total", 0)
+                > 0
+            ), ("no layer selected two lanes", active)
+            # 组内租户构成：两个不同租户各自至少被选中一层。
+            group_tenants = {
+                key.split('tenant="', 1)[1].split('"', 1)[0]: value - before.get(key, 0)
+                for key, value in active.items()
+                if key.startswith("memt_u4_grant_group_tenant_layers_total")
+            }
+            assert sum(1 for delta in group_tenants.values() if delta > 0) >= 2, (
+                "dual-Grant group did not span two tenants", group_tenants
+            )
         assert active["memt_fair_peak_active"] >= 2, active
         for tenant in ("a", "b"):
             key = f'memt_ready_selected_total{{tenant="{tenant}"}}'
@@ -232,16 +279,42 @@ def run(url, checkpoint, *, joint=False, rounds=None):
         values = sorted(row["wall_ms"] for row in rows if row["tenant"] == tenant)
         latency[tenant] = {
             "requests": len(values),
-            "p50_wall_ms": values[math.ceil(len(values) * 0.50) - 1],
-            "p95_wall_ms": values[math.ceil(len(values) * 0.95) - 1],
-            "p99_wall_ms": values[math.ceil(len(values) * 0.99) - 1],
+            # 客户端为非流式接口，只能测得整请求墙钟（TTLT）。
+            "ttlt_p50_ms": values[math.ceil(len(values) * 0.50) - 1],
+            "ttlt_p95_ms": values[math.ceil(len(values) * 0.95) - 1],
+            "ttlt_p99_ms": values[math.ceil(len(values) * 0.99) - 1],
         }
+    elapsed = time.monotonic() - started
+    goodput = len(rows) / elapsed if elapsed > 0 else 0.0
+    group_tenant_delta = {}
+    if joint:
+        prefix = "memt_u4_grant_group_tenant_layers_total"
+        for key, value in active.items():
+            if not key.startswith(prefix):
+                continue
+            tenant = key.split('tenant="', 1)[1].split('"', 1)[0]
+            group_tenant_delta[tenant] = value - before.get(key, 0)
     return {"scope": "real HTTP, joint worker" if joint else "real HTTP, serial worker",
             "git_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
             "rounds": rounds, "latency_by_tenant": latency,
+            "goodput_requests_per_second": goodput,
+            "latency_definition": (
+                "ttlt = full request wall time; ttft/tbt require a streaming "
+                "client and are not measured by this probe"
+            ),
             "rebuild_commits": rebuild_commits, "resource_samples": resource_samples,
             "stable_ssd_bytes": stable_ssd,
             "sessions": 3, "tenants": 2, "joint_forward_required": joint,
+            "grant_group_layers": active.get("memt_u4_grant_group_layers_total", 0),
+            "grant_group_lanes": active.get("memt_u4_grant_group_lanes_total", 0),
+            "grant_group_pages": active.get("memt_u4_grant_group_pages_total", 0),
+            "grant_group_tenant_layers": group_tenant_delta,
+            "grant_group_dual_layers": active.get(
+                "memt_u4_grant_group_dual_layers_total", 0) - before.get(
+                "memt_u4_grant_group_dual_layers_total", 0),
+            "grant_group_async_dma_layers": active.get(
+                "memt_u4_grant_group_async_dma_layers_total", 0),
+            "fairness": fairness,
             "passed": True, "rows": rows, "before": before,
             "active": active, "after_close": final,
             "abort_preserved_query_output": True,

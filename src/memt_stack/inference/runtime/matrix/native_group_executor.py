@@ -3,6 +3,7 @@
 Stage only: each transaction retains its independent publication boundary.
 One in-flight page per lane; no threads or second resource scheduler.
 """
+import os
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from time import monotonic_ns, perf_counter
@@ -17,7 +18,11 @@ from memt_stack.matrix_memory.planning.batch.completion import (
 )
 from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
     page_graph_batch_enabled,
+    page_graph_cross_lane_enabled,
     page_graph_transport_enabled,
+    page_graph_window_slots,
+    page_prefetch_enabled,
+    record_page_graph_fallback,
 )
 from memt_stack.matrix_memory.planning.update.update_runtime import _planning_declaration
 from memt_stack.matrix_memory.planning.update.update_scheduler import iter_update_candidates
@@ -54,6 +59,10 @@ class NativeGroupReport:
     graph_captures: int = 0
     graph_replays: int = 0
     graph_fallback_reason: str | None = None
+    # 供 MemoryRuntime 读取的窗口深度；单 lane 深队列也经此报告。
+    depth: int = 1
+    # 本组是否真正用一次 replay 提交了多条 lane 的页。
+    cross_lane: bool = False
 
 
 def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready_window=8):
@@ -74,7 +83,15 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
     cuda = rt.device_pool.device.startswith("cuda")
     use_dma = cuda and async_dma
     arena_slots = [u.arena for u in updates if u.arena is not None]
-    graph_before = [(s.captures, s.replays) for s in arena_slots]
+    slot_before = {id(slot): (slot.captures, slot.replays) for slot in arena_slots}
+    # 批量 replay 落在 Runtime 共享缓存上，逐槽计数器不再覆盖它。
+    batch_caches = {}
+    for slot in arena_slots:
+        cache = getattr(slot, "batch_cache", None)
+        if cache is not None:
+            batch_caches[id(cache)] = cache
+    cache_before = {key: (cache.captures, cache.replays)
+                    for key, cache in batch_caches.items()}
     if any(u.transaction.runtime is not rt or u.authority.group is not group for u in updates):
         raise ValueError("native group requires one runtime")
     with rt._execution_lock, ExitStack() as stack:
@@ -160,6 +177,11 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     effective_schedule = "vabp"
                     fallback_reason = "VE-VABP metadata budget unavailable; fell back to VABP"
             peak = 0
+            # 图批量按需加深窗口，让一层页连续提交而不中途 collect。
+            slots = page_graph_window_slots()
+            for lane in lanes:
+                if lane.graph_pages is not None and slots > lane.authority.pipeline_depth:
+                    lane.authority.window_slots = slots
             graph_streams = []
             with prepare_native_group(group, lanes):
                 for lane in lanes:
@@ -197,12 +219,62 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     staged = [[] for _ in updates]
                     inflight = [[] for _ in updates]
                     exhausted = [False] * len(updates)
+                    # 整层深队列：窗口数 > 2 的图 lane 先把该层所有页预取，
+                    # 再用一次多流 graph replay 提交整批，最后统一回收。
+                    # 小窗口（≤2）保持原逐对提交语义。
+                    deep = [
+                        lane.graph_pages is not None and page_graph_batch_enabled()
+                        and not page_prefetch_enabled()
+                        and len(lane.authority.windows) > 2
+                        for lane in lanes
+                    ]
+                    # 深队列按“半个窗口”批量提交：第一批 replay 与其余窗口
+                    # 的下一批预取重叠，避免等整层 8 页都到齐才提交。
+                    batch_targets = [
+                        max(2, len(lane.authority.windows) // 2) if deep[i] else 2
+                        for i, lane in enumerate(lanes)
+                    ]
+                    # 跨 lane 合批：只在所有 lane 都满足深队列时开启，且只共享
+                    # 一次 replay；每个 lane 的篮子/reads/窗口缓冲仍独立。
+                    cross_lane = False
+                    cross_used = False
+                    if page_graph_cross_lane_enabled():
+                        if len(lanes) < 2:
+                            cross_reason = "single lane"
+                        elif any(lane.graph_pages is None for lane in lanes):
+                            cross_reason = "graph pages unavailable"
+                        elif not all(deep):
+                            cross_reason = "lane is not deep"
+                        else:
+                            cross_reason = None
+                            cross_lane = True
+                        if cross_reason is not None:
+                            record_page_graph_fallback(
+                                rt, "page_graph_cross_lane_fallback", cross_reason)
+
+                    def cross_lane_geometry(window):
+                        key = window._graph_arena.key
+                        return (key.runtime_id, key.device_index, key.rows, key.cols,
+                                key.tokens, key.heads, key.head_cols, key.fused)
+
+                    # 只观测的主机阶段计时（默认关闭）：把每页 CPU 开销拆成
+                    # 预取（候选规划+冷页读取+入队）、提交与回收三段。
+                    profile = ({"prefetch": 0.0, "submit": 0.0, "finish": 0.0}
+                               if os.environ.get("MEMT_PAGE_GRAPH_PROFILE") == "1"
+                               else None)
 
                     def finish_oldest(i):
                         u, lane = updates[i], lanes[i]
                         window = inflight[i].pop(0)
+                        started = perf_counter() if profile is not None else 0.0
                         window.finish(u.transaction, transfer=lane.transfer)
                         actual_transfer[i] += u.authority.after_tile(window)
+                        if profile is not None:
+                            profile["finish"] += perf_counter() - started
+
+                    def finish_all(i):
+                        while inflight[i]:
+                            finish_oldest(i)
 
                     def free_window(i):
                         used = {window for window, _ in staged[i]} | set(inflight[i])
@@ -218,7 +290,9 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         runtime = tx.runtime
                         device = runtime.device_pool.device
                         entries, windows = [], []
+                        lane_id = None
                         started = monotonic_ns()
+                        host_started = perf_counter() if profile is not None else 0.0
                         try:
                             for window, candidate in pairs:
                                 tile_id = ",".join(
@@ -229,6 +303,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                     window._graph_launch, tile_id,
                                 ))
                                 windows.append(window)
+                            lane_id = windows[0]._graph_arena.key.lane
                             stream = windows[0].graph_stream or lane.stream
                             import torch
 
@@ -247,6 +322,9 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                         "operation": "batch_page_graph",
                                         "device": device,
                                         "timing_scope": "host_enqueue",
+                                        "lanes": 1,
+                                        "lane_set": [lane_id],
+                                        "pages": len(entries),
                                     },
                                 )
                             raise
@@ -263,8 +341,122 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                     "operation": "batch_page_graph",
                                     "device": device,
                                     "timing_scope": "host_enqueue",
+                                    "lanes": 1,
+                                    "lane_set": [lane_id],
+                                    "pages": len(entries),
                                 },
                             )
+                        if profile is not None:
+                            profile["submit"] += perf_counter() - host_started
+
+                    def cross_lane_flush(force=False):
+                        """一次 replay 提交多条 lane 已预取的页。
+
+                        触发条件：任一 lane 达到半步目标，或某 lane 已耗尽/
+                        无空闲窗口（避免页滞留）。几何不一致时退回逐 lane
+                        提交并记录可归因的回退原因。
+                        """
+                        nonlocal cross_lane, cross_used
+                        if not cross_lane:
+                            return False
+                        items = [(i, window, candidate)
+                                 for i in range(len(updates))
+                                 for window, candidate in staged[i]]
+                        if not items:
+                            return False
+                        if not force:
+                            ready = any(staged[i] and len(staged[i]) >= batch_targets[i]
+                                        for i in range(len(updates)))
+                            starved = any(
+                                staged[i] and (exhausted[i] or free_window(i) is None)
+                                for i in range(len(updates))
+                            )
+                            if not (ready or starved):
+                                return False
+                        # 规范排序保证同一批页的捕获/回放顺序稳定。
+                        items.sort(key=lambda item: (
+                            item[0], item[1]._graph_slot_id,
+                            -1 if item[1]._graph_index is None else item[1]._graph_index,
+                        ))
+                        if len({cross_lane_geometry(window)
+                                for _, window, _ in items}) != 1:
+                            record_page_graph_fallback(
+                                rt, "page_graph_cross_lane_fallback",
+                                "lane geometry mismatch")
+                            # 保守回退：逐 lane 提交，语义与开关关闭时一致。
+                            cross_lane = False
+                            for i in sorted({item[0] for item in items}):
+                                if staged[i]:
+                                    pairs = list(staged[i])
+                                    staged[i].clear()
+                                    batch_activate(i, pairs)
+                                    inflight[i].extend(w for w, _ in pairs)
+                            return True
+                        entries = []
+                        for i, window, candidate in items:
+                            tile_id = ",".join(str(q) for q in candidate.physical.coordinate)
+                            entries.append((
+                                window._graph_arena, window._graph_slot_id,
+                                window._graph_index, window._graph_host,
+                                window._graph_source, window._graph_launch,
+                                tile_id, i,
+                            ))
+                        lane_ids = sorted({entry[0].key.lane for entry in entries})
+                        origin = items[0][1].graph_stream or lanes[items[0][0]].stream
+                        device = rt.device_pool.device
+                        started = monotonic_ns()
+                        host_started = perf_counter() if profile is not None else 0.0
+                        import torch
+
+                        try:
+                            with torch.cuda.stream(origin):
+                                pendings = items[0][1]._graph_arena.batch_cache.submit_batch(
+                                    [entry[:6] for entry in entries])
+                        except BaseException as exc:
+                            for entry in entries:
+                                tx = updates[entry[7]].transaction
+                                rt._record_resource_event(
+                                    "kernel", object_id=tx.object_id,
+                                    logical_version=str(tx.base_manifest.generation),
+                                    transaction_id=tx.transaction_id, tile_id=entry[6],
+                                    start_ns=started, end_ns=monotonic_ns(),
+                                    status="failed", reason=type(exc).__name__,
+                                    metadata={
+                                        "operation": "batch_page_graph",
+                                        "device": device,
+                                        "timing_scope": "host_enqueue",
+                                        "lanes": len(lane_ids),
+                                        "lane_set": lane_ids,
+                                        "pages": len(entries),
+                                    },
+                                )
+                            raise
+                        for i in range(len(updates)):
+                            staged[i].clear()
+                        for (i, window, _), pending, entry in zip(
+                                items, pendings, entries, strict=True):
+                            window._graph_pending = pending
+                            tx = updates[i].transaction
+                            rt._record_resource_event(
+                                "kernel", object_id=tx.object_id,
+                                logical_version=str(tx.base_manifest.generation),
+                                transaction_id=tx.transaction_id, tile_id=entry[6],
+                                start_ns=started, end_ns=monotonic_ns(),
+                                status="submitted",
+                                metadata={
+                                    "operation": "batch_page_graph",
+                                    "device": device,
+                                    "timing_scope": "host_enqueue",
+                                    "lanes": len(lane_ids),
+                                    "lane_set": lane_ids,
+                                    "pages": len(entries),
+                                },
+                            )
+                            inflight[i].append(window)
+                        cross_used = True
+                        if profile is not None:
+                            profile["submit"] += perf_counter() - host_started
+                        return True
 
                     def advance(i):
                         nonlocal scheduler_seconds
@@ -273,7 +465,12 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         if not exhausted[i]:
                             window = free_window(i)
                             if window is None and inflight[i]:
-                                finish_oldest(i)
+                                # 深队列一次回收整批（共享同一完成事件），
+                                # 让下一批 8 页能再次整批提交。
+                                if deep[i]:
+                                    finish_all(i)
+                                else:
+                                    finish_oldest(i)
                                 window = free_window(i)
                             if window is not None:
                                 started = perf_counter()
@@ -289,6 +486,8 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                             estimated_transfer[i] += page.byte_length
                                             seen_versions.add(page.page_version_id)
                                     u.authority.before_tile(candidate.physical, window)
+                                    host_started = (perf_counter() if profile is not None
+                                                    else 0.0)
                                     entry = (
                                         lane.graph_pages.get(tuple(candidate.physical.coordinate))
                                         if lane.graph_pages is not None else None
@@ -307,28 +506,43 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                     staged[i].append((window, candidate))
                                     counts[i] += 1
                                     prefetched_now = True
-                        # 批量提交：同 lane 的两个已预取页用一次 graph replay 发出。
+                                    if profile is not None:
+                                        profile["prefetch"] += perf_counter() - host_started
+                        # 批量提交：深队列在达到半步目标时先发一批，剩余窗口
+                        # 继续预取下一批；小窗口下两个已预取页合并提交。
+                        batchable = bool(staged[i]) and all(
+                            window._graph_arena is not None for window, _ in staged[i]
+                        ) and all(
+                            window._graph_arena is staged[i][0][0]._graph_arena
+                            for window, _ in staged[i]
+                        )
                         batched = False
-                        if (staged[i] and len(staged[i]) >= 2
+                        if (batchable and len(staged[i]) >= 2 and not cross_lane
                                 and page_graph_batch_enabled()
-                                and staged[i][0][0]._graph_arena is not None
-                                and staged[i][1][0]._graph_arena
-                                is staged[i][0][0]._graph_arena):
-                            pair = [staged[i][0], staged[i][1]]
-                            del staged[i][:2]
-                            batch_activate(i, pair)
-                            inflight[i].extend(window for window, _ in pair)
+                                and not page_prefetch_enabled()
+                                and (len(staged[i]) >= batch_targets[i]
+                                     or (deep[i]
+                                         and (exhausted[i] or free_window(i) is None)))):
+                            pairs = list(staged[i])
+                            staged[i].clear()
+                            batch_activate(i, pairs)
+                            inflight[i].extend(window for window, _ in pairs)
                             batched = True
                         # Launch an older prefetched Page only after the newest
                         # input copy is queued; this is the overlap window.
+                        # 深队列在能继续预取时不做逐页提交，等整批到齐。
                         if (not batched and staged[i]
-                                and (len(staged[i]) >= 2 or not prefetched_now)):
+                                and ((not deep[i]
+                                      and (len(staged[i]) >= 2 or not prefetched_now))
+                                     or (deep[i] and not batchable))):
                             window, candidate = staged[i].pop(0)
                             tx = u.transaction
                             runtime = tx.runtime
                             device = runtime.device_pool.device
                             tile_id = ",".join(str(q) for q in candidate.physical.coordinate)
                             started_ns = monotonic_ns()
+                            host_started = (perf_counter() if profile is not None
+                                            else 0.0)
                             try:
                                 window.activate(tx, u.kernel, candidate.transition,
                                                 lane.stream, transfer=lane.transfer)
@@ -365,14 +579,22 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                         else "host_execution"),
                                 },
                             )
+                            if profile is not None:
+                                profile["submit"] += perf_counter() - host_started
                             inflight[i].append(window)
                         if exhausted[i] and not staged[i] and inflight[i]:
-                            finish_oldest(i)
+                            if deep[i]:
+                                finish_all(i)
+                            else:
+                                finish_oldest(i)
 
                     while any(not exhausted[i] or staged[i] or inflight[i]
                               for i in range(len(updates))):
                         for i in range(len(updates)):
                             advance(i)
+                        # 跨 lane 合批：每轮末尾检查一次，把多条 lane 已预取
+                        # 的页合并成一次 replay。
+                        cross_lane_flush()
                         peak = max(peak, sum(len(staged[i]) + len(inflight[i])
                                              for i in range(len(updates))))
                 for u, lane, count, planner in zip(updates, lanes, counts, planners, strict=True):
@@ -385,21 +607,56 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                 for u in updates:
                     u.authority.finish()
                     u.authority.retire()
-            captures = sum(s.captures - b[0]
-                           for s, b in zip(arena_slots, graph_before, strict=True))
-            replays = sum(s.replays - b[1]
-                          for s, b in zip(arena_slots, graph_before, strict=True))
+            captures = sum(slot.captures - slot_before[id(slot)][0]
+                           for slot in arena_slots)
+            replays = sum(slot.replays - slot_before[id(slot)][1]
+                          for slot in arena_slots)
+            for key, cache in batch_caches.items():
+                captures += cache.captures - cache_before[key][0]
+                replays += cache.replays - cache_before[key][1]
             graph_reason = next(
                 (s.fallback_reason for s in arena_slots if s.fallback_reason), None
             )
-            return NativeGroupReport(
+            if graph_reason is None:
+                graph_reason = next(
+                    (cache.fallback_reason for cache in batch_caches.values()
+                     if cache.fallback_reason), None
+                )
+            report = NativeGroupReport(
                 tuple(counts), peak, use_dma, tuple(u.authority.receipt for u in updates),
                 tuple(sum(w.hits for w in u.authority.windows) for u in updates),
                 tuple(sum(w.adoptable for w in u.authority.windows) for u in updates),
                 effective_schedule, tuple(estimated_transfer), tuple(actual_transfer),
                 scheduler_seconds, ready_window, fallback_reason,
                 captures, replays, graph_reason,
+                depth=min(len(lane.authority.windows) for lane in lanes),
+                cross_lane=cross_used,
             )
+            # 记录调度开销与逻辑/实际搬运，供 U5 成本归因；只观测。
+            report_ns = monotonic_ns()
+            rt._record_resource_event(
+                "metadata",
+                start_ns=report_ns,
+                end_ns=report_ns,
+                status="completed",
+                metadata={
+                    "phase": "native_group_report",
+                    "scheduler_seconds": scheduler_seconds,
+                    "estimated_transfer_bytes": list(estimated_transfer),
+                    "actual_transfer_bytes": list(actual_transfer),
+                    "ready_window": ready_window,
+                    "fallback_reason": fallback_reason,
+                    # U4/U5 证据：组内 lane 数、页数与驻留命中数，
+                    # 供指标与成本报告派生 resident_hit_rate。
+                    "lanes": len(updates),
+                    "pages": sum(counts),
+                    "cross_lane": cross_used,
+                    "resident_hits": sum(report.resident_hits),
+                    **({"profile_seconds": dict(profile)}
+                       if profile is not None else {}),
+                },
+            )
+            return report
         except BaseException:
             for u in updates:
                 u.transaction._device_candidate_failed = True

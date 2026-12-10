@@ -139,10 +139,11 @@ class ConstructionMixin:
         self.coordinated_head_vabp = coordinated_head_vabp
         if (
             type(coordinated_pipeline_depth) is not int
-            or coordinated_pipeline_depth not in (1, 2)
-            or (coordinated_pipeline_depth == 2 and not self.coordinated_native)
+            or coordinated_pipeline_depth not in (1, 2, 4)
+            or (coordinated_pipeline_depth >= 2 and not self.coordinated_native)
         ):
-            raise ValueError("Coordinated pipeline requires native execution and depth 1 or 2")
+            raise ValueError(
+                "Coordinated pipeline requires native execution and depth 1, 2 or 4")
         self.coordinated_pipeline_depth = coordinated_pipeline_depth
         if type(coordinated_cot) is not bool or (
             coordinated_cot and not coordinated_resident_query

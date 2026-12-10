@@ -55,6 +55,7 @@ if [ "${MODE}" = coordinated ] || [ "${MODE}" = joint ]; then
     EXTRA+=(--coordinated-max-running-requests 2 --coordinated-resident-query
       --coordinated-head-vabp --coordinated-pipeline-depth 2
       --coordinated-pinned-bytes 16777216)
+    export MEMT_JOINT_BATCH_WINDOW_MS="${MEMT_JOINT_BATCH_WINDOW_MS:-10}"
     PROBE_ARGS+=(--joint)
     REPORT=u36-coordinated-http.json
   fi

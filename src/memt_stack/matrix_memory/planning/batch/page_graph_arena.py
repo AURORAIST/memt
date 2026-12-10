@@ -46,6 +46,31 @@ def page_graph_transport_enabled(*, environment=None):
     return environment.get("MEMT_PAGE_GRAPH_TRANSPORT", "0") == "1"
 
 
+def page_graph_nonjoint_enabled(*, environment=None):
+    """Opt-in switch for the non-joint, single-sample forward arena.
+
+    The joint Head path captures the same page kernel behind an explicit
+    two-lane group. The ordinary HTTP forward is a single transaction, so it
+    needs a separate opt-in: a captured graph replays the scan without calling
+    the launcher again, which is incompatible with per-launch fault probes.
+    Default off.
+    """
+    environment = os.environ if environment is None else environment
+    return (environment.get("MEMT_PAGE_GRAPH_NONJOINT", "0") == "1"
+            and page_graph_enabled(environment=environment))
+
+
+def record_page_graph_fallback(runtime, phase, reason):
+    """Best-effort observability for a skipped arena/deep-queue decision."""
+    from time import monotonic_ns
+
+    now = monotonic_ns()
+    runtime._record_resource_event(
+        "metadata", start_ns=now, end_ns=now, status="fallback",
+        metadata={"phase": phase, "reason": reason},
+    )
+
+
 def page_graph_batch_enabled(*, environment=None):
     """Opt-in switch for submitting several Head pages in one graph replay.
 
@@ -55,6 +80,46 @@ def page_graph_batch_enabled(*, environment=None):
     """
     environment = os.environ if environment is None else environment
     return environment.get("MEMT_PAGE_GRAPH_BATCH", "0") == "1"
+
+
+def page_graph_cross_lane_enabled(*, environment=None):
+    """Opt-in switch for replaying several lanes' pages in one graph (default: off).
+
+    A lane owns its projection baskets and read accumulator, so lanes are
+    never merged into one slot. They only share the replay: one graph launch
+    covers every lane's already-prefetched page. Requires transport capture and
+    the single-lane deep batch, because those keep the window buffers and the
+    completion event semantics unchanged.
+    """
+    environment = os.environ if environment is None else environment
+    return (environment.get("MEMT_PAGE_GRAPH_CROSS_LANE", "0") == "1"
+            and page_graph_batch_enabled(environment=environment)
+            and page_graph_transport_enabled(environment=environment))
+
+
+def page_graph_window_slots(*, environment=None):
+    """Opt-in absolute number of window slots per graph lane.
+
+    A layer's pages can then be submitted back to back before any collection,
+    which is what lets a later page's H2D run while an earlier kernel still
+    executes. ``0`` keeps the scheduling depth unchanged.
+    """
+    environment = os.environ if environment is None else environment
+    try:
+        return max(0, int(environment.get("MEMT_PAGE_GRAPH_WINDOWS", "0")))
+    except ValueError:
+        return 0
+
+
+def page_prefetch_enabled(*, environment=None):
+    """Opt-in explicit H2D -> kernel -> D2H pipeline on dedicated streams.
+
+    Uses the arena's per-slot buffers instead of a captured graph so the copy
+    stream can run ahead of the compute stream.
+    """
+    environment = os.environ if environment is None else environment
+    return (environment.get("MEMT_PAGE_PREFETCH", "0") == "1"
+            and page_graph_transport_enabled(environment=environment))
 
 
 @dataclass(frozen=True)
@@ -71,10 +136,162 @@ class PageGraphKey:
     fused: bool
 
 
+class PageGraphBatchCache:
+    """One multi-lane batch graph cache shared by a Runtime's page slots.
+
+    Each lane keeps its own ``PageGraphSlot`` (baskets, read accumulator and
+    window buffers); this cache only owns the replay. A batch entry carries the
+    slot it belongs to, so a single captured graph can cover pages of several
+    lanes without any buffer aliasing. Keys are structural and include the
+    owning slot, window slot and Head index, so a geometry or layout change
+    simply captures a new graph. Failures never raise: every page falls back
+    to its slot's eager launch.
+    """
+
+    def __init__(self, *, max_graphs=512, max_pages=8):
+        self.max_graphs = max_graphs
+        self.max_pages = max_pages
+        self.graphs = OrderedDict()
+        self._batch_streams = {}
+        self.captures = 0
+        self.replays = 0
+        self.fallbacks = 0
+        self.fallback_reason = None
+        self.disabled = False
+
+    def _batch_stream(self, slot, slot_id, device):
+        import torch
+
+        key = (slot.key, int(slot_id))
+        stream = self._batch_streams.get(key)
+        if stream is None:
+            stream = torch.cuda.Stream(device=device)
+            self._batch_streams[key] = stream
+        elif stream.device != torch.device(device):
+            raise RuntimeError("page graph batch stream device changed")
+        return stream
+
+    @staticmethod
+    def _page_ops(state, launch, device_source):
+        """One page's H2D (cold only) + kernel + D2H inside a capture."""
+        if device_source is None:
+            state["src"].copy_(state["host_in"], non_blocking=True)
+        launch(state["src"], state["dst"])
+        state["host_out"].copy_(state["dst"], non_blocking=True)
+
+    def submit_batch(self, entries):
+        """Submit pages of one or more lanes with a single graph replay.
+
+        ``entries`` items are ``(slot, slot_id, index, host_input,
+        device_source, launch)``. Returns one pending handle per entry, in the
+        same order, suitable for ``PageGraphSlot.collect``. Any capture or
+        replay failure degrades to per-page eager execution.
+        """
+        if self.disabled or not entries:
+            self.fallbacks += len(entries)
+            return [("ready", self._run_eager(slot, host, source, launch))
+                    for slot, _, _, host, source, launch in entries]
+        try:
+            pendings = []
+            for start in range(0, len(entries), self.max_pages):
+                pendings.extend(self._submit_chunk(entries[start:start + self.max_pages]))
+            return pendings
+        except BaseException as exc:  # capture/replay must fall back, not raise
+            self.disabled = True
+            self.fallback_reason = f"{type(exc).__name__}: {exc}"[:200]
+            self.fallbacks += len(entries)
+            return [("ready", self._run_eager(slot, host, source, launch))
+                    for slot, _, _, host, source, launch in entries]
+
+    def _submit_chunk(self, entries):
+        import numpy as np
+        import torch
+
+        if self.disabled:
+            self.fallbacks += len(entries)
+            return [("ready", self._run_eager(slot, host, source, launch))
+                    for slot, _, _, host, source, launch in entries]
+        states, keys, device = [], [], None
+        for slot, slot_id, index, _, source, _ in entries:
+            shape = (slot.key.rows, slot.key.cols)
+            dev = (source.device if source is not None
+                   else torch.device("cuda", slot.key.device_index))
+            if device is not None and dev != device:
+                raise RuntimeError("page graph batch device changed")
+            device = dev
+            states.append(slot._slot_buffers(slot_id, shape, torch.float32, dev))
+            keys.append((slot.key, int(slot_id), int(index),
+                         "kernel" if source is not None else "host"))
+        graph = self.graphs.get(tuple(keys))
+        if graph is None and len(self.graphs) >= self.max_graphs:
+            self.fallback_reason = "graph budget exhausted"
+            self.fallbacks += len(entries)
+            return [("ready", self._run_eager(slot, host, source, launch))
+                    for slot, _, _, host, source, launch in entries]
+        if graph is None:
+            ordered = list(zip(states, entries, strict=True))
+            graph = self._capture_batch(ordered)
+            self.graphs[tuple(keys)] = graph
+            self.captures += 1
+        for state, (slot, _, _, host, source, _) in zip(states, entries, strict=True):
+            shape = (slot.key.rows, slot.key.cols)
+            if source is not None:
+                state["src"].copy_(source.reshape(shape))
+            else:
+                np.copyto(
+                    state["host_in"].numpy(),
+                    np.ascontiguousarray(host, dtype=np.float32).reshape(shape),
+                )
+        self.replays += len(entries)
+        graph.replay()
+        event = torch.cuda.Event()
+        event.record()
+        return [("batch", event, state["host_out"]) for state in states]
+
+    def _capture_batch(self, ordered):
+        """Capture several (possibly cross-lane) pages on per-slot streams.
+
+        Each page runs on the stream owned by its ``(slot, window)``, forked
+        from the first page's stream and joined before capture ends. Replays
+        therefore land on distinct capture streams and can overlap instead of
+        serializing behind one shared stream.
+        """
+        import torch
+
+        device = ordered[0][0]["src"].device
+        current = torch.cuda.current_stream(device)
+        streams = [self._batch_stream(slot, slot_id, device)
+                   for _, (slot, slot_id, _, _, _, _) in ordered]
+        # 预热覆盖每条流，捕获时分配器与内核均已就绪。
+        for stream, (state, entry) in zip(streams, ordered, strict=True):
+            stream.wait_stream(current)
+            with torch.cuda.stream(stream):
+                self._page_ops(state, entry[5], entry[4])
+            current.wait_stream(stream)
+        torch.cuda.synchronize(device)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=streams[0]):
+            if len(streams) > 1:
+                fork = torch.cuda.Event()
+                fork.record(streams[0])
+                for stream in streams[1:]:
+                    stream.wait_event(fork)
+            for stream, (state, entry) in zip(streams, ordered, strict=True):
+                with torch.cuda.stream(stream):
+                    self._page_ops(state, entry[5], entry[4])
+            for stream in streams[1:]:
+                streams[0].wait_stream(stream)
+        return graph
+
+    @staticmethod
+    def _run_eager(slot, host_input, device_source, launch):
+        return slot._run_page_eager(host_input, device_source, launch)
+
+
 class PageGraphSlot:
     """Fixed buffers and captured graphs for one lane and page geometry."""
 
-    def __init__(self, key, *, max_graphs=512):
+    def __init__(self, key, *, max_graphs=512, batch_cache=None):
         self.key = key
         self.max_graphs = max_graphs
         self.baskets = {}
@@ -87,6 +304,10 @@ class PageGraphSlot:
         self.slot_buffers = {}
         self.graphs = OrderedDict()
         self._capture_stream = None
+        self._pipe_streams = {}
+        # 批量 replay 由共享缓存持有；直接构造的槽保留私有缓存以兼容基准脚本。
+        self.batch_cache = (batch_cache if batch_cache is not None
+                            else PageGraphBatchCache(max_graphs=max_graphs))
         self.captures = 0
         self.replays = 0
         self.fallbacks = 0
@@ -162,6 +383,59 @@ class PageGraphSlot:
             raise RuntimeError("page graph window buffer geometry changed")
         return state
 
+    # -- explicit copy/compute pipeline -------------------------------------
+    def _pipe_stream(self, kind, slot_id, device):
+        import torch
+
+        key = (kind, int(slot_id))
+        stream = self._pipe_streams.get(key)
+        if stream is None:
+            stream = torch.cuda.Stream(device=device)
+            self._pipe_streams[key] = stream
+        elif stream.device != torch.device(device):
+            raise RuntimeError("page pipeline stream device changed")
+        return stream
+
+    def prefetch_page(self, slot_id, host_input, device_source, device):
+        """Issue this slot's H2D on its copy stream, ahead of the kernel."""
+        import numpy as np
+        import torch
+
+        shape = (self.key.rows, self.key.cols)
+        state = self._slot_buffers(slot_id, shape, torch.float32, device)
+        if device_source is not None:
+            return device_source.reshape(shape), None
+        np.copyto(
+            state["host_in"].numpy(),
+            np.ascontiguousarray(host_input, dtype=np.float32).reshape(shape),
+        )
+        stream = self._pipe_stream("h2d", slot_id, device)
+        with torch.cuda.stream(stream):
+            state["src"].copy_(state["host_in"], non_blocking=True)
+            event = torch.cuda.Event()
+            event.record(stream)
+        return state["src"], event
+
+    def enqueue_page(self, slot_id, launch, source, in_event, compute_stream, device):
+        """Kernel on the compute stream, then D2H on the slot's copy stream."""
+        import torch
+
+        shape = (self.key.rows, self.key.cols)
+        state = self._slot_buffers(slot_id, shape, torch.float32, device)
+        with torch.cuda.stream(compute_stream):
+            if in_event is not None:
+                compute_stream.wait_event(in_event)
+            launch(source, state["dst"])
+            kernel_done = torch.cuda.Event()
+            kernel_done.record(compute_stream)
+        d2h = self._pipe_stream("d2h", slot_id, device)
+        with torch.cuda.stream(d2h):
+            d2h.wait_event(kernel_done)
+            state["host_out"].copy_(state["dst"], non_blocking=True)
+            done = torch.cuda.Event()
+            done.record(d2h)
+        return state["host_out"], done
+
     # -- split replay / collect (double buffered) ---------------------------
     def submit(self, slot_id, index, host_input, device_source, launch):
         """Enqueue one page graph replay and return a collect handle.
@@ -219,74 +493,22 @@ class PageGraphSlot:
             self.fallbacks += 1
             return ("ready", self._run_page_eager(host_input, device_source, launch))
 
-    def _page_ops(self, state, launch, device_source):
-        """One page's H2D (cold only) + kernel + D2H inside a capture."""
-        if device_source is None:
-            state["src"].copy_(state["host_in"], non_blocking=True)
-        launch(state["src"], state["dst"])
-        state["host_out"].copy_(state["dst"], non_blocking=True)
-
     def submit_batch(self, pages):
         """Submit several Head pages with one graph replay.
 
-        ``pages`` items are ``(slot_id, index, host_input, device_source,
-        launch)``. Returns one pending handle per page, suitable for
-        ``collect``. Any capture/replay failure degrades to per-page eager
-        execution so the caller keeps the established semantics.
+        ``pages`` items stay ``(slot_id, index, host_input, device_source,
+        launch)`` for a single-lane caller. The replay itself is delegated to
+        the shared batch cache, which also accepts cross-lane entries, so a
+        lane never shares its baskets or window buffers with another lane.
         """
-        import numpy as np
-        import torch
-
-        if self.disabled or not pages:
+        if self.disabled:
             self.fallbacks += len(pages)
             return [("ready", self._run_page_eager(host, source, launch))
                     for _, _, host, source, launch in pages]
-        try:
-            shape = (self.key.rows, self.key.cols)
-            dtype = torch.float32
-            states, keys = [], []
-            for slot_id, index, _, device_source, _ in pages:
-                device = (device_source.device if device_source is not None
-                          else torch.device("cuda", self.key.device_index))
-                states.append(self._slot_buffers(slot_id, shape, dtype, device))
-                keys.append((("kernel" if device_source is not None else "host"),
-                             int(slot_id), int(index)))
-            key = tuple(keys)
-            graph = self.graphs.get(key)
-            if graph is None and len(self.graphs) >= self.max_graphs:
-                self.fallback_reason = "graph budget exhausted"
-                self.fallbacks += len(pages)
-                return [("ready", self._run_page_eager(host, source, launch))
-                        for _, _, host, source, launch in pages]
-            if graph is None:
-                ordered = list(zip(states, pages, strict=True))
-
-                def warmup(_source, _output):
-                    for state, (_, _, _, device_source, launch) in ordered:
-                        self._page_ops(state, launch, device_source)
-
-                graph = self._capture(warmup, states[0]["src"], states[0]["dst"])
-                self.graphs[key] = graph
-                self.captures += 1
-            for state, (_, _, host, device_source, _) in zip(states, pages, strict=True):
-                if device_source is not None:
-                    state["src"].copy_(device_source.reshape(shape))
-                else:
-                    np.copyto(
-                        state["host_in"].numpy(),
-                        np.ascontiguousarray(host, dtype=np.float32).reshape(shape),
-                    )
-            self.replays += len(pages)
-            graph.replay()
-            event = torch.cuda.Event()
-            event.record()
-            return [("batch", event, state["host_out"]) for state in states]
-        except BaseException as exc:  # capture/replay must fall back, not raise
-            self.disabled = True
-            self.fallback_reason = f"{type(exc).__name__}: {exc}"[:200]
-            self.fallbacks += len(pages)
-            return [("ready", self._run_page_eager(host, source, launch))
-                    for _, _, host, source, launch in pages]
+        return self.batch_cache.submit_batch(
+            [(self, slot_id, index, host, source, launch)
+             for slot_id, index, host, source, launch in pages]
+        )
 
     @staticmethod
     def collect(pending):
@@ -459,6 +681,8 @@ class PageGraphArena:
         self.runtime = runtime
         self.max_slots = max_slots
         self._slots = OrderedDict()
+        # 跨 lane 合批只共享 replay：每个 lane 仍持有独立槽与窗口缓冲。
+        self.batch_cache = PageGraphBatchCache()
 
     def slot(self, *, lane, family, device, rows, cols, tokens, heads, head_cols,
              fused):
@@ -479,7 +703,14 @@ class PageGraphArena:
         )
         slot = self._slots.get(key)
         if slot is None:
-            slot = PageGraphSlot(key)
+            if os.environ.get("MEMT_PAGE_GRAPH_DEBUG") == "1":
+                print(
+                    f"[page_graph] slot lane={key.lane} family={key.family} "
+                    f"rows={key.rows} cols={key.cols} tokens={key.tokens} "
+                    f"heads={key.heads}",
+                    flush=True,
+                )
+            slot = PageGraphSlot(key, batch_cache=self.batch_cache)
             self._slots[key] = slot
             while len(self._slots) > self.max_slots:
                 self._slots.popitem(last=False)
@@ -490,7 +721,11 @@ class PageGraphArena:
     def stats(self):
         return {
             "slots": len(self._slots),
-            "captures": sum(slot.captures for slot in self._slots.values()),
-            "replays": sum(slot.replays for slot in self._slots.values()),
-            "fallbacks": sum(slot.fallbacks for slot in self._slots.values()),
+            "captures": (sum(slot.captures for slot in self._slots.values())
+                         + self.batch_cache.captures),
+            "replays": (sum(slot.replays for slot in self._slots.values())
+                        + self.batch_cache.replays),
+            "fallbacks": (sum(slot.fallbacks for slot in self._slots.values())
+                          + self.batch_cache.fallbacks),
+            "batch_graphs": len(self.batch_cache.graphs),
         }

@@ -92,7 +92,7 @@ class _Writer:
     def write_native_heads(
         self, matrix_ids, prepare_head, read_head, *, stream=None,
         live_schedule=False, ready_window=8, scratch=None, launch_fn=None,
-        authority=None,
+        authority=None, arena=None,
     ):
         """Stage one Layer's Heads; the caller still owns the slot commit."""
         from memt_stack.inference.runtime.matrix.matrix_memory_native_step import (
@@ -104,6 +104,7 @@ class _Writer:
                 self, matrix_ids, prepare_head, read_head, stream=stream,
                 live_schedule=live_schedule, ready_window=ready_window,
                 scratch=scratch, launch_fn=launch_fn, authority=authority,
+                arena=arena,
             )
         except BaseException:
             if authority is not None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from threading import RLock
 from time import monotonic_ns
@@ -16,7 +17,6 @@ from ...storage.metadata_store import (
     PageVersionStore,
 )
 from ...storage.storage import DiskStore, HostStore, PageStore
-from ...telemetry import ResourceRecorder
 from ..lifecycle import PageLifecycleManager
 from ..snapshot import SnapshotManager
 
@@ -43,11 +43,14 @@ class RuntimeBase:
         return arena
 
     @classmethod
-    def open(cls, *, device="auto", budget=None, storage=None, resource_ledger=None):
+    def open(cls, *, device="auto", budget=None, storage=None, resource_ledger=None,
+             ledger_path=None):
         """Open the managed, in-process runtime with an automatically owned pool.
 
         ``storage`` is ``None`` (temporary directory), a ``Path`` (durable
-        directory) or a ``StorageConfig``.
+        directory) or a ``StorageConfig``. An explicit ``resource_ledger``
+        with ``ledger_path`` is appended to that JSONL file on close, mirroring
+        the ``MEMT_RESOURCE_LEDGER`` environment path owned by DevicePool.
         """
         from ...device.pool import BytearrayDeviceBackend, DevicePool
         from ..budget import ResourceBudget
@@ -72,6 +75,7 @@ class RuntimeBase:
             return cls(
                 pageable // 2, device_pool=pool, owns_device_pool=True,
                 budget=budget, storage=storage, resource_ledger=resource_ledger,
+                ledger_path=ledger_path,
             )
         except BaseException:
             pool.close(wait=True)
@@ -87,6 +91,7 @@ class RuntimeBase:
         budget=None,
         storage=None,
         resource_ledger=None,
+        ledger_path=None,
     ):
         if working_set_bytes is not None:
             if not isinstance(working_set_bytes, int) or isinstance(working_set_bytes, bool):
@@ -98,9 +103,16 @@ class RuntimeBase:
             raise TypeError("resource_ledger must provide record(event_type, **fields)")
         self.resource_ledger = resource_ledger
         self.resource_ledger_errors = 0
-        # 统一资源事件记账：只观测，不参与调度。协调器可在构造后替换为共享
-        # 记录器，使物理账本与矩阵所有权使用同一事件流。
-        self.telemetry = ResourceRecorder()
+        if ledger_path is not None and not isinstance(ledger_path, (str, Path)):
+            raise TypeError("ledger_path must be a path string, Path, or None")
+        self._resource_ledger_path = None if ledger_path is None else Path(ledger_path)
+        if self._resource_ledger_path is not None and resource_ledger is None:
+            raise ValueError("ledger_path requires an explicit resource_ledger")
+        # 周期采样的最小间隔；0 表示只在显式边界采样。
+        self._resource_sample_interval_ns = 1_000_000 * int(
+            os.environ.get("MEMT_RESOURCE_SAMPLE_INTERVAL_MS", "1000") or 0
+        )
+        self._last_resource_sample_ns = 0
         # Experimental version-continuous residency remains opt-in until CUDA
         # validation and the full producer pipeline have passed.
         self.retain_backed_outputs = False
@@ -231,6 +243,9 @@ class RuntimeBase:
             # 事件与 allocate/h2d/d2h 落到同一份事件流。
             if self.resource_ledger is None:
                 self.resource_ledger = getattr(pool, "resource_ledger", None)
+            if self.resource_ledger is not None:
+                # 环境附加账本同样需要一个初始占用锚点。
+                self.sample_resource_usage()
             return manager
 
     def attach_resource_ledger(self, ledger):
@@ -272,6 +287,7 @@ class RuntimeBase:
         with self._execution_lock, self._metadata_lock:
             self._ensure_open()
             sampled_ns = monotonic_ns()
+            self._last_resource_sample_ns = sampled_ns
             host_bytes = int(self.host_store.used_bytes)
             ssd_bytes = int(self.disk_store.payload_accounting()["used_bytes"])
             hbm_bytes = (
@@ -297,6 +313,39 @@ class RuntimeBase:
                 "sampled_at_ns": sampled_ns,
                 **{f"{tier}_bytes": value for tier, value in values.items()},
             }
+
+    def maybe_sample_resource_usage(self, *, force=False) -> dict | None:
+        """Throttled periodic sample for long, query-only runs.
+
+        Commit/rollback already sample at transaction boundaries. Pure query
+        workloads never cross those boundaries, so forward completion and the
+        metrics endpoint call this instead. Failures stay observational and
+        never affect execution.
+        """
+        if self.resource_ledger is None or self._closed:
+            return None
+        now = monotonic_ns()
+        if (
+            not force
+            and self._resource_sample_interval_ns > 0
+            and now - self._last_resource_sample_ns < self._resource_sample_interval_ns
+        ):
+            return None
+        try:
+            return self.sample_resource_usage()
+        except Exception:
+            # 采样只是观测；关闭竞态或存储异常都不得中断请求路径。
+            return None
+
+    def _flush_resource_ledger(self) -> None:
+        path = self._resource_ledger_path
+        ledger = self.resource_ledger
+        if path is None or ledger is None:
+            return
+        try:
+            ledger.write_jsonl(path, append=True)
+        except Exception:
+            self.resource_ledger_errors += 1
 
     def _ensure_open(self):
         if self._closed:
@@ -352,6 +401,8 @@ class RuntimeBase:
                 if self._durability is not None:
                     self._durability.close()
                 self.page_store.close()
+                # 显式 ledger_path 在关闭时追加落盘，便于实验直接取事件流。
+                self._flush_resource_ledger()
                 self._closed = True
 
     def __enter__(self):

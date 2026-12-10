@@ -52,12 +52,12 @@ class UpdateExecutionOptions:
             raise ValueError("invalid update schedule")
         if type(self.ready_window) is not int or self.ready_window <= 0:
             raise ValueError("ready_window must be positive")
-        if type(self.pipeline_depth) is not int or self.pipeline_depth not in (1, 2):
-            raise ValueError("pipeline_depth must be 1 or 2")
+        if type(self.pipeline_depth) is not int or self.pipeline_depth not in (1, 2, 4):
+            raise ValueError("pipeline_depth must be 1, 2 or 4")
         if self.scratch is not None and (
-            not isinstance(self.scratch, TileScratch) or self.pipeline_depth != 2
+            not isinstance(self.scratch, TileScratch) or self.pipeline_depth < 2
         ):
-            raise ValueError("named scratch requires a TileScratch and depth 2")
+            raise ValueError("named scratch requires a TileScratch and depth >= 2")
 
 
 class BoundedUpdatePolicy:

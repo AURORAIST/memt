@@ -17,10 +17,10 @@ class StateCoordinator:
     Unknown work or cleanup fails closed; recovery is deliberately not implicit.
     """
     def __init__(self, budgets, quotas, profile, *, quantum, max_cost, pinned_bytes=0,
-                 max_events=4096, max_candidates=4096, max_zero=8, recorder=None):
+                 max_events=4096, max_candidates=4096, max_zero=8):
         self._lock = RLock()
         self.physical = PhysicalLedger(
-            budgets, quotas, pinned_bytes=pinned_bytes, lock=self._lock, recorder=recorder,
+            budgets, quotas, pinned_bytes=pinned_bytes, lock=self._lock,
         )
         self._service = ServiceLedger(profile, max_events=max_events)
         self.quantum = integer(quantum, 1)
@@ -37,11 +37,6 @@ class StateCoordinator:
         self._cancelled = False
         self._group = None
         self.frozen = False
-
-    @property
-    def telemetry(self):
-        """统一资源事件记录器（与物理账本共享）。"""
-        return self.physical.telemetry
 
     def choose_group(self, operations):
         """Explicit opt-in: at most two independent native-update selections.

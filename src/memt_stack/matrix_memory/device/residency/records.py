@@ -57,6 +57,9 @@ class DeviceResidencyStats:
     candidate_cleanup_pending_bytes: int = 0
     adopted_candidate_count: int = 0
     adopted_candidate_bytes: int = 0
+    # 候选从保留到被采纳/回收的累计纳秒，用于 U5 candidate_lifetime。
+    adopted_candidate_lifetime_ns: int = 0
+    reclaimed_candidate_lifetime_ns: int = 0
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,8 @@ class _BackedCandidate:
     receipt: StageReceipt | None = None
     cleanup_pending: bool = False
     successor_preferred: bool = False
+    # 单调时钟保留时刻；观测候选项生命周期，不参与策略。
+    retained_at_ns: int = 0
 
 
 @dataclass

@@ -8,6 +8,7 @@ import argparse
 import gc
 import json
 import os
+import traceback
 from pathlib import Path
 from statistics import median
 from time import perf_counter
@@ -179,12 +180,15 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False,
     state_bytes = sum(shape[1] * shape[2] * shape[3] * 4
                       for shape in geometry.values())
     page_bytes = next(iter(geometry.values()))[-2] * next(iter(geometry.values()))[-1] * 4
+    import os
+    depth = (int(os.environ.get("MEMT_CI_PIPELINE_DEPTH", "2"))
+             if pipeline else 1)
     store = None
     c = None
     if coordinated:
         budget = ResourceBudget(device_bytes=pool_bytes,
                                 host_payload_bytes=max(64 << 20, 8 * page_bytes),
-                                pinned_bytes=(4 * page_bytes if pipeline else 0)
+                                pinned_bytes=(2 * depth * page_bytes if pipeline else 0)
                                 if pinned_bytes is None else pinned_bytes,
                                 storage_bytes=8 * state_bytes)
         store = Runtime.open(device="cuda:0", budget=budget)
@@ -207,7 +211,7 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False,
         tenant_resolver=(lambda name: name) if coordinated else None,
         coordinated_batch=batched, coordinated_resident_query=resident,
         coordinated_head_vabp=heads, coordinated_cot=cot,
-        coordinated_pipeline_depth=2 if pipeline else 1,
+        coordinated_pipeline_depth=depth,
     )
     sessions = runtime.worker_sessions
     tensors = {}
@@ -364,33 +368,21 @@ def run_arm(config, blocks, inputs, *, coordinated, pool_bytes, batched=False,
         torch.cuda.empty_cache()
 
 
-def u4_ablation(config, blocks, inputs, reference, *, repeats, atol):
-    """Compare managed-state arms with identical quotas, workload and budgets."""
-    page_bytes = next(iter(config.state_shapes.values()))[-2] * next(iter(config.state_shapes.values()))[-1] * 4
-    state_bytes = sum(config.state_shapes[layer][1] * config.state_shapes[layer][2]
-                      * config.state_shapes[layer][3] * 4 for layer in blocks)
-    # Room for every arm to exercise its optional optimization. This is a
-    # roomy correctness/activation point, not the oversize pressure experiment.
-    pool_bytes = max(2 * (state_bytes + 6 * page_bytes), 4096)
-    pinned_bytes = 4 * page_bytes
-    arms = {
-        "u3_joint": {},
-        "residency": {"resident": True},
-        "residency_vabp": {"resident": True, "heads": True},
-        "pipeline": {"pipeline": True},
-        "residency_cot": {"resident": True, "cot": True},
-        "combined": {"resident": True, "heads": True, "pipeline": True, "cot": True},
-    }
+def _u4_arm_sweep(config, blocks, inputs, reference, *, repeats, atol, arms,
+                  pool_bytes, pinned_bytes):
+    """Run one full arm matrix under a fixed pool/pinned budget."""
     results = {name: [] for name in arms}
     budgets = None
+    order = {}
     for repeat in range(repeats):
         # Rotate arm order to reduce fixed-order bias in repeated manual runs.
         names = list(arms)
         shift = repeat % len(names)
-        for name in names[shift:] + names[:shift]:
+        order[str(repeat)] = names[shift:] + names[:shift]
+        for name in order[str(repeat)]:
             outputs, metrics = run_arm(
                 config, blocks, inputs, coordinated=True, pool_bytes=pool_bytes,
-                pinned_bytes=pinned_bytes, batched=True, performance=True, **arms[name],
+                pinned_bytes=pinned_bytes, performance=True, **arms[name],
             )
             metrics["comparison"] = _compare(reference, outputs, label=name, atol=atol)
             if budgets is None:
@@ -400,7 +392,7 @@ def u4_ablation(config, blocks, inputs, reference, *, repeats, atol):
             metrics["d2h_bytes"] = sum(work[2] for work in metrics["raw_work"].values())
             results[name].append(metrics)
     return {
-        "budgets": budgets, "repeats": repeats, "arms": {
+        "budgets": budgets, "repeats": repeats, "order": order, "arms": {
             name: {
                 "runs": rows,
                 "median_workload_ms": median(r["workload_ms"] for r in rows),
@@ -408,8 +400,75 @@ def u4_ablation(config, blocks, inputs, reference, *, repeats, atol):
                 "median_d2h_bytes": median(r["d2h_bytes"] for r in rows),
             } for name, rows in results.items()
         },
-        "scope": "worker memory-layer workload including state capture and fences; not end-to-end inference or measured CUDA overlap",
     }
+
+
+def u4_ablation(config, blocks, inputs, reference, *, repeats, atol,
+                budget_multipliers=(1.0,)):
+    """Compare managed-state arms with identical quotas, workload and budgets.
+
+    Each multiplier rescales pool/pinned for the whole arm matrix; failed
+    points keep their real exception text instead of being silently dropped.
+    """
+    page_bytes = next(iter(config.state_shapes.values()))[-2] * next(iter(config.state_shapes.values()))[-1] * 4
+    state_bytes = sum(config.state_shapes[layer][1] * config.state_shapes[layer][2]
+                      * config.state_shapes[layer][3] * 4 for layer in blocks)
+    # Room for every arm to exercise its optional optimization. This is a
+    # roomy correctness/activation point, not the oversize pressure experiment.
+    base_pool_bytes = max(2 * (state_bytes + 6 * page_bytes), 4096)
+    base_pinned_bytes = 4 * page_bytes
+    arms = {
+        "u3_joint": {"batched": True},
+        "residency": {"batched": True, "resident": True},
+        "residency_vabp": {"batched": True, "resident": True, "heads": True},
+        "pipeline": {"batched": True, "pipeline": True},
+        "residency_cot": {"batched": True, "resident": True, "cot": True},
+        "combined": {
+            "batched": True, "resident": True, "heads": True,
+            "pipeline": True, "cot": True,
+        },
+        # 强基线：不跨请求合并 forward，也不启用候选写回；预算与其他臂相同。
+        "no_cross_request": {"batched": False, "resident": False, "cot": False},
+    }
+    sweep = []
+    primary = None
+    for multiplier in budget_multipliers:
+        pool_bytes = max(int(base_pool_bytes * multiplier), 4096)
+        pinned_bytes = int(base_pinned_bytes * multiplier)
+        entry = {
+            "multiplier": multiplier,
+            "pool_bytes": pool_bytes,
+            "pinned_bytes": pinned_bytes,
+        }
+        try:
+            data = _u4_arm_sweep(
+                config, blocks, inputs, reference, repeats=repeats, atol=atol,
+                arms=arms, pool_bytes=pool_bytes, pinned_bytes=pinned_bytes,
+            )
+        except Exception as error:
+            # 预算过小等真实失败必须留下类型、原因与位置，供报告降级使用。
+            frame = traceback.extract_tb(error.__traceback__)[-1]
+            entry.update(
+                status="failed",
+                reason=(
+                    f"{type(error).__name__}: {error} "
+                    f"@ {Path(frame.filename).name}:{frame.lineno}"
+                ),
+            )
+        else:
+            entry.update(status="passed", **data)
+            if primary is None or multiplier == 1.0:
+                primary = data
+        sweep.append(entry)
+    if primary is None:
+        raise RuntimeError("budget sweep 没有任何成功预算点")
+    primary = dict(primary)
+    primary["budget_sweep"] = sweep
+    primary["scope"] = (
+        "worker memory-layer workload including state capture and fences; "
+        "not end-to-end inference or measured CUDA overlap"
+    )
+    return primary
 
 
 def main():
@@ -422,9 +481,15 @@ def main():
     parser.add_argument("--pipeline", action="store_true")
     parser.add_argument("--u4-ablation", action="store_true")
     parser.add_argument("--u4-repeats", type=int, default=1)
+    parser.add_argument("--u4-budget-multipliers", default="1")
     args = parser.parse_args()
     if args.u4_repeats < 1:
         parser.error("--u4-repeats must be positive")
+    budget_multipliers = tuple(
+        float(item) for item in args.u4_budget_multipliers.split(",") if item.strip()
+    )
+    if not budget_multipliers or any(value <= 0 for value in budget_multipliers):
+        parser.error("--u4-budget-multipliers must be positive")
     if not torch.cuda.is_available():
         raise RuntimeError("U3 checkpoint regression requires real CUDA")
     config, blocks = load_memory_blocks(args.checkpoint, layer_count=args.layer_count)
@@ -477,6 +542,7 @@ def main():
     if args.u4_ablation:
         result["u4_ablation"] = u4_ablation(
             config, blocks, inputs, reference, repeats=args.u4_repeats, atol=args.atol,
+            budget_multipliers=budget_multipliers,
         )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")

@@ -48,6 +48,7 @@ class CandidateAdoptionTests(unittest.TestCase):
         self.assertEqual(stats.retained_candidate_count, 0)
         self.assertEqual(stats.adopted_candidate_count, 1)
         self.assertEqual(stats.adopted_candidate_bytes, 16)
+        self.assertGreater(stats.adopted_candidate_lifetime_ns, 0)
         self.assertEqual(stats.upload_count, before_uploads)
         with self.handle.lease_device_page((0,)) as lease:
             self.assertEqual(lease.allocation_id, allocation_id)
