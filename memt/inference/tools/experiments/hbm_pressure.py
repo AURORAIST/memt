@@ -236,6 +236,9 @@ def run_hbm_pressure_sweep(
         "eviction_count",
         "upload_bytes",
         "readback_bytes",
+        "transfer_bytes_by_tier",
+        "sampled_peak_host_bytes",
+        "sampled_peak_ssd_bytes",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
