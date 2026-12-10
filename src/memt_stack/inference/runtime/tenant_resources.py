@@ -215,6 +215,58 @@ class TenantResourceRegistry:
             self._released_bytes[current.tier] += current.nbytes
             return current
 
+    def ingest_resource_event(self, event: Any) -> TenantPage | None:
+        """Apply an already-confirmed ResourceCostLedger allocation event.
+
+        Events without tenant attribution are rejected rather than assigned to
+        a guessed/default tenant. Transfer and timing events do not change page
+        ownership. A release event is treated as physical-release confirmation
+        only when its status is successful.
+        """
+        event_type = getattr(event, "event_type", None)
+        status = getattr(event, "status", None)
+        if status not in {"ok", "completed", "committed"}:
+            return None
+        resource_id = getattr(event, "resource_id", None)
+        if event_type == "allocate":
+            tenant_id = getattr(event, "tenant_id", None)
+            tier = getattr(event, "resource_tier", None)
+            nbytes = getattr(event, "bytes", None)
+            if not tenant_id or not resource_id or not tier or not nbytes:
+                raise ValueError(
+                    "physical allocation events require resource_id, tenant_id, tier and bytes"
+                )
+            metadata = getattr(event, "metadata", {}) or {}
+            return self.register(
+                TenantPage(
+                    resource_id=resource_id,
+                    tenant_id=tenant_id,
+                    tier=tier,
+                    nbytes=nbytes,
+                    session_id=getattr(event, "session_id", None),
+                    object_id=getattr(event, "object_id", None),
+                    page_id=getattr(event, "page_id", None),
+                    logical_version=metadata.get("logical_version"),
+                    residency=metadata.get("residency", "resident"),
+                    active=getattr(event, "active", None) is True,
+                    locked=getattr(event, "locked", None) is True,
+                    in_flight=getattr(event, "in_flight", None) is True,
+                    state_unknown=metadata.get("state_unknown", True),
+                    rebuild_cost_ns=metadata.get("rebuild_cost_ns"),
+                )
+            )
+        if event_type == "release":
+            if not resource_id:
+                raise ValueError("physical release events require resource_id")
+            return self.release_confirmed(resource_id)
+        if event_type in {"pin", "unpin"}:
+            if not resource_id:
+                raise ValueError(f"{event_type} events require resource_id")
+            return self.update_state(
+                resource_id, locked=(event_type == "pin")
+            )
+        return None
+
     def reclaimable(self, *, tenant_id: str | None = None) -> tuple[TenantPage, ...]:
         with self._lock:
             pages = (
