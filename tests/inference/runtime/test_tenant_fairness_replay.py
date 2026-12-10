@@ -62,3 +62,13 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert all(row["bytes_served"] > 0 for row in outcomes)
     assert all(row["borrowed"] for row in outcomes)
     assert (tmp_path / "results" / "summary.json").exists()
+
+
+def test_trace_keeps_unobserved_configured_tenants_in_weight_vector():
+    trace = generate_tenant_workload(
+        tenant_count=4, steps=16, page_count=1, access_pattern="zipf", seed=3
+    )
+    validate_trace(trace)
+    assert trace[0]["tenant_weights"] == {
+        "tenant-00": 1, "tenant-01": 1, "tenant-02": 1, "tenant-03": 1
+    }
