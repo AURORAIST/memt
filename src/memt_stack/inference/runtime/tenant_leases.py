@@ -49,6 +49,7 @@ class BorrowLeaseManager:
         self._clock_ns = clock_ns or time.monotonic_ns
         self._lock = threading.RLock()
         self._leases: dict[str, BorrowLease] = {}
+        self._active_accesses: dict[str, int] = {}
 
     def grant(
         self,
@@ -127,6 +128,67 @@ class BorrowLeaseManager:
                     expired.append(updated)
         return tuple(expired)
 
+    def begin_access(
+        self,
+        lease_id: str,
+        *,
+        resource_id: str,
+        owner_tenant_id: str,
+        borrower_tenant_id: str,
+    ) -> BorrowLease:
+        """Authorize one in-flight borrower read and protect its physical page."""
+        with self._lock:
+            current = self._get(lease_id)
+            if current.state != BorrowLeaseState.ACTIVE:
+                raise RuntimeError("borrow lease is not active for new access")
+            now = self._clock_ns()
+            if now >= current.expires_ns:
+                self._leases[lease_id] = replace(
+                    current,
+                    state=BorrowLeaseState.OVERDUE,
+                    reason="lease_expired_without_return",
+                )
+                raise RuntimeError("borrow lease expired before access")
+            if (
+                current.resource_id != resource_id
+                or current.owner_tenant_id != owner_tenant_id
+                or current.borrower_tenant_id != borrower_tenant_id
+            ):
+                raise RuntimeError("borrow lease identity does not match resident page")
+            page = self.registry.get(resource_id)
+            if (
+                page.tenant_id != owner_tenant_id
+                or page.borrower_tenant_id != borrower_tenant_id
+                or page.lease_id != lease_id
+                or page.state_unknown
+            ):
+                raise RuntimeError("borrow lease is not bound to a known physical page")
+            count = self._active_accesses.get(lease_id, 0)
+            self.registry.update_state(
+                resource_id, active=True, in_flight=True, state_unknown=False
+            )
+            self._active_accesses[lease_id] = count + 1
+            return current
+
+    def end_access(self, lease_id: str) -> None:
+        """Release one borrower access only after its GMMR DeviceLease is fenced."""
+        with self._lock:
+            count = self._active_accesses.get(lease_id, 0)
+            if count < 1:
+                raise RuntimeError("borrow lease has no active access to end")
+            current = self._get(lease_id)
+            remaining = count - 1
+            self.registry.update_state(
+                current.resource_id,
+                active=remaining > 0,
+                in_flight=remaining > 0,
+                state_unknown=False,
+            )
+            if remaining:
+                self._active_accesses[lease_id] = remaining
+            else:
+                self._active_accesses.pop(lease_id, None)
+
     def confirm_return(
         self, lease_id: str, *, reason: str = "borrower_returned"
     ) -> BorrowLease:
@@ -135,6 +197,8 @@ class BorrowLeaseManager:
             current = self._get(lease_id)
             if current.state == BorrowLeaseState.RETURNED:
                 raise RuntimeError("lease already returned")
+            if self._active_accesses.get(lease_id, 0):
+                raise RuntimeError("borrow lease still has active page accesses")
             self.registry.return_borrowed(current.resource_id, lease_id)
             now = self._clock_ns()
             updated = replace(
@@ -178,6 +242,7 @@ class BorrowLeaseManager:
                     for lease in leases
                     if lease.state == BorrowLeaseState.RETURNED
                 ),
+                "active_accesses_by_lease": dict(self._active_accesses),
                 "return_latency_ns": latencies,
                 "leases": {
                     lease.lease_id: asdict(lease)
