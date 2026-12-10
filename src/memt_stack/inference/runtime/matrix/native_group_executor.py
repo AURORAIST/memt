@@ -649,6 +649,14 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             try:
                                 window.activate(tx, u.kernel, candidate.transition,
                                                 lane.stream, transfer=lane.transfer)
+                                slot.transition(NativeSlotState.INPUT_READY)
+                                slot.transition(
+                                    NativeSlotState.COMPUTE_PENDING,
+                                    stream=window.graph_stream or lane.stream,
+                                )
+                                remember_compute_and_d2h(
+                                    i, window, window.graph_stream or lane.stream,
+                                )
                             except BaseException as exc:
                                 slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
                                 runtime._record_resource_event(
@@ -667,14 +675,6 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                     },
                                 )
                                 raise
-                            slot.transition(NativeSlotState.INPUT_READY)
-                            slot.transition(
-                                NativeSlotState.COMPUTE_PENDING,
-                                stream=window.graph_stream or lane.stream,
-                            )
-                            remember_compute_and_d2h(
-                                i, window, window.graph_stream or lane.stream,
-                            )
                             runtime._record_resource_event(
                                 "kernel", object_id=tx.object_id,
                                 logical_version=str(tx.base_manifest.generation),
