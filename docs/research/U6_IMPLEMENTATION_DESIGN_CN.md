@@ -236,3 +236,12 @@ U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict(
 The U6.7.1 trace now carries an explicit physical-page owner (\`page_owner_tenant_id\`) and stable \`request_id\` in every event. Page ownership is deterministic: \`page_owner_tenant_id = tenants[page_id % tenant_count]\`. \`tenant_id\` is the requester, not an inferred owner. This distinction is required to separate owner reads from cross-tenant borrowed reads in the replay adapter. The trace remains input-only: it does not assert that a lease was granted, that admission succeeded, or that a page was resident.
 
 The replay runner must consume each event in \`seq\` order against one shared Runtime / DevicePool / PhysicalLedger. Same-owner reads use the owner path; cross-owner reads must acquire a real BorrowLease and call \`ResidencyAuthority.read(..., borrow_lease_id=...)\`, then request owner return and confirm only after the GMMR fence. Admission, physical residency, lease lifecycle, reclaim receipts, and wait samples must be captured from runtime outcomes. If the runner is serial, the report must say \`execution_mode=serial\` and must not claim concurrent scheduling fairness or throughput.
+
+
+## U6.7.2：共享 Runtime 的真实多租户 Replay
+
+新增 `tools.experiments.tenant_fairness_replay`，将带有请求租户与物理页所有者的 trace 接入一个共享 Runtime / DevicePool / PhysicalLedger。每个租户的矩阵页通过原生 PageResidencyManager 驻留；同租户读取直接走 ResidencyAuthority，跨租户读取必须创建 BorrowLease，并在读取完成、底层 DeviceLease fence 后请求归还并确认归还。
+
+Replay 输出逐请求 `outcomes.jsonl` 和汇总 `summary.json`。需求字节、成功服务字节、Jain demand-satisfaction index 均按实际请求结果统计；另执行一次 ReclaimPlanner + TenantReclaimExecutor，确认真实 GMMR 页面退役。
+
+当前实现是确定性串行 Replay，明确标记 `execution_mode=serial`。它验证共享物理资源、跨租户授权、Lease 生命周期和回收闭环，不代表并发调度公平性、独立 admission queue wait 或 GPU 吞吐。后续 U6.7.3 再加入并发到达与调度时间线。
