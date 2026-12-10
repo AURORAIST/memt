@@ -301,12 +301,31 @@ def replay_runtime_workload(
         encoding="utf-8",
     )
     event_counts_by_object: dict[str, dict[str, int]] = {}
+    events_by_object = {}
     for resource_event in ledger.events():
         object_key = resource_event.object_id or "unattributed"
         object_counts = event_counts_by_object.setdefault(object_key, {})
         object_counts[resource_event.event_type] = (
             object_counts.get(resource_event.event_type, 0) + 1
         )
+        events_by_object.setdefault(object_key, []).append(resource_event)
+    cost_by_object = {}
+    for object_key, object_events in sorted(events_by_object.items()):
+        object_ledger = ResourceCostLedger(run_id=ledger.run_id)
+        for resource_event in object_events:
+            object_ledger.append(resource_event)
+        object_cost = build_resource_cost_report(object_ledger)
+        cost_by_object[object_key] = {
+            "event_count": object_cost["event_count"],
+            "successful_commits": object_cost["successful_commits"],
+            "failed_commits": object_cost["failed_commits"],
+            "operation_counts": object_cost["operation_counts"],
+            "peak_allocated_bytes_by_tier": object_cost[
+                "peak_allocated_bytes_by_tier"
+            ],
+            "occupancy_byte_seconds": object_cost["occupancy_byte_seconds"],
+            "transfer_bytes": object_cost["transfer_bytes"],
+        }
     report = {
         "schema_version": 1,
         "measurement_kind": "runtime_replay",
@@ -373,6 +392,7 @@ def replay_runtime_workload(
             "transfer_bytes": cost_report["transfer_bytes"],
         },
         "resource_event_counts_by_object": event_counts_by_object,
+        "resource_cost_by_object": cost_by_object,
         "ledger_event_count": len(ledger),
         "runtime_measurement_note": (
             "CPU replay timings are Runtime host-side measurements; they are not "
