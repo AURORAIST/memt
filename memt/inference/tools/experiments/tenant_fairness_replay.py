@@ -95,9 +95,8 @@ def validate_trace(events: list[dict]) -> None:
         raise ValueError("tenant_weights must consistently cover every requester and page owner")
 
 
-def _read_page(authority, runtime, *, requester: str, owner: str,
-               version, expected: np.ndarray, operation_id: str,
-               borrow_lease_id: str | None = None) -> int:
+def _make_read_operation(runtime, *, requester: str, owner: str,
+                          version, operation_id: str, sequence: int) -> Operation:
     operation_owner = Owner(
         requester,
         f"session-{requester}",
@@ -108,13 +107,19 @@ def _read_page(authority, runtime, *, requester: str, owner: str,
         f"state-{requester}",
         f"request-{operation_id}",
     )
-    operation = Operation(
+    return Operation(
         operation_owner,
         operation_id,
         f"snapshot-{owner}",
         version.page_version_id,
         (PAGE_SIDE, 0, 0, 0, 0, 0, 0, 0),
+        sequence,
     )
+
+
+def _read_page(authority, *, operation: Operation, version,
+               expected: np.ndarray, borrow_lease_id: str | None = None,
+               preselected: bool = False) -> int:
     observed = []
     started = time.perf_counter_ns()
     receipt = authority.read(
@@ -126,6 +131,7 @@ def _read_page(authority, runtime, *, requester: str, owner: str,
         ),
         revalidate=lambda candidate: candidate is operation,
         borrow_lease_id=borrow_lease_id,
+        preselected=preselected,
     )
     elapsed = time.perf_counter_ns() - started
     if not observed:
@@ -134,7 +140,6 @@ def _read_page(authority, runtime, *, requester: str, owner: str,
     if receipt.work != operation.upper:
         raise RuntimeError("resident read work receipt mismatch")
     return elapsed
-
 
 def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                pool_bytes: int = 1 << 20) -> dict:
@@ -234,69 +239,112 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
         demand = {tenant: 0 for tenant in tenants}
         satisfied = {tenant: 0 for tenant in tenants}
         latencies = {tenant: [] for tenant in tenants}
+        waits = {tenant: [] for tenant in tenants}
         outcomes = []
         borrow_count = 0
         reclaim_events = []
+        # Trace timestamps define deterministic simultaneous-arrival batches.
+        # The coordinator currently supports one outstanding grant, so grants
+        # execute serially while DRR chooses among all queued eligible requests.
+        pending = []
+        arrival_groups = {}
         for event in events:
-            requester = event["tenant_id"]
-            owner = event["page_owner_tenant_id"]
-            page_id = event["page_id"]
-            if requester not in tenants or owner not in tenants or page_id >= page_count:
-                raise ValueError(f"trace event {event['seq']} references unknown tenant/page")
-            demand[requester] += event["demand_bytes"] * PAGE_BYTES
-            version = versions[(owner, page_id)]
-            resource = resources[version.page_version_id]
-            lease = None
-            started = time.perf_counter_ns()
-            try:
-                if requester != owner:
-                    lease = leases.grant(
-                        resource.resource_id,
-                        requester,
-                        ttl_ns=60_000_000_000,
-                        lease_id=f"u672-{event['seq']}",
+            arrival_groups.setdefault(event["arrival_ns"], []).append(event)
+        for arrival_ns in sorted(arrival_groups):
+            enqueued_at = time.perf_counter_ns()
+            pending.extend(
+                (event, enqueued_at) for event in arrival_groups[arrival_ns]
+            )
+            while pending:
+                pending_operations = [
+                    _make_read_operation(
+                        runtime,
+                        requester=item[0]["tenant_id"],
+                        owner=item[0]["page_owner_tenant_id"],
+                        version=versions[(item[0]["page_owner_tenant_id"], item[0]["page_id"])],
+                        operation_id=item[0]["request_id"],
+                        sequence=item[0]["seq"],
                     )
-                    borrow_count += 1
-                elapsed = _read_page(
-                    authority, runtime,
-                    requester=requester, owner=owner, version=version,
-                    expected=expected_pages[(owner, page_id)],
-                    operation_id=event["request_id"],
-                    borrow_lease_id=None if lease is None else lease.lease_id,
+                    for item in pending
+                ]
+                selected = coordinator.choose(pending_operations)
+                if selected is None:
+                    raise RuntimeError("DRR returned no selection for a nonempty queue")
+                selected_index = next(
+                    i for i, item in enumerate(pending)
+                    if item[0]["request_id"] == selected.operation_id
                 )
-                registry.mark_access(resource.resource_id)
-                satisfied[requester] += PAGE_BYTES
-                latencies[requester].append(max(0, elapsed))
-                outcomes.append({
-                    "seq": event["seq"],
-                    "request_id": event["request_id"],
-                    "tenant_id": requester,
-                    "page_owner_tenant_id": owner,
-                    "page_id": page_id,
-                    "status": "success",
-                    "borrowed": lease is not None,
-                    "latency_ns": elapsed,
-                    "bytes_served": PAGE_BYTES,
-                    "error": None,
-                })
-            except Exception as exc:
-                elapsed = time.perf_counter_ns() - started
-                outcomes.append({
-                    "seq": event["seq"],
-                    "request_id": event["request_id"],
-                    "tenant_id": requester,
-                    "page_owner_tenant_id": owner,
-                    "page_id": page_id,
-                    "status": "failed",
-                    "borrowed": lease is not None,
-                    "latency_ns": elapsed,
-                    "bytes_served": 0,
-                    "error": f"{type(exc).__name__}: {exc}",
-                })
-            finally:
-                if lease is not None:
-                    leases.request_owner_return(lease.lease_id, reason="owner_demand")
-                    leases.confirm_return(lease.lease_id)
+                event, enqueued_ns = pending.pop(selected_index)
+                requester = event["tenant_id"]
+                owner = event["page_owner_tenant_id"]
+                page_id = event["page_id"]
+                if requester not in tenants or owner not in tenants or page_id >= page_count:
+                    coordinator.abandon(selected)
+                    raise ValueError(f"trace event {event['seq']} references unknown tenant/page")
+                demand[requester] += event["demand_bytes"] * PAGE_BYTES
+                version = versions[(owner, page_id)]
+                resource = resources[version.page_version_id]
+                lease = None
+                started = time.perf_counter_ns()
+                queue_wait_ns = max(0, started - enqueued_ns)
+                try:
+                    if requester != owner:
+                        lease = leases.grant(
+                            resource.resource_id,
+                            requester,
+                            ttl_ns=60_000_000_000,
+                            lease_id=f"u673-{event['seq']}",
+                        )
+                        borrow_count += 1
+                    elapsed = _read_page(
+                        authority,
+                        operation=selected,
+                        version=version,
+                        expected=expected_pages[(owner, page_id)],
+                        borrow_lease_id=None if lease is None else lease.lease_id,
+                        preselected=True,
+                    )
+                    registry.mark_access(resource.resource_id)
+                    satisfied[requester] += PAGE_BYTES
+                    latencies[requester].append(max(0, elapsed))
+                    waits[requester].append(queue_wait_ns)
+                    outcomes.append({
+                        "seq": event["seq"],
+                        "request_id": event["request_id"],
+                        "tenant_id": requester,
+                        "page_owner_tenant_id": owner,
+                        "page_id": page_id,
+                        "arrival_ns": event["arrival_ns"],
+                        "queue_wait_ns": queue_wait_ns,
+                        "status": "success",
+                        "borrowed": lease is not None,
+                        "latency_ns": elapsed,
+                        "bytes_served": PAGE_BYTES,
+                        "error": None,
+                    })
+                except Exception as exc:
+                    if coordinator.snapshot()["state"] == "selected":
+                        coordinator.abandon(selected)
+                    elapsed = time.perf_counter_ns() - started
+                    waits[requester].append(queue_wait_ns)
+                    outcomes.append({
+                        "seq": event["seq"],
+                        "request_id": event["request_id"],
+                        "tenant_id": requester,
+                        "page_owner_tenant_id": owner,
+                        "page_id": page_id,
+                        "arrival_ns": event["arrival_ns"],
+                        "queue_wait_ns": queue_wait_ns,
+                        "status": "failed",
+                        "borrowed": lease is not None,
+                        "latency_ns": elapsed,
+                        "bytes_served": 0,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
+                finally:
+                    if lease is not None:
+                        leases.request_owner_return(lease.lease_id, reason="owner_demand")
+                        leases.confirm_return(lease.lease_id)
 
         if any(row["status"] != "success" for row in outcomes):
             failed = [row for row in outcomes if row["status"] != "success"]
@@ -344,7 +392,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             "schema_version": 1,
             "experiment": "u6.7.2_tenant_fairness_replay",
             "status": "completed",
-            "execution_mode": "serial",
+            "execution_mode": "concurrent_arrival_serialized_grants",
             "measurement_kind": (
                 "cpu_shared_runtime_control_path"
                 if device == "cpu"
@@ -371,6 +419,15 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             "demand_bytes_by_tenant": demand,
             "satisfied_bytes_by_tenant": satisfied,
             "end_to_end_read_latency_ns_by_tenant": latency_summary,
+            "queue_wait_ns_by_tenant": {
+                tenant: {
+                    "count": len(waits[tenant]),
+                    "mean_ns": None if not waits[tenant] else sum(waits[tenant]) / len(waits[tenant]),
+                    "p50_ns": None if not waits[tenant] else sorted(waits[tenant])[(len(waits[tenant]) - 1) // 2],
+                    "p95_ns": None if not waits[tenant] else sorted(waits[tenant])[max(0, int(np.ceil(0.95 * len(waits[tenant]))) - 1)],
+                    "max_ns": None if not waits[tenant] else max(waits[tenant]),
+                } for tenant in tenants
+            },
             "demand_satisfaction_by_tenant": {
                 tenant: (None if demand[tenant] == 0 else satisfied[tenant] / demand[tenant])
                 for tenant in tenants
@@ -390,12 +447,15 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                 "reclaim_executor_invoked": bool(
                     reclaim_events and reclaim_events[0].get("execution_performed")
                 ),
+                "concurrent_arrival_contention_measured": True,
+                "concurrent_execution_measured": False,
                 "concurrent_fairness_measured": False,
                 "gpu_throughput_measured": False,
             },
             "limitations": [
                 "Serial deterministic replay validates shared resource and lease control paths, not concurrent scheduler fairness.",
-                "Admission latency is included in end-to-end read latency; this runner does not claim a separate queue-wait measurement.",
+                "Arrival batches contend in one real DRR queue; StateCoordinator currently permits one outstanding grant, so execution remains serialized.",
+                "Queue wait is measured from real enqueue to grant selection; no parallel GPU execution is claimed.",
                 "CPU results are correctness measurements, not GPU performance.",
                 "CUDA mode validates the same path but does not claim kernel throughput or utilization.",
             ],
