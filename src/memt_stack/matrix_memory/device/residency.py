@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from threading import RLock
+from time import monotonic_ns
 from typing import Optional
 from uuid import uuid4
 
@@ -610,6 +611,14 @@ class PageResidencyManager:
             record.buffer.close()
             self._remove_record_locked(page_version_id)
             self._eviction_count += 1
+            self.runtime._record_resource_event(
+                "evict",
+                resource_id=record.info.allocation_id,
+                resource_tier="hbm",
+                page_id=page_version_id,
+                bytes=record.info.byte_length,
+                metadata={"replica_id": record.info.replica_id, "reason": "residency_lru_or_explicit"},
+            )
             return True
         return False
 
@@ -701,7 +710,25 @@ class PageResidencyManager:
         else:
             buffer = self._allocate_buffer_locked(page_version, payload)
             try:
+                upload_started_ns = monotonic_ns()
                 buffer.write(payload)
+                upload_ended_ns = monotonic_ns()
+                self.runtime._record_resource_event(
+                    "h2d",
+                    resource_id=buffer.allocation_id,
+                    page_id=page_version.page_version_id,
+                    source_tier="host",
+                    destination_tier="hbm",
+                    bytes=buffer.byte_length,
+                    start_ns=upload_started_ns,
+                    end_ns=upload_ended_ns,
+                    status="completed",
+                    metadata={
+                        "path": "synchronous_page_upload",
+                        "timing_scope": "host_wall_including_copy",
+                        "device": self.pool.device,
+                    },
+                )
             except Exception:
                 buffer.close()
                 raise
@@ -778,6 +805,7 @@ class PageResidencyManager:
         device_lease = None
         staging_lease = None
         upload_event = None
+        upload_started_ns = monotonic_ns()
         try:
             if self.pool.device.startswith("cuda"):
                 device_lease = buffer.lease(owner=owner)
@@ -797,7 +825,26 @@ class PageResidencyManager:
                 upload_event = CompletedDeviceEvent()
                 device_lease.track_event(upload_event)
 
-            replica_state = "UPLOADING" if self.pool.device.startswith("cuda") else "VALID"
+            upload_ended_ns = monotonic_ns()
+            is_async_cuda = self.pool.device.startswith("cuda")
+            self.runtime._record_resource_event(
+                "h2d",
+                resource_id=buffer.allocation_id,
+                page_id=page_version.page_version_id,
+                source_tier="host",
+                destination_tier="hbm",
+                bytes=buffer.byte_length,
+                start_ns=upload_started_ns,
+                end_ns=upload_ended_ns,
+                status="submitted" if is_async_cuda else "completed",
+                metadata={
+                    "path": "asynchronous_page_upload" if is_async_cuda else "synchronous_cpu_page_upload",
+                    "timing_scope": "host_enqueue" if is_async_cuda else "host_execution",
+                    "completion_event_tracked": True,
+                    "device": self.pool.device,
+                },
+            )
+            replica_state = "UPLOADING" if is_async_cuda else "VALID"
             info = DeviceReplicaInfo(
                 replica_id=f"device-replica-{uuid4().hex}",
                 page_version_id=page_version.page_version_id,
@@ -1031,7 +1078,25 @@ class PageResidencyManager:
                             f"cannot synchronously read back PageVersion {page_version.page_version_id} "
                             "while a DeviceLease is active"
                         )
+                    readback_started_ns = monotonic_ns()
                     raw = record.buffer.read()
+                    readback_ended_ns = monotonic_ns()
+                    self.runtime._record_resource_event(
+                        "d2h",
+                        resource_id=record.info.allocation_id,
+                        page_id=page_version.page_version_id,
+                        source_tier="hbm",
+                        destination_tier="host",
+                        bytes=len(raw),
+                        start_ns=readback_started_ns,
+                        end_ns=readback_ended_ns,
+                        status="completed",
+                        metadata={
+                            "path": "synchronous_page_readback",
+                            "timing_scope": "host_wall_including_copy",
+                            "device": self.pool.device,
+                        },
+                    )
                     array = np.frombuffer(raw, dtype=np.dtype(page_version.dtype)).copy()
                     array = array.reshape(record.info.shape)
                     checksum = content_checksum(array)
