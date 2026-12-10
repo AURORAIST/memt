@@ -103,8 +103,10 @@ U5 的交付不是“某个策略更快”的口头结论，而是同一工作�
 | model_version / patch_id | 模型版本与补丁版本 |
 | object_id / logical_version | 记忆对象和逻辑版本 |
 | page_id / tile_id | 物理页与逻辑 Tile 标识 |
+| resource_id / resource_tier | 物理分配 ID 与 HBM / Host / SSD 层级，用于分配/释放配对和占用时间积分 |
 | transaction_id | 事务关联标识 |
-| event_type | allocate、release、pin、unpin、H2D、D2H、SSD read/write、kernel、commit、abort、invalidate、rebuild 等 |
+| event_type | allocate、release、pin、unpin、H2D、D2H、SSD read/write、kernel、commit、abort、invalidate、rebuild、sample 等 |
+| resource_tier | 分配/释放/采样事件对应的物理层级 |
 | source_tier / destination_tier | 数据源层与目标层 |
 | bytes | 本事件涉及的字节数 |
 | start_ns / end_ns | 单调时钟时间戳 |
@@ -119,7 +121,8 @@ U5 的交付不是“某个策略更快”的口头结论，而是同一工作�
 - 失败事务的临时分配、搬运和回滚成本单独记账；
 - 同一个 PageVersion 的多次引用不能重复计为多份物理分配；
 - 逻辑 H2D / D2H 计数不能直接宣称为 PCIe 实际流量，实际链路流量需要硬件计数器或 Timeline 证据；
-- 时间戳统一使用单调时钟，跨进程记录需要明确时钟域和同步方式。
+- 时间戳统一使用单调时钟，跨进程记录需要明确时钟域和同步方式；每个事件还要记录 timing_scope，区分主机执行、主机提交、同步等待和 GPU 实际执行。
+- HBM 分配/释放事件用于精确积分；Host / SSD 若以周期快照采样，必须单独报告采样积分与采样周期，不能伪装成逐次分配事件。
 
 ## 2.3 U5.2：资源成本数学模型
 
@@ -681,7 +684,7 @@ U7 完整实验、消融与论文
 | U5/U6/U7 总体研究路线 | 本文固定 |
 | U4 NativeDispatch 服务级真实接入 | 待验收 |
 | U4 Session 独立事务真实发布 | 待验收 |
-| U5.1 Resource Cost Ledger | 待实现 |
+| U5.1 Resource Cost Ledger | 进行中：事件 Schema、HBM alloc/release、Page Residency、TransferBatch、Kernel、Commit / Abort 已接入；Host / SSD 分层记账和采样积分待补（CPU CI 已通过，GPU job 仍待运行） |
 | U5.2 成本计算器 | 待实现 |
 | U5.3 矩阵工作负载生成器 | 待实现 / 复用现有生成器 |
 | U5.4-U5.5 基线与采集工具 | 待实现 / 复用现有实验框架 |
@@ -690,6 +693,6 @@ U7 完整实验、消融与论文
 | U6 | 等待 U5 成本口径稳定后实现 |
 | U7 | 等待 U5/U6 数据后开展 |
 
-**下一项开发任务：U5.1 Resource Cost Ledger。**
+**下一项开发任务：U5.1.2 Host / SSD 分层记账与采样积分。**
 
-先冻结事件 Schema、计量边界、时间戳语义和资源状态转换，再给现有 Page Residency、Transfer、Kernel、Transaction、Commit / Abort 路径接入统一事件记录。第一版只做可靠记账和可测试性，不改变调度策略，也不引入新的回收启发式。
+在当前已接入的 HBM、Page Residency、TransferBatch、Kernel、Commit / Abort 事件基础上，补齐 HostStore / DiskStore 的读写与物理驻留采样。SSD pack 是共享物理分配，不能把每个 Page extent 重复计为一份独立物理容量。之后再完成完整 JSONL 验收和 GPU 路径验证；当前 CUDA Kernel 事件仅表示主机提交时间，不代表 GPU 执行时间。
