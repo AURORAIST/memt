@@ -97,6 +97,11 @@ def run_hbm_pressure_sweep(
         runtime_metrics = arm.get("runtime_metrics_before_close", {})
         access_seconds = float(arm.get("access_wall_seconds", 0.0))
         access_count = int(arm.get("access_count", 0))
+        cost = arm.get("cost_report", {})
+        transfer_bytes = cost.get("transfer_bytes", {})
+        cache_hits = residency.get("cache_hit_count")
+        cache_misses = residency.get("cache_miss_count")
+        peak_resident = residency.get("peak_resident_bytes")
         point = {
             "requested_working_set_to_hbm_ratio": requested_ratio,
             "achieved_working_set_to_hbm_ratio": achieved_ratio,
@@ -116,14 +121,45 @@ def run_hbm_pressure_sweep(
             ),
             "access_latency_ns": arm.get("access_latency_ns", {}),
             "resident_bytes_at_end": residency.get("resident_bytes"),
-            "peak_resident_bytes": residency.get("peak_resident_bytes"),
+            "peak_resident_bytes": peak_resident,
+            "peak_hbm_utilization": (
+                peak_resident / effective_pool_bytes
+                if peak_resident is not None else None
+            ),
             "resident_pages_at_end": residency.get("resident_pages"),
-            "cache_hit_count": residency.get("cache_hit_count"),
-            "cache_miss_count": residency.get("cache_miss_count"),
+            "cache_hit_count": cache_hits,
+            "cache_miss_count": cache_misses,
+            "cache_hit_rate": (
+                cache_hits / (cache_hits + cache_misses)
+                if cache_hits is not None and cache_misses is not None
+                and cache_hits + cache_misses > 0 else None
+            ),
             "eviction_count": residency.get("eviction_count"),
             "upload_count": residency.get("upload_count"),
             "upload_bytes": residency.get("upload_bytes"),
             "readback_bytes": residency.get("readback_bytes"),
+            "transfer_bytes_by_tier": {
+                "h2d": transfer_bytes.get("h2d", 0),
+                "d2h": transfer_bytes.get("d2h", 0),
+                "host_copy": transfer_bytes.get("host_copy", 0),
+                "ssd_read": transfer_bytes.get("ssd_read", 0),
+                "ssd_write": transfer_bytes.get("ssd_write", 0),
+            },
+            "sampled_peak_host_bytes": cost.get(
+                "sampled_peak_bytes_by_tier", {}
+            ).get("host"),
+            "sampled_peak_ssd_bytes": cost.get(
+                "sampled_peak_bytes_by_tier", {}
+            ).get("ssd"),
+            "hbm_occupancy_byte_seconds": cost.get(
+                "occupancy_byte_seconds", {}
+            ).get("hbm"),
+            "sampled_host_occupancy_byte_seconds": cost.get(
+                "sampled_occupancy_byte_seconds", {}
+            ).get("host"),
+            "sampled_ssd_occupancy_byte_seconds": cost.get(
+                "sampled_occupancy_byte_seconds", {}
+            ).get("ssd"),
             "device_pool_peak_allocated_bytes": runtime_metrics.get(
                 "device.peak_allocated_bytes"
             ),
@@ -193,7 +229,9 @@ def run_hbm_pressure_sweep(
         "access_wall_seconds",
         "accesses_per_second",
         "peak_resident_bytes",
+        "peak_hbm_utilization",
         "cache_hit_count",
+        "cache_hit_rate",
         "cache_miss_count",
         "eviction_count",
         "upload_bytes",
