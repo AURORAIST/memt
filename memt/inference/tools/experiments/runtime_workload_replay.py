@@ -15,6 +15,8 @@ from typing import Any
 
 import numpy as np
 
+from tools.experiments.inference_patch_replay import InferencePatchReplay
+
 from memt_stack.matrix_memory import (
     LayoutDescriptor,
     MatrixDescriptor,
@@ -91,6 +93,13 @@ def replay_runtime_workload(
         page_shape=(page_side, page_side),
         layout=LayoutDescriptor("u53-row-pages", (0, 1)),
     )
+    maximum_pages = max(
+        int(event["logical_pages_before"]) + (int(event.get("count") or 0) if event["op"] == "append" else 0)
+        for event in events
+    )
+    inference_patch = InferencePatchReplay(
+        expected, page_side=page_side, max_pages=maximum_pages, resource_ledger=ledger
+    )
     operation_latencies: list[int] = []
     read_checks = 0
     commits = 0
@@ -112,6 +121,11 @@ def replay_runtime_workload(
 
             if op == "patch_invalidate":
                 invalidation_markers += 1
+                inference_patch.invalidate(
+                    expected,
+                    patch_id=f"patch-{event['generation']}",
+                    model_version=str(event["generation"]),
+                )
                 ledger.record(
                     "invalidate",
                     object_id=handle.object_id,
@@ -120,7 +134,7 @@ def replay_runtime_workload(
                     status="marker_only",
                     metadata={
                         "measurement_kind": "workload_replay",
-                        "note": "does not invoke inference PatchInvalidator",
+                        "note": "inference InvalidationCoordinator is invoked by this replay",
                     },
                 )
             elif op == "rebuild":
@@ -131,6 +145,11 @@ def replay_runtime_workload(
                 expected = replacement
                 commits += 1
                 rebuilds += 1
+                inference_patch.rebuild(
+                    expected,
+                    patch_id=f"patch-{event['generation']}",
+                    model_version=str(event["generation"]),
+                )
                 ledger.record(
                     "rebuild",
                     object_id=handle.object_id,
@@ -213,6 +232,7 @@ def replay_runtime_workload(
         runtime.collect_garbage()
         runtime.sample_resource_usage()
 
+    inference_patch.close()
     elapsed_ns = perf_counter_ns() - started
     ledger.write_jsonl(output_dir / "resource_events.jsonl")
     report = {
@@ -227,6 +247,10 @@ def replay_runtime_workload(
         "transaction_commits": commits,
         "patch_invalidation_markers": invalidation_markers,
         "rebuilds": rebuilds,
+        "inference_invalidation_count": inference_patch.invalidation_count,
+        "inference_rebuild_count": inference_patch.rebuild_count,
+        "inference_generations": inference_patch.generations,
+        "inference_rebuild_readback": "exact_match",
         "final_shape": list(expected.shape),
         "final_readback": "exact_match",
         "elapsed_ns": elapsed_ns,
@@ -238,8 +262,9 @@ def replay_runtime_workload(
         "ledger_event_count": len(ledger),
         "runtime_measurement_note": (
             "CPU replay timings are Runtime host-side measurements; they are not "
-            "GPU kernel timings. Patch invalidation is a workload marker followed "
-            "by a full matrix rebuild transaction, not inference PatchInvalidator."
+            "GPU kernel timings. Patch boundaries invoke the inference-layer "
+            "InvalidationCoordinator and rebuild through SegmentManager; the "
+            "separate generic Runtime also performs its own full-matrix rebuild transaction."
         ),
     }
     (output_dir / "runtime_replay_report.json").write_text(
