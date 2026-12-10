@@ -40,6 +40,11 @@ def test_workload_patch_replay_invokes_inference_invalidation_and_rebuild(tmp_pa
     assert report["latency_breakdown_ns"]["inference_rebuild"]["count"] == 2
     assert report["resource_cost_report_file"] == "resource_cost_report.json"
     assert report["resource_cost_summary"]["event_count"] == report["ledger_event_count"]
+    assert "u53-inference-patch-replay" in report["resource_cost_by_object"]
+    assert report["resource_cost_by_object"]["u53-inference-patch-replay"][
+        "event_count"
+    ] > 0
+    assert len(report["resource_cost_by_object"]) >= 2
     cost_report = json.loads(
         (output_dir / "resource_cost_report.json").read_text(encoding="utf-8")
     )
@@ -97,4 +102,5 @@ def test_inference_replay_executes_each_workload_update_mode(tmp_path):
         assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == 5
         assert report["latency_breakdown_ns"]["inference_runtime_event"]["count"] > 0
         assert report["resource_cost_summary"]["event_count"] > 0
+        assert "u53-inference-patch-replay" in report["resource_cost_by_object"]
         assert (tmp_path / f"replay-{mode}" / "resource_cost_report.json").is_file()
