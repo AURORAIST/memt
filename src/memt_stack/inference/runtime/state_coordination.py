@@ -502,8 +502,7 @@ class StateCoordinator:
             while remaining and len(selected) < limit:
                 eligible = [
                     op for op in remaining
-                    if self.deficit[op.owner.tenant] - self._reserved_credits[op.owner.tenant]
-                    >= self._service.profile.cost(op.upper)
+                    if self.deficit[op.owner.tenant] - self._reserved_credits[op.owner.tenant] > 0
                 ]
                 if not eligible:
                     break
