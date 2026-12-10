@@ -32,6 +32,9 @@ def test_hbm_pressure_sweep_holds_pool_fixed_and_reports_eviction(tmp_path):
     assert pressured["correct_accesses"] == pressured["access_count"]
     assert pressured["eviction_count"] > 0
     assert pressured["cache_miss_count"] > resident["cache_miss_count"]
+    assert 0 < pressured["peak_hbm_utilization"] <= 1.0
+    assert pressured["cache_hit_rate"] is not None
+    assert pressured["transfer_bytes_by_tier"]["h2d"] > 0
     assert resident["accounting_ok"] is pressured["accounting_ok"] is True
 
     saved = json.loads(
