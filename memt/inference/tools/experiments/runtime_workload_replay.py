@@ -165,15 +165,6 @@ def replay_runtime_workload(
                 invalidation_markers += 1
                 if inference_patch is None:
                     raise RuntimeError("Patch replay adapter was not initialized")
-                inference_started = perf_counter_ns()
-                inference_patch.invalidate(
-                    expected,
-                    patch_id=f"patch-{event['generation']}",
-                    model_version=str(event["generation"]),
-                )
-                inference_invalidation_latencies.append(
-                    perf_counter_ns() - inference_started
-                )
             elif op == "rebuild":
                 replacement = np.full_like(expected, float(event["generation"]))
                 with handle.begin_transaction() as transaction:
@@ -184,15 +175,6 @@ def replay_runtime_workload(
                 rebuilds += 1
                 if inference_patch is None:
                     raise RuntimeError("Patch replay adapter was not initialized")
-                inference_started = perf_counter_ns()
-                inference_patch.rebuild(
-                    expected,
-                    patch_id=f"patch-{event['generation']}",
-                    model_version=str(event["generation"]),
-                )
-                inference_rebuild_latencies.append(
-                    perf_counter_ns() - inference_started
-                )
                 ledger.record(
                     "rebuild",
                     object_id=handle.object_id,
@@ -267,6 +249,27 @@ def replay_runtime_workload(
 
             runtime_operation_latencies.append(perf_counter_ns() - op_started)
 
+            if inference_patch is not None and op == "patch_invalidate":
+                inference_started = perf_counter_ns()
+                inference_patch.invalidate(
+                    expected,
+                    patch_id=f"patch-{event['generation']}",
+                    model_version=str(event["generation"]),
+                )
+                inference_invalidation_latencies.append(
+                    perf_counter_ns() - inference_started
+                )
+            elif inference_patch is not None and op == "rebuild":
+                inference_started = perf_counter_ns()
+                inference_patch.rebuild(
+                    expected,
+                    patch_id=f"patch-{event['generation']}",
+                    model_version=str(event["generation"]),
+                )
+                inference_rebuild_latencies.append(
+                    perf_counter_ns() - inference_started
+                )
+
             if inference_patch is not None and op not in ("patch_invalidate", "rebuild"):
                 inference_started = perf_counter_ns()
                 if inference_patch.apply_event(event, page_side=page_side):
@@ -294,7 +297,7 @@ def replay_runtime_workload(
     cost_report = build_resource_cost_report(ledger)
     cost_report_path = output_dir / "resource_cost_report.json"
     cost_report_path.write_text(
-        json.dumps(cost_report, indent=2, sort_keys=True) + "\\n",
+        json.dumps(cost_report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     event_counts_by_object: dict[str, dict[str, int]] = {}
