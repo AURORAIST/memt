@@ -82,10 +82,10 @@ class FairnessReporter:
             owned = by_tenant.get(tenant_id, {})
             quota = quotas.get(tenant_id, 0)
             owned_bytes = _nonnegative_int(
-                int(owned.get("owned_bytes", 0)), "owned bytes"
+                owned.get("owned_bytes", 0), "owned bytes"
             )
             borrowed_in_bytes = _nonnegative_int(
-                int(borrowed_in.get(tenant_id, 0)), "borrowed-in bytes"
+                borrowed_in.get(tenant_id, 0), "borrowed-in bytes"
             )
             borrowed_out_bytes = _nonnegative_int(
                 int(owned.get("borrowed_out_bytes", 0)), "borrowed-out bytes"
@@ -134,10 +134,17 @@ class FairnessReporter:
             owner = lease.get("owner_tenant_id")
             borrower = lease.get("borrower_tenant_id")
             nbytes = int(lease.get("nbytes", 0))
-            if state == "returned" and lease.get("return_latency_ns") is not None:
-                return_latency_by_owner.setdefault(owner, []).append(
-                    int(lease["return_latency_ns"])
+            latency = lease.get("return_latency_ns")
+            if (
+                latency is None
+                and lease.get("revoke_requested_ns") is not None
+                and lease.get("returned_ns") is not None
+            ):
+                latency = max(
+                    0, lease["returned_ns"] - lease["revoke_requested_ns"]
                 )
+            if state == "returned" and latency is not None:
+                return_latency_by_owner.setdefault(owner, []).append(int(latency))
             elif state != "returned" and borrower:
                 active_lease_bytes_by_borrower[borrower] = (
                     active_lease_bytes_by_borrower.get(borrower, 0) + nbytes
