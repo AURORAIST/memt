@@ -436,3 +436,8 @@ python -m tools.experiments.tenant_fairness_workloads \
 ```
 
 The generator writes one JSONL trace per case and a manifest with exact parameters and SHA-256 hashes. Each record carries tenant identity, page identity, demand bytes, weight, and phase. This output is explicitly marked `workload_specification`; it contains no measured outcomes and must not be used as evidence of fairness or throughput. The next integration step is to replay these tenant-tagged operations through the real admission/Lease/reclaim path under one shared bounded DevicePool.
+
+
+### U6.7.2 replay ownership fields
+
+Tenant fairness trace events include both `tenant_id` (requester) and `page_owner_tenant_id` (physical owner), plus a stable `request_id`. The deterministic owner mapping is `page_id % tenant_count`. This enables the replay layer to distinguish owner reads from cross-tenant reads and require a real BorrowLease for the latter. These are input fields only; admission, lease, residency, reclaim, and fairness outcomes must be measured during replay.
