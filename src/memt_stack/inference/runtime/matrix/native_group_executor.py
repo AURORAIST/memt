@@ -240,16 +240,23 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
 
                     def remember_h2d(lane_id, window):
                         slot = slot_for(lane_id, window)
-                        pending = getattr(window, "_pipe_event", None)
-                        if pending is not None:
-                            slot.events["h2d"] = NativeSlotEvent(
-                                phase="h2d", event=pending,
-                                stream_id=id(window._pipe_h2d_stream or lanes[lane_id].stream),
+                        try:
+                            pending = getattr(window, "_pipe_event", None)
+                            if pending is not None:
+                                slot.events["h2d"] = NativeSlotEvent(
+                                    phase="h2d", event=pending,
+                                    stream_id=id(
+                                        window._pipe_h2d_stream or lanes[lane_id].stream),
+                                )
+                            else:
+                                transfer = lanes[lane_id].transfer
+                                if transfer is not None and window._graph_arena is None:
+                                    record_slot_event(slot, "h2d", transfer.h2d)
+                        except BaseException as exc:
+                            slot.transition(
+                                NativeSlotState.UNKNOWN, error=type(exc).__name__,
                             )
-                        else:
-                            transfer = lanes[lane_id].transfer
-                            if transfer is not None and window._graph_arena is None:
-                                record_slot_event(slot, "h2d", transfer.h2d)
+                            raise
 
                     def remember_compute_and_d2h(lane_id, window, stream):
                         slot = slot_for(lane_id, window)
