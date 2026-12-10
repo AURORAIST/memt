@@ -1,18 +1,36 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from memt.inference.tools.experiments.resource_ledger_smoke import run_smoke
-
 
 class ResourceLedgerSmokeRunnerTests(unittest.TestCase):
     def test_smoke_runner_persists_jsonl_and_summary(self):
+        repository_root = Path(__file__).resolve().parents[3]
+        inference_dir = repository_root / "memt" / "inference"
         with tempfile.TemporaryDirectory() as directory:
-            report = run_smoke(Path(directory), device="cpu", pool_bytes=512)
-            events_path = Path(report["events_path"])
-            summary_path = Path(report["summary_path"])
-            self.assertTrue(report["passed"])
+            output_dir = Path(directory)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tools.experiments.resource_ledger_smoke",
+                    "--output-dir",
+                    str(output_dir),
+                    "--device",
+                    "cpu",
+                    "--pool-bytes",
+                    "512",
+                ],
+                cwd=inference_dir,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            events_path = output_dir / "resource_events.jsonl"
+            summary_path = output_dir / "resource_summary.json"
             self.assertTrue(events_path.is_file())
             self.assertTrue(summary_path.is_file())
             events = [
@@ -21,8 +39,8 @@ class ResourceLedgerSmokeRunnerTests(unittest.TestCase):
                 if line.strip()
             ]
             saved_report = json.loads(summary_path.read_text(encoding="utf-8"))
-            self.assertEqual(len(events), report["event_count"])
-            self.assertEqual(saved_report["run_id"], report["run_id"])
+            self.assertTrue(saved_report["passed"])
+            self.assertEqual(len(events), saved_report["event_count"])
             self.assertEqual(saved_report["summary"]["live_allocation_count"], 0)
 
 
