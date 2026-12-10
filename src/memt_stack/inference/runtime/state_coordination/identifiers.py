@@ -56,3 +56,21 @@ class RetirementReceipt:
     owner: Owner
     allocation: AllocationKey
     confirmed: bool
+
+
+@dataclass(frozen=True)
+class ReaderLease:
+    """One Grant's read-only hold on an immutable resident allocation."""
+
+    lease_id: str
+    claim: int
+    grant_id: int
+    owner: Owner
+    version_id: str
+
+    def __post_init__(self):
+        identity(self.lease_id, self.version_id)
+        integer(self.claim, 1)
+        integer(self.grant_id, 1)
+        if not isinstance(self.owner, Owner):
+            raise ValueError("reader lease requires an owner")
