@@ -50,6 +50,7 @@ nav:
       - Version evolution scheduling: design/R6.3_Version_Evolution_Scheduling_CN.md
       - Integration and acceptance: design/R6.4_Integration_and_Acceptance_CN.md
   - R7 ownership continuity:
+      - U4.7 cross-transaction double-slot executor: research/U4_7_CROSS_TRANSACTION_DOUBLE_SLOT_EXECUTOR_CN.md
       - R7.5 dual-slot Pipeline ownership: design/R7.5_Dual_Slot_Pipeline_Candidate_Ownership_CN.md
       - R7.6 MemT Native Candidate Adoption: design/R7.6_MemT_Native_Candidate_Adoption_CN.md
       - R7.5 implementation record: design/R7.5_Implementation_Record_CN.md
