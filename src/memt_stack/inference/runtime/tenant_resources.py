@@ -89,7 +89,11 @@ class TenantPage:
     @property
     def protected(self) -> bool:
         return (
-            self.active or self.locked or self.in_flight or self.state_unknown
+            self.active
+            or self.locked
+            or self.in_flight
+            or self.state_unknown
+            or self.lease_id is not None
         )
 
     @property
