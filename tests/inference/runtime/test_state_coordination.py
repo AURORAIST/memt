@@ -605,6 +605,48 @@ def test_two_grants_independent_events_and_shared_ledger():
         group.settle(a)
 
 
+
+def test_group_lanes_share_resident_reader_set_and_release_independently():
+    c = coordinator()
+    resident, _ = resident_claim(c.physical)
+    a = group_op("a", "shared-a", 0)
+    b_owner = Owner(
+        "a", "session-shared-b", "inc", "shared-b", "worker",
+        "native-update", "state-shared-b", "request-shared-b"
+    )
+    b = Operation(b_owner, "shared-b", "snapshot-shared-b", "tile", work(12), 1)
+    group = c.choose_group((a, b))
+    assert group.operations == (a, b)
+    aw, awk = prepared(c.physical, a.owner)
+    bw, bwk = prepared(c.physical, b.owner)
+    grants = group.authorize({
+        a: ((aw,), (("pv", resident),), (), True),
+        b: ((bw,), (("pv", resident),), (), True),
+    })
+    ga, gb = grants
+    assert len(c.physical._claims[resident].readers) == 2
+    assert c.physical._claims[resident].grant is None
+    group.start()
+    assert all(
+        state == "ACTIVE"
+        for _, state in c.physical._claims[resident].readers.values()
+    )
+    group.submit(ga, 0, work(12))
+    group.submit(gb, 0, work(12))
+    group.confirm(ga, 0, work(5))
+    group.finish(ga, fenced=True)
+    c.physical.retire(RetirementReceipt(aw, a.owner, awk, True))
+    assert group.settle(ga).work == work(5)
+    assert len(c.physical._claims[resident].readers) == 1
+    assert next(iter(c.physical._claims[resident].readers.values()))[1] == "ACTIVE"
+    group.confirm(gb, 0, work(7))
+    group.finish(gb, fenced=True)
+    c.physical.retire(RetirementReceipt(bw, b.owner, bwk, True))
+    assert group.settle(gb).work == work(7)
+    assert not c.physical._claims[resident].readers
+    assert c.snapshot()["state"] == "idle"
+
+
 def test_group_authorization_is_atomic_and_compensates():
     c = coordinator()
     a, b = group_op("a", "tx-a", 0), group_op("b", "tx-b", 1)
