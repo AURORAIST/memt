@@ -745,3 +745,12 @@ U7 完整实验、消融与论文
 - 限制：Coordinator 当前仍是 single-outstanding-grant；这是并发到达竞争，不是并发执行。U6.7.4 需扩展 Coordinator 的多 Grant 状态机，再测执行重叠。
 
 - 每条 outcome 增加 dispatch_index、选择时队列深度、eligible tenant 数和 Coordinator deficit 前后快照，便于审计 DRR 选择轨迹。
+
+
+### U6.7.4：多 Grant 并发状态机设计（设计完成，待实现）
+
+- 设计基线：[`U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md`](U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md)。
+- 首版限定 immutable resident read；不直接复用最多两个 native-update lane 的 GrantGroup。
+- 核心：每 Grant 独立 ServiceLedger / 状态 / Fence；DRR upper-credit reservation 防止在途额度超卖；resident reader set 支持同页只读共享并保护 reclaim；Grant-local unknown 与设备级完整性故障分层隔离。
+- 阶段：A 纯状态机与账本；B Resident read sharing；C 异步执行/Fence；D Replay A/B 与目标 GPU 验收。
+- 当前只有设计文档，代码实现和测试尚未开始。U6.7.3 仍为同时到达竞争、串行 Grant 执行。
