@@ -127,7 +127,7 @@ def replay_runtime_workload(
                     },
                 )
             elif op == "rebuild":
-                replacement = np.full_like(expected, float(event["generation"] + 1))
+                replacement = np.full_like(expected, float(event["generation"]))
                 with handle.begin_transaction() as transaction:
                     transaction.overwrite(replacement)
                     transaction.commit()
@@ -137,7 +137,7 @@ def replay_runtime_workload(
                 ledger.record(
                     "rebuild",
                     object_id=handle.object_id,
-                    logical_version=str(event["generation"] + 1),
+                    logical_version=str(event["generation"]),
                     status="success",
                     metadata={"measurement_kind": "workload_replay"},
                 )
