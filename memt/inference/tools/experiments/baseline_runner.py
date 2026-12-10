@@ -470,6 +470,8 @@ def _run_memt_existing(
     latencies = []
     correct_accesses = 0
     allocation_bytes = 0
+    page = None
+    values = None
     allocation_started = monotonic_ns()
     try:
         pool = PagedStatePool(
@@ -564,6 +566,8 @@ def _run_memt_existing(
                 status = "failed"
                 error = error or "MemT slot cleanup failed"
         leases.clear()
+        page = None
+        values = None
         del pool
         gc.collect()
         if tier == "hbm":
