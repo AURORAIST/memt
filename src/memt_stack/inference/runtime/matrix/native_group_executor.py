@@ -223,6 +223,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                     staged = [[] for _ in updates]
                     inflight = [[] for _ in updates]
                     exhausted = [False] * len(updates)
+                    lane_finished = [False] * len(updates)
                     # Explicit slot records mirror the existing staged/inflight
                     # queues; scheduling order and resource ownership stay unchanged.
                     slot_by_window = {}
@@ -733,21 +734,31 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         # 跨 lane 合批：每轮末尾检查一次，把多条 lane 已预取
                         # 的页合并成一次 replay。
                         cross_lane_flush()
+                        # Settle each lane as soon as its own slots are fenced.
+                        # Peer lanes retain independent grants/readers/resources.
+                        for i, (u, lane) in enumerate(zip(updates, lanes, strict=True)):
+                            if (not lane_finished[i] and exhausted[i]
+                                    and not staged[i] and not inflight[i]):
+                                if any(
+                                    slot.lane_id == i
+                                    and slot.state is not NativeSlotState.RECLAIMED
+                                    for slot in slot_by_window.values()
+                                ):
+                                    raise RuntimeError("native lane has unreclaimed execution slots")
+                                u.authority.finish()
+                                u.authority.retire()
+                                lane_finished[i] = True
                         peak = max(peak, sum(len(staged[i]) + len(inflight[i])
                                              for i in range(len(updates))))
                 for u, lane, count, planner in zip(updates, lanes, counts, planners, strict=True):
                     if (planner.used or count != len(lane.coordinates)
                             or not all(u.transaction._staged_pages.contains(q) for q in lane.coordinates)):
                         raise RuntimeError("native group staging incomplete")
-                for streams in graph_streams:
-                    for target in streams:
-                        target.synchronize()
+                if not all(lane_finished):
+                    raise RuntimeError("native group lane did not independently settle")
                 if any(slot.state is not NativeSlotState.RECLAIMED
                        for slot in slot_by_window.values()):
                     raise RuntimeError("native group has unreclaimed execution slots")
-                for u in updates:
-                    u.authority.finish()
-                    u.authority.retire()
             captures = sum(slot.captures - slot_before[id(slot)][0]
                            for slot in arena_slots)
             replays = sum(slot.replays - slot_before[id(slot)][1]
