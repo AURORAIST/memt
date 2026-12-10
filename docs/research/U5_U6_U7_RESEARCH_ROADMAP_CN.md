@@ -105,7 +105,7 @@ U5 的交付不是“某个策略更快”的口头结论，而是同一工作�
 | page_id / tile_id | 物理页与逻辑 Tile 标识 |
 | resource_id / resource_tier | 物理分配 ID 与 HBM / Host / SSD 层级，用于分配/释放配对和占用时间积分 |
 | transaction_id | 事务关联标识 |
-| event_type | allocate、release、pin、unpin、H2D、D2H、SSD read/write、kernel、commit、abort、invalidate、rebuild、sample 等 |
+| event_type | allocate、release、pin、unpin、H2D、D2H、SSD read/write、kernel、commit、abort、invalidate、rebuild、transform、sample 等 |
 | resource_tier | 分配/释放/采样事件对应的物理层级 |
 | source_tier / destination_tier | 数据源层与目标层 |
 | bytes | 本事件涉及的字节数 |
@@ -684,7 +684,7 @@ U7 完整实验、消融与论文
 | U5/U6/U7 总体研究路线 | 本文固定 |
 | U4 NativeDispatch 服务级真实接入 | 待验收 |
 | U4 Session 独立事务真实发布 | 待验收 |
-| U5.1 Resource Cost Ledger | 核心实现已接入：JSONL Schema、HBM / Host 分配释放、SSD 读写、三层占用采样、Page Residency、TransferBatch、Kernel、Commit / Abort；Python 3.11/3.12/3.13 CPU CI 与 Lint 通过，GPU job 仍待运行；Patch invalidate/rebuild 事件与独立 smoke runner 待补 |
+| U5.1 Resource Cost Ledger | 核心实现与 CPU 验收完成：JSONL Schema、HBM / Host 分配释放、SSD 读写、三层占用采样、Page Residency、TransferBatch、Kernel、Commit / Abort、Patch invalidate/rebuild/transform 事件、独立 CLI smoke runner；Python 3.11/3.12/3.13 CPU CI 与 Lint 通过，GPU job 仍待运行 |
 | U5.2 成本计算器 | 待实现 |
 | U5.3 矩阵工作负载生成器 | 待实现 / 复用现有生成器 |
 | U5.4-U5.5 基线与采集工具 | 待实现 / 复用现有实验框架 |
@@ -693,6 +693,6 @@ U7 完整实验、消融与论文
 | U6 | 等待 U5 成本口径稳定后实现 |
 | U7 | 等待 U5/U6 数据后开展 |
 
-**下一项开发任务：U5.1.3 Patch 失效事件与独立 Ledger Smoke Runner。**
+**下一项开发任务：U5.1.4 真实 CUDA 路径验收，然后进入 U5.2 成本计算器。**
 
-补齐 Patch / Model-Version 变化引起的 invalidate、rebuild 事件，并提供一条可重复执行的 smoke 命令：运行小矩阵工作负载、输出 JSONL 原始账本与汇总 JSON、校验 HBM allocation/release 配对和 Host / SSD 采样。之后 U5.1 才进入完成状态，再实现 U5.2 成本计算器。CUDA Kernel 事件当前仍只表示主机提交时间，不代表 GPU 执行时间。
+在有 GPU 的环境执行 `resource_ledger_smoke.py --device cuda`，检查异步 H2D 提交、完成事件、D2H、Kernel 提交、Page allocation/release 与事务事件；再将账本挂到在线 HTTP 验收请求，确认真实服务路径产生的事件可导出 JSONL。CPU CI 已通过，但自托管 GPU job 目前仍排队，因此 U5.1 的真实 CUDA 验收尚未完成。之后 U5.2 基于稳定账本计算 Byte·Second、峰值占用、搬运量、事务成本和每次成功更新成本。CUDA Kernel 事件当前只表示主机提交时间，不代表 GPU 执行时间。
