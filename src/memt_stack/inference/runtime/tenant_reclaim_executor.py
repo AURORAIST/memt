@@ -55,6 +55,9 @@ class TenantReclaimExecutor:
             getattr(authority, "reclaim_selected", None)
         ):
             raise TypeError("authority must expose GMMR resident inventory and retirement")
+        attached_leases = getattr(authority, "_borrow_lease_manager", None)
+        if attached_leases is not None and attached_leases.registry is not registry:
+            raise ValueError("borrow lease manager and executor must share one resource registry")
         self.registry = registry
         self.planner = planner
         self.authority = authority
