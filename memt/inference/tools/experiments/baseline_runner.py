@@ -641,6 +641,20 @@ def _run_gmmr_managed(
 ) -> dict[str, Any]:
     ledger = _new_ledger(workload_id, "gmmr-managed", "page-residency-lru")
     page_bytes = page_side * page_side * 4
+    if device.startswith("cuda"):
+        torch, unavailable_reason = _torch_environment(device)
+        if torch is None:
+            report = {
+                "status": "unavailable",
+                "measurement_kind": "measured_runtime",
+                "timing_comparable": False,
+                "reason": unavailable_reason,
+                "budget_bytes": pool_bytes,
+                "page_bytes": page_bytes,
+            }
+            return _write_arm_artifacts(output_dir, ledger, report)
+        if page_bytes % 256:
+            raise ValueError("CUDA page payload bytes must be a multiple of 256")
     if page_bytes > pool_bytes:
         report = {
             "status": "budget_exceeded",
@@ -831,6 +845,8 @@ def run_baseline_suite(
     output.mkdir(parents=True, exist_ok=True)
     if any(arm not in ARM_NAMES for arm in arms):
         raise ValueError(f"arms must be selected from {ARM_NAMES}")
+    if len(set(arms)) != len(arms):
+        raise ValueError("baseline arms must not contain duplicates")
     if not arms:
         raise ValueError("at least one baseline arm is required")
     if min(tenants, pages_per_object, page_side, pool_bytes, host_bytes, ssd_bytes, rounds) < 1:
