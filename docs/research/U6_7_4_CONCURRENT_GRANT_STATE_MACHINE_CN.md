@@ -197,3 +197,18 @@ settle 时：
 ## 12. 当前状态
 
 本文件定义 U6.7.4 的设计基线。实现尚未开始；现有 U6.7.3 仍是 deterministic simultaneous-arrival contention with serialized grants。必须先完成 A 阶段状态机和单元测试，再接入真实 resident read。
+
+
+## 13. U6.7.4-A 实现记录（首个状态账本切片）
+
+已在 `state_coordination.py` 新增 `StateCoordinator.choose_batch()` 与 `GrantBatch`：
+- 每个选中 Operation 有独立 `ServiceLedger` / Grant / pending events / lane state。
+- 选择时按租户 upper-credit reservation 更新 `_reserved_credits`；DRR 选择使用 `deficit - reserved_credits`，避免同一份 Deficit 被多个在途选择重复使用。
+- 上限固定为 8 个 lane；每个 lane 仍受既有 max_cost、max_candidates、max_events 约束。
+- `authorize()` 对所有 lane 做先验证后绑定，要求每个 lane 提供独立物理 claims，不允许共享 claim。
+- 每个 lane 可独立 start / submit / confirm / finish / settle；settle 释放自己的 upper reservation，并只按 provider 确认的实际 credits 扣减 Deficit。
+- 旧单 Grant API 与既有 GrantGroup API 保持独立；batch 活动期间旧 API 被状态机拒绝。
+
+新增状态机测试覆盖：不同租户独立结算、同租户 upper reservation 防重复超用、授权原子性、事件预算、重复 settle 拒绝。
+
+**边界：** 本阶段只实现多 lane 选择/授权/账本状态，不接入并发 provider 执行，不支持同一 resident claim 多读共享，不实现跨租户 Lease 的多访问计数。unknown work 仍按保守策略冻结 Coordinator / 相关物理账本。测试已提交，尚未取得 CI 结果。
