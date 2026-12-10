@@ -113,6 +113,7 @@ def replay_runtime_workload(
         )
     operation_latencies: list[int] = []
     read_checks = 0
+    inference_read_checks = 0
     commits = 0
     invalidation_markers = 0
     rebuilds = 0
@@ -227,7 +228,8 @@ def replay_runtime_workload(
                 raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
 
             if inference_patch is not None and op not in ("patch_invalidate", "rebuild"):
-                inference_patch.apply_event(event, page_side=page_side)
+                if inference_patch.apply_event(event, page_side=page_side):
+                    inference_read_checks += 1
 
             operation_latencies.append(perf_counter_ns() - op_started)
 
@@ -240,6 +242,7 @@ def replay_runtime_workload(
         runtime.sample_resource_usage()
 
     if inference_patch is not None:
+        inference_patch.verify_current(expected)
         inference_patch.close()
     elapsed_ns = perf_counter_ns() - started
     ledger.write_jsonl(output_dir / "resource_events.jsonl")
@@ -263,6 +266,10 @@ def replay_runtime_workload(
         ),
         "inference_operation_count": (
             0 if inference_patch is None else inference_patch.operation_count
+        ),
+        "inference_read_checks": inference_read_checks,
+        "inference_final_readback": (
+            "not_requested" if inference_patch is None else "exact_match"
         ),
         "inference_generations": (
             [] if inference_patch is None else inference_patch.generations
