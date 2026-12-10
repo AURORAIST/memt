@@ -252,7 +252,7 @@ class GrantGroup:
             is_reader_claim = key in lane.reader_leases
             if (
                 claim.state != "active"
-                or claim.holders
+                or (claim.holders and not is_reader_claim)
                 or (is_reader_claim and claim.grant is not None)
                 or (not is_reader_claim and claim.grant != g.grant_id)
             ):
