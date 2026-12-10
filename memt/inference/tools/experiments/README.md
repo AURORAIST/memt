@@ -76,6 +76,19 @@ summary keeps exact HBM / Host allocation lifetimes separate from sampled
 three-tier occupancy; SSD pack extents are not double-counted as independent
 physical allocations.
 
+Generate a cost report from a saved ledger with:
+
+```bash
+python -m tools.experiments.resource_cost_report \
+  --events tools/experiments/results/resource-ledger-smoke/resource_events.jsonl \
+  --output tools/experiments/results/resource-ledger-smoke/cost_report.json
+```
+
+The report separates exact and sampled Byte·Second, peak managed bytes,
+transfer volumes, transaction outcomes, and timing scopes. CUDA
+`host_enqueue` is reported as host submission latency, never GPU execution
+time.
+
 ## Serving fidelity (inherited quality)
 
 `e4b_recall` asks the serving-side question, not the model-side one: after a fact
