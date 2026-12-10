@@ -61,6 +61,58 @@ jobs:
         run: |
           "${MEMT_CI_PYTHON}" -c "import torch; assert torch.cuda.is_available(), 'real CUDA required'"
           "${MEMT_CI_PYTHON}" -m pytest tests/matrix_memory/planning/test_completion_reservation.py tests/inference/runtime/test_matrix_memory_window_provider.py tests/inference/matrix/test_matrix_memory_vabp.py -q -rs
+      - name: U5.2.3 CUDA baseline under pressure
+        run: |
+          "${MEMT_CI_PYTHON}" -m tools.experiments.baseline_runner \
+            --output-dir "${RUNNER_TEMP}/u523-matrix-pressure" \
+            --device cuda --tenants 4 --pages-per-object 4 \
+            --page-side 8 --pool-bytes 2048 --rounds 1
+          "${MEMT_CI_PYTHON}" - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "u523-matrix-pressure"
+          report = json.loads((root / "baseline_summary.json").read_text())
+          arms = report["arms"]
+          gmmr = arms["gmmr-managed"]
+          assert gmmr["status"] == "passed", gmmr
+          assert gmmr["accounting_ok"] is True, gmmr
+          assert gmmr["correct_accesses"] == report["trace"]["access_count"]
+          residency = gmmr["device_residency_before_close"]
+          assert residency["eviction_count"] > 0, residency
+          assert residency["upload_bytes"] == arms["lru"]["h2d_bytes"]
+          assert arms["memt-existing"]["status"] == "budget_exceeded"
+          PY
+      - name: U5.2.3 CUDA baseline with MemT fixed pool
+        run: |
+          "${MEMT_CI_PYTHON}" -m tools.experiments.baseline_runner \
+            --output-dir "${RUNNER_TEMP}/u523-matrix-fixed-pool" \
+            --device cuda --tenants 4 --pages-per-object 4 \
+            --page-side 8 --pool-bytes 8192 --rounds 1
+          "${MEMT_CI_PYTHON}" - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "u523-matrix-fixed-pool"
+          report = json.loads((root / "baseline_summary.json").read_text())
+          arms = report["arms"]
+          assert arms["memt-existing"]["status"] == "passed", arms["memt-existing"]
+          assert arms["memt-existing"]["accounting_ok"] is True
+          assert arms["gmmr-managed"]["status"] == "passed", arms["gmmr-managed"]
+          assert arms["gmmr-managed"]["accounting_ok"] is True
+          assert arms["gmmr-managed"]["device_residency_before_close"]["eviction_count"] == 0
+          PY
+      - name: Upload U5.2.3 CUDA baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: u523-matrix-baseline-cuda
+          path: |
+            ${{ runner.temp }}/u523-matrix-pressure/
+            ${{ runner.temp }}/u523-matrix-fixed-pool/
+          if-no-files-found: warn
       - name: U3 real checkpoint multi-tenant regression
         run: |
           MODEL="${MEMT_MODEL_PATH:-$HOME/lxy/RSI/models/MemT-Qwen3.5-0.8B-Initial}"
