@@ -295,6 +295,99 @@ class ResidencyAuthority:
             audit_prepared_windows(self.runtime, self.ledger, prepared_windows, expected, claims)
             assert_hbm_inventory(self.runtime, self.ledger, expected, claims)
 
+    @staticmethod
+    def resource_id_for(record):
+        """Stable, generation-qualified identity for one physical HBM extent."""
+        key = record.key
+        return f"hbm/{key.epoch}/{key.extent}/{key.generation}"
+
+    def resident_inventory(self):
+        """Return exact resident PageVersion-to-extent ownership evidence."""
+        self.assert_tracked()
+        manager = self.runtime.device_residency
+        with manager._lock, self.ledger._lock, self.pool._lock:
+            inventory = []
+            for version_id, resident in sorted(self._resident.items()):
+                replica = manager._records.get(version_id)
+                claim = self.ledger._claims.get(resident.claim)
+                if replica is None or claim is None:
+                    raise RuntimeError("resident ownership inventory is incomplete")
+                allocation = self.pool._allocations.get(resident.key.extent)
+                if (
+                    allocation is None
+                    or allocation.generation != resident.key.generation
+                    or allocation.length != resident.buffer.byte_length
+                    or replica.buffer is not resident.buffer
+                ):
+                    raise RuntimeError("resident physical extent identity changed")
+                inventory.append({
+                    "resource_id": self.resource_id_for(resident),
+                    "page_version_id": version_id,
+                    "tenant_id": resident.owner.tenant,
+                    "tier": "hbm",
+                    "nbytes": resident.buffer.byte_length,
+                    "generation": resident.key.generation,
+                    "active": replica.active_leases > 0,
+                    "locked": bool(claim.holders or claim.grant is not None),
+                    "in_flight": bool(claim.grant is not None),
+                    "state_unknown": claim.state != "active" or self.ledger.frozen,
+                    "last_access_ns": 0,
+                    "access_count": 0,
+                    "rebuild_cost_ns": None,
+                })
+            return tuple(inventory)
+
+    def reclaim_selected(
+        self, page_version_id, *, resource_id, tenant_id, generation
+    ):
+        """Retire exactly one planner-selected extent after fresh identity checks."""
+        self.assert_tracked()
+        if self.coordinator.snapshot()["state"] not in ("idle", "selected"):
+            raise RuntimeError("selected reclaim requires a pre-launch boundary")
+        manager = self.runtime.device_residency
+        with manager._lock, self.ledger._lock, self.pool._lock:
+            resident = self._resident.get(page_version_id)
+            replica = manager._records.get(page_version_id)
+            if resident is None or replica is None:
+                raise RuntimeError("selected PageVersion is no longer resident")
+            claim = self.ledger._claims.get(resident.claim)
+            if (
+                resident.owner.tenant != tenant_id
+                or self.resource_id_for(resident) != resource_id
+                or resident.key.generation != generation
+                or replica.info.page_version_id != page_version_id
+                or replica.buffer is not resident.buffer
+                or claim is None
+                or claim.state != "active"
+                or claim.grant is not None
+                or claim.holders
+                or replica.active_leases
+                or not self.pool.has_allocation(
+                    resident.key.extent, resident.key.generation
+                )
+            ):
+                raise RuntimeError("selected resident page changed or is protected")
+            manager.evict(page_version_id)
+            if (
+                page_version_id in manager._records
+                or page_version_id in self._resident
+                or self.pool.has_allocation(
+                    resident.key.extent, resident.key.generation
+                )
+                or resident.key in self.ledger._allocations
+                or resident.claim in self.ledger._claims
+            ):
+                raise RuntimeError("physical page retirement was not confirmed")
+        self.assert_tracked()
+        return {
+            "resource_id": resource_id,
+            "page_version_id": page_version_id,
+            "tenant_id": tenant_id,
+            "nbytes": resident.buffer.byte_length,
+            "generation": generation,
+            "physical_release_confirmed": True,
+        }
+
     def reclaim_one(self, tenant, *, protect=(), own_only=True):
         """Retire one unleased extent before launch; prefer unrelated inputs."""
         self.assert_tracked()
