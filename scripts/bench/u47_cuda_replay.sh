@@ -25,14 +25,14 @@ command -v nsys >/dev/null || { echo "Nsight Systems (nsys) is required" >&2; ex
 
 echo "== Full CUDA NativeGroupExecutor matrix =="
 pytest -q tests/inference/runtime/test_native_group_executor.py::test_group_stages_two_real_transactions \
-  -k cuda0 --junitxml="$OUT/native-group-cuda.xml" \
+  -k cuda --junitxml="$OUT/native-group-cuda.xml" \
   2>&1 | tee "$OUT/native-group-cuda.log"
 
 echo "== Nsight Systems capture: successful two-lane FIFO replay =="
 nsys profile --force-overwrite=true --trace=cuda,nvtx,osrt \
   --cuda-graph-trace=node --sample=none \
   -o "$OUT/u47-two-lane" \
-  pytest -q 'tests/inference/runtime/test_native_group_executor.py::test_group_stages_two_real_transactions[cuda0-False-False-fifo]'
+  pytest -q 'tests/inference/runtime/test_native_group_executor.py::test_group_stages_two_real_transactions[cuda:0-False-False-fifo]'
 
 echo "== Export timeline for inspection =="
 nsys export --type sqlite --force-overwrite=true \
