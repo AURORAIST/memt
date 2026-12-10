@@ -15,8 +15,6 @@ from typing import Any
 
 import numpy as np
 
-from tools.experiments.inference_patch_replay import InferencePatchReplay
-
 from memt_stack.matrix_memory import (
     LayoutDescriptor,
     MatrixDescriptor,
@@ -103,9 +101,16 @@ def replay_runtime_workload(
         )
         for event in events
     )
-    inference_patch = InferencePatchReplay(
-        expected, page_side=page_side, max_pages=maximum_pages, resource_ledger=ledger
-    )
+    inference_patch = None
+    if any(event["op"] == "patch_invalidate" for event in events):
+        from tools.experiments.inference_patch_replay import InferencePatchReplay
+
+        inference_patch = InferencePatchReplay(
+            expected,
+            page_side=page_side,
+            max_pages=maximum_pages,
+            resource_ledger=ledger,
+        )
     operation_latencies: list[int] = []
     read_checks = 0
     commits = 0
@@ -127,6 +132,8 @@ def replay_runtime_workload(
 
             if op == "patch_invalidate":
                 invalidation_markers += 1
+                if inference_patch is None:
+                    raise RuntimeError("Patch replay adapter was not initialized")
                 inference_patch.invalidate(
                     expected,
                     patch_id=f"patch-{event['generation']}",
@@ -140,6 +147,8 @@ def replay_runtime_workload(
                 expected = replacement
                 commits += 1
                 rebuilds += 1
+                if inference_patch is None:
+                    raise RuntimeError("Patch replay adapter was not initialized")
                 inference_patch.rebuild(
                     expected,
                     patch_id=f"patch-{event['generation']}",
@@ -227,7 +236,8 @@ def replay_runtime_workload(
         runtime.collect_garbage()
         runtime.sample_resource_usage()
 
-    inference_patch.close()
+    if inference_patch is not None:
+        inference_patch.close()
     elapsed_ns = perf_counter_ns() - started
     ledger.write_jsonl(output_dir / "resource_events.jsonl")
     report = {
@@ -242,10 +252,18 @@ def replay_runtime_workload(
         "transaction_commits": commits,
         "patch_invalidation_markers": invalidation_markers,
         "rebuilds": rebuilds,
-        "inference_invalidation_count": inference_patch.invalidation_count,
-        "inference_rebuild_count": inference_patch.rebuild_count,
-        "inference_generations": inference_patch.generations,
-        "inference_rebuild_readback": "exact_match",
+        "inference_invalidation_count": (
+            0 if inference_patch is None else inference_patch.invalidation_count
+        ),
+        "inference_rebuild_count": (
+            0 if inference_patch is None else inference_patch.rebuild_count
+        ),
+        "inference_generations": (
+            [] if inference_patch is None else inference_patch.generations
+        ),
+        "inference_rebuild_readback": (
+            "not_requested" if inference_patch is None else "exact_match"
+        ),
         "final_shape": list(expected.shape),
         "final_readback": "exact_match",
         "elapsed_ns": elapsed_ns,
