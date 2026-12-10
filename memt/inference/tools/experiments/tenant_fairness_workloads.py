@@ -65,10 +65,15 @@ def generate_tenant_workload(
         tenant = _tenant_for_step(rng, tenants, access_pattern, step)
         page = rng.randrange(page_count) if access_pattern != "steady" else step % page_count
         phase = "burst" if access_pattern == "burst" and (step // 32) % 2 == 0 else "steady"
+        if access_pattern == "burst":
+            arrival_ns = (step // 8) * 1_000_000
+        else:
+            arrival_ns = (step // tenant_count) * 1_000_000
         page_owner = tenants[(page + 1) % len(tenants)]
         trace.append({
             "seq": step,
             "request_id": f"{seed}:{step}",
+            "arrival_ns": arrival_ns,
             "op": "read",
             "tenant_id": tenant,
             "page_owner_tenant_id": page_owner,
