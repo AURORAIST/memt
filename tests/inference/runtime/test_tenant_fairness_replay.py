@@ -43,6 +43,11 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert summary["success_count"] == 8
     assert summary["failure_count"] == 0
     assert summary["borrowed_read_count"] > 0
+    assert summary["borrowed_bytes_total"] > 0
+    assert summary["reclaim_count"] == 1
+    assert summary["reclaimed_bytes"] > 0
+    assert 0 < summary["hbm_peak_utilization_ratio"] <= 1
+    assert summary["admission_wait_measured"] is False
     assert summary["execution_claims"]["one_shared_runtime"] is True
     assert summary["execution_claims"]["one_shared_device_pool"] is True
     assert summary["execution_claims"]["one_shared_physical_ledger"] is True
@@ -55,4 +60,5 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert [row["seq"] for row in outcomes] == list(range(8))
     assert all(row["status"] == "success" for row in outcomes)
     assert all(row["bytes_served"] > 0 for row in outcomes)
+    assert all(row["borrowed"] for row in outcomes)
     assert (tmp_path / "results" / "summary.json").exists()
