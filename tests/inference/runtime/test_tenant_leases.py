@@ -80,3 +80,53 @@ def test_lease_identity_and_ownership_are_validated():
         manager.grant("page-1", "other", ttl_ns=10)
     with pytest.raises(RuntimeError, match="already exists"):
         manager.grant("page-1", "borrower", ttl_ns=10, lease_id="lease-3")
+
+
+def test_active_borrow_access_blocks_return_until_gmmr_fence_is_confirmed():
+    _clock, registry, manager = _setup()
+    manager.grant("page-1", "borrower", ttl_ns=100, lease_id="lease-access")
+    manager.begin_access(
+        "lease-access",
+        resource_id="page-1",
+        owner_tenant_id="owner",
+        borrower_tenant_id="borrower",
+    )
+    assert registry.get("page-1").active
+    assert registry.get("page-1").in_flight
+    assert manager.snapshot()["active_accesses_by_lease"] == {"lease-access": 1}
+    manager.request_owner_return("lease-access")
+    with pytest.raises(RuntimeError, match="active page accesses"):
+        manager.confirm_return("lease-access")
+
+    manager.end_access("lease-access")
+    assert not registry.get("page-1").active
+    assert not registry.get("page-1").in_flight
+    returned = manager.confirm_return("lease-access")
+    assert returned.state == BorrowLeaseState.RETURNED
+
+
+def test_revoked_or_expired_lease_cannot_start_new_page_access():
+    clock, registry, manager = _setup()
+    manager.grant("page-1", "borrower", ttl_ns=10, lease_id="lease-revoke")
+    manager.request_owner_return("lease-revoke")
+    with pytest.raises(RuntimeError, match="not active"):
+        manager.begin_access(
+            "lease-revoke",
+            resource_id="page-1",
+            owner_tenant_id="owner",
+            borrower_tenant_id="borrower",
+        )
+
+    # Return the first lease before creating a second lease for the same page.
+    manager.confirm_return("lease-revoke")
+    manager.grant("page-1", "borrower", ttl_ns=10, lease_id="lease-expire")
+    clock.now = 110
+    with pytest.raises(RuntimeError, match="expired"):
+        manager.begin_access(
+            "lease-expire",
+            resource_id="page-1",
+            owner_tenant_id="owner",
+            borrower_tenant_id="borrower",
+        )
+    assert manager.get("lease-expire").state == BorrowLeaseState.OVERDUE
+    assert registry.get("page-1").protected
