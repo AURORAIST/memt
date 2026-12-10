@@ -23,6 +23,7 @@ from memt_stack.matrix_memory import (
     ResourceBudget,
     Runtime,
 )
+from memt_stack.matrix_memory.observability.cost_model import build_resource_cost_report
 from memt_stack.matrix_memory.observability.resource_ledger import ResourceCostLedger
 
 
@@ -33,6 +34,30 @@ def _row_region(page: int, page_side: int) -> Region:
 def _row_payload(page_side: int, seed: int, dtype: str = "float32") -> np.ndarray:
     rng = np.random.default_rng(seed)
     return rng.standard_normal((page_side, page_side)).astype(dtype)
+
+
+def _latency_summary(values: list[int]) -> dict[str, Any]:
+    if not values:
+        return {
+            "count": 0,
+            "total_ns": 0,
+            "mean_ns": None,
+            "min_ns": None,
+            "max_ns": None,
+            "p50_ns": None,
+            "p95_ns": None,
+            "p99_ns": None,
+        }
+    return {
+        "count": len(values),
+        "total_ns": int(sum(values)),
+        "mean_ns": float(np.mean(values)),
+        "min_ns": int(min(values)),
+        "max_ns": int(max(values)),
+        "p50_ns": float(np.percentile(values, 50)),
+        "p95_ns": float(np.percentile(values, 95)),
+        "p99_ns": float(np.percentile(values, 99)),
+    }
 
 
 def _load_trace(path: Path) -> list[dict[str, Any]]:
@@ -113,6 +138,10 @@ def replay_runtime_workload(
             resource_ledger=ledger,
         )
     operation_latencies: list[int] = []
+    runtime_operation_latencies: list[int] = []
+    inference_operation_latencies: list[int] = []
+    inference_invalidation_latencies: list[int] = []
+    inference_rebuild_latencies: list[int] = []
     read_checks = 0
     inference_read_checks = 0
     commits = 0
@@ -136,10 +165,14 @@ def replay_runtime_workload(
                 invalidation_markers += 1
                 if inference_patch is None:
                     raise RuntimeError("Patch replay adapter was not initialized")
+                inference_started = perf_counter_ns()
                 inference_patch.invalidate(
                     expected,
                     patch_id=f"patch-{event['generation']}",
                     model_version=str(event["generation"]),
+                )
+                inference_invalidation_latencies.append(
+                    perf_counter_ns() - inference_started
                 )
             elif op == "rebuild":
                 replacement = np.full_like(expected, float(event["generation"]))
@@ -151,10 +184,14 @@ def replay_runtime_workload(
                 rebuilds += 1
                 if inference_patch is None:
                     raise RuntimeError("Patch replay adapter was not initialized")
+                inference_started = perf_counter_ns()
                 inference_patch.rebuild(
                     expected,
                     patch_id=f"patch-{event['generation']}",
                     model_version=str(event["generation"]),
+                )
+                inference_rebuild_latencies.append(
+                    perf_counter_ns() - inference_started
                 )
                 ledger.record(
                     "rebuild",
@@ -228,9 +265,15 @@ def replay_runtime_workload(
             else:
                 raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
 
+            runtime_operation_latencies.append(perf_counter_ns() - op_started)
+
             if inference_patch is not None and op not in ("patch_invalidate", "rebuild"):
+                inference_started = perf_counter_ns()
                 if inference_patch.apply_event(event, page_side=page_side):
                     inference_read_checks += 1
+                inference_operation_latencies.append(
+                    perf_counter_ns() - inference_started
+                )
 
             operation_latencies.append(perf_counter_ns() - op_started)
 
@@ -246,7 +289,21 @@ def replay_runtime_workload(
         inference_patch.verify_current(expected)
         inference_patch.close()
     elapsed_ns = perf_counter_ns() - started
-    ledger.write_jsonl(output_dir / "resource_events.jsonl")
+    events_path = output_dir / "resource_events.jsonl"
+    ledger.write_jsonl(events_path)
+    cost_report = build_resource_cost_report(ledger)
+    cost_report_path = output_dir / "resource_cost_report.json"
+    cost_report_path.write_text(
+        json.dumps(cost_report, indent=2, sort_keys=True) + "\\n",
+        encoding="utf-8",
+    )
+    event_counts_by_object: dict[str, dict[str, int]] = {}
+    for resource_event in ledger.events():
+        object_key = resource_event.object_id or "unattributed"
+        object_counts = event_counts_by_object.setdefault(object_key, {})
+        object_counts[resource_event.event_type] = (
+            object_counts.get(resource_event.event_type, 0) + 1
+        )
     report = {
         "schema_version": 1,
         "measurement_kind": "runtime_replay",
@@ -286,6 +343,33 @@ def replay_runtime_workload(
             "p95": float(np.percentile(operation_latencies, 95)),
             "p99": float(np.percentile(operation_latencies, 99)),
         },
+        "latency_breakdown_ns": {
+            "end_to_end_trace_event": _latency_summary(operation_latencies),
+            "general_runtime_event": _latency_summary(runtime_operation_latencies),
+            "inference_runtime_event": _latency_summary(inference_operation_latencies),
+            "inference_invalidation": _latency_summary(inference_invalidation_latencies),
+            "inference_rebuild": _latency_summary(inference_rebuild_latencies),
+        },
+        "resource_events_file": events_path.name,
+        "resource_cost_report_file": cost_report_path.name,
+        "resource_cost_summary": {
+            "event_count": cost_report["event_count"],
+            "successful_commits": cost_report["successful_commits"],
+            "failed_commits": cost_report["failed_commits"],
+            "operation_counts": cost_report["operation_counts"],
+            "peak_allocated_bytes_by_tier": cost_report[
+                "peak_allocated_bytes_by_tier"
+            ],
+            "sampled_peak_bytes_by_tier": cost_report[
+                "sampled_peak_bytes_by_tier"
+            ],
+            "occupancy_byte_seconds": cost_report["occupancy_byte_seconds"],
+            "sampled_occupancy_byte_seconds": cost_report[
+                "sampled_occupancy_byte_seconds"
+            ],
+            "transfer_bytes": cost_report["transfer_bytes"],
+        },
+        "resource_event_counts_by_object": event_counts_by_object,
         "ledger_event_count": len(ledger),
         "runtime_measurement_note": (
             "CPU replay timings are Runtime host-side measurements; they are not "
