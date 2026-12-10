@@ -1,0 +1,147 @@
+# U6 实施设计：租户物理资源归属、配额借用与最小伤害回收
+
+- 状态：Implementation Design Baseline
+- 范围：MemT 服务层；GMMR 核心保持算法无关
+- 前置：U5 ResourceCostLedger / CostReport；现有 TenantPool、TenantQuota、FairAdmission
+- 原则：先建立可审计的物理页归属与保护状态，再实现借用 Lease、回收执行和公平性策略
+- 明确限制：本设计的第一阶段登记真实物理资源身份，但不擅自接管 PageManager 的驱逐决策；只有后续完成驱逐回调、Fence 和实际释放确认后，才能报告 reclaimed bytes。
+
+## 1. 现有实现与缺口
+
+仓库已有以下能力，U6 不重复实现：
+
+| 现有模块 | 已有能力 | U6 的补足 |
+|---|---|---|
+| `runtime/tenancy.py::TenantPool` | Tenant / Session / Request 归属、资源字节 admission、静态 reservation、共享 remainder 借用上限、超时拒绝、ticket release | 物理 Page 级所有权、borrower/lease 身份、owner-demand revoke、真实归还延迟 |
+| `runtime/server/fairness.py` | HTTP admission FIFO + tenant round-robin；ready request tenant round-robin | 资源配额公平与页面回收公平；不把请求公平误当作资源公平 |
+| `runtime/matrix/ledger.py` | 逻辑对象/请求/租户成本和共享物理 residency 的去重 Byte·Second | 将 GMMR ResourceCostLedger 的物理 Page 事件映射到 Tenant / Session / Object |
+| `matrix_memory/observability/resource_ledger.py` | 物理分配、搬运、事务和采样事件 | 将物理资源 ID 与租户归属、保护状态、Lease 关联 |
+
+不能将 TenantPool 的 ResourceTicket 当作物理 Page：ticket 是 admission 额度凭证；一张物理 Page 可能被多个逻辑引用共享，必须以唯一 resource_id 去重。
+
+## 2. U6 分层
+
+~~~text
+MemT Fair Resource Controller
+  ├── TenantQuotaPolicy       静态权重/保留配额
+  ├── TenantResourceRegistry  真实物理 Page 归属与保护状态
+  ├── BorrowLeaseManager      借用、owner demand、revoke、return
+  ├── ReclaimPlanner          生成候选与最小伤害排序
+  ├── ReclaimExecutor         调用底层迁移/释放接口并等待 Fence
+  └── FairnessReporter        quota / Jain / wait / reclaim / loss
+          |
+          | 只调用已验证的接口
+          v
+GMMR Resource Runtime
+  ├── ResourceCostLedger
+  ├── PageResidency / PageManager
+  ├── Lease / Fence / Transaction
+  └── confirmed physical release
+~~~
+
+U6 不把 Tenant/Fairness 策略塞进 GMMR；GMMR 提供物理资源事实和安全操作，MemT 决定谁可以使用、何时归还和回收谁。
+
+## 3. 资源归属模型
+
+物理页用 `resource_id` 唯一标识，记录：
+
+- `tenant_id`：资源所有者，不因借用而改变；
+- `borrower_tenant_id` / `lease_id`：临时使用者和 Lease；
+- `session_id / object_id / page_id / logical_version`：逻辑来源；
+- `tier / bytes / residency`：真实物理层级、字节数和驻留状态；
+- `active / locked / in_flight / state_unknown`：回收保护；
+- `last_access_ns / access_count`：确定性复用信号；
+- `rebuild_cost_ns`：U5 测得的重建代价；未知必须显式为 None。
+
+唯一物理 Page 只计一次物理用量。共享逻辑引用可另做 logical attribution，但不能把共享 Page 复制计入物理占用。
+
+保护规则：`active OR locked OR in_flight OR state_unknown` 即不可回收。未知状态默认保护；不能因等待超时推断 GPU 已完成。
+
+## 4. 配额语义
+
+静态权重配额按可管理预算计算：
+
+`Q_i = floor(P_budget * w_i / sum(w))`
+
+余数按 tenant_id 排序分配，保证总配额精确等于预算。第一版权重固定，运行中不动态重平衡。
+
+区分：
+- owned_usage：tenant 所拥有的物理资源，包括借给其他租户的资源；
+- borrowed_usage：tenant 临时使用但不拥有的资源；
+- protected_usage：不可回收的 owned bytes；
+- reclaimable_usage：状态已知且无保护标记的 owned bytes；
+- free_bytes：当前没有物理分配的预算；
+- idle_quota：max(0, quota - owned_usage)。
+
+借用只使用 idle_quota，且不改变所有权。物理 free bytes 与 idle quota 不可混为一谈。
+
+## 5. Borrow Lease 状态机
+
+~~~text
+ACTIVE
+  └── owner demand / expiry
+        v
+      REVOKE_REQUESTED
+        ├── borrower releases / migrates + fence complete
+        │       v
+        │     RETURNED
+        └── deadline reached without proof
+                v
+             OVERDUE (still protected; no force-free)
+~~~
+
+Lease 字段：lease_id、resource_id、owner、borrower、bytes、created_ns、expires_ns、revoke_requested_ns、returned_ns、state、reason。
+
+超时只会标记 overdue 并阻止新的借用；绝不强制释放仍被使用或状态未知的资源。归还延迟从 owner demand 到确认 return 计算。
+
+## 6. 最小伤害候选排序
+
+第一版不用训练模型。对可回收 Page：
+
+`reuse_probability = min(1, access_count / max(1, observation_window_accesses))`
+
+如果没有可信观察窗口，概率为 unknown，采用保守优先级而非填入 0。
+
+`expected_loss_ns = reuse_probability * rebuild_cost_ns`
+
+`damage_per_byte = expected_loss_ns / reclaimable_bytes`
+
+在同一回收优先级组内，按 damage_per_byte 升序、last_access_ns 升序、resource_id 字典序稳定排序。unknown rebuild cost / probability 的候选放在已知低损失候选之后，不能被伪装成零成本。
+
+优先级组：
+1. 已确认过期且已返回的借用页；
+2. owner demand 下可归还的借用页；
+3. 超出 owner quota 的普通可回收页；
+4. 配额内页面（只有显式允许公平性降级时才进入）。
+
+## 7. 回收执行协议
+
+Planner 只输出带 generation/version 的候选，不释放资源。Executor 必须：
+1. 重新读取 Page 状态和 generation；
+2. 拒绝 active / locked / in-flight / unknown；
+3. 对 borrowed Page 先 revoke Lease；
+4. 调用 GMMR 的迁移或 release API；
+5. 等待相关 stream/event/fence 完成；
+6. 读取实际物理资源账本，确认 resource_id 已释放；
+7. 仅在确认后增加 reclaimed_bytes；
+8. 任一步失败都保留资源归属与保护状态，记录失败原因。
+
+因此 `candidate_bytes`、`requested_bytes` 和 `reclaimed_bytes` 是三个不同指标。不得把计划回收字节当成真实释放字节。
+
+## 8. 分阶段实施顺序
+
+| 工作包 | 交付 | 依赖 |
+|---|---|---|
+| U6.1 | TenantResourceRegistry：物理 Page 归属、去重计量、保护状态、tenant snapshot | U5 Ledger |
+| U6.2 | 静态权重配额计算器，与现有 TenantPool reservation/admission 对齐 | U6.1 |
+| U6.3 | BorrowLeaseManager：创建、owner demand、revoke、return、overdue | U6.1/U6.2 |
+| U6.4 | ReclaimPlanner：保护过滤、优先级组、最小伤害排序 | U6.1/U6.3 |
+| U6.5 | ReclaimExecutor：真实 GMMR release/migrate + Fence + 账本确认 | U4/U5 真实资源接口 |
+| U6.6 | FairnessReporter：quota attainment、borrow return latency、Jain、wait、recompute loss | U6.1-U6.5 |
+| U6.7 | 固定预算多租户竞争、突发与饥饿实验 | U6.1-U6.6 |
+
+## 9. 第一阶段验收边界
+
+U6.1 只证明资源归属、唯一物理页去重、保护状态与租户快照正确。它不声称完成借用、驱逐或公平性提升。
+
+U5 的在线 HTTP 端到端验收仍是单独的 U5.6 证据缺口；它不阻止先实现 U6 的服务层策略，但 U7 不得把缺失的 HTTP/GPU 验收写成已完成。
