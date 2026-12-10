@@ -176,7 +176,6 @@ class StateCoordinator:
                 or c.role != "resident"
                 or c.pool != "hbm"
                 or c.grant is not None
-                or c.holders
                 or c.owner.tenant != op.owner.tenant
                 or c.owner.worker_epoch != op.owner.worker_epoch
                 or c.owner.provider != "page-residency"
@@ -277,7 +276,6 @@ class StateCoordinator:
                 or c.role != "resident"
                 or c.pool != "hbm"
                 or c.grant is not None
-                or c.holders
                 or c.owner.tenant != op.owner.tenant
                 or c.owner.worker_epoch != op.owner.worker_epoch
                 or c.owner.state_incarnation != version_id
@@ -394,7 +392,7 @@ class StateCoordinator:
             is_reader_claim = reader_id is not None and key in g.resident_claims
             if (
                 c.state != "active"
-                or c.holders
+                or (c.holders and not is_reader_claim)
                 or (is_reader_claim and c.grant is not None)
                 or (not is_reader_claim and c.grant != g.grant_id)
             ):
