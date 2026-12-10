@@ -197,6 +197,10 @@ class TenantResourceRegistry:
             current = self.get(resource_id)
             if current.lease_id != lease_id:
                 raise RuntimeError("lease does not own this borrowed page")
+            if current.active or current.locked or current.in_flight or current.state_unknown:
+                raise RuntimeError(
+                    "borrowed page cannot return before use and asynchronous work are fenced"
+                )
             updated = replace(
                 current, borrower_tenant_id=None, lease_id=None
             )
