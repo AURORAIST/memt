@@ -1,12 +1,9 @@
 """U6.5 integration: MemT plan to confirmed GMMR physical retirement."""
 
 import numpy as np
-import pytest
-
 from memt_stack.inference.runtime.matrix.residency_authority import ResidencyAuthority
 from memt_stack.inference.runtime.state_coordination import CostProfile, StateCoordinator
 from memt_stack.inference.runtime.tenancy import TenantQuota
-from memt_stack.inference.runtime.tenant_quota import build_tenant_quota_view
 from memt_stack.inference.runtime.tenant_reclaim import ReclaimPlanner
 from memt_stack.inference.runtime.tenant_reclaim_executor import TenantReclaimExecutor
 from memt_stack.inference.runtime.tenant_resources import TenantResourceRegistry
