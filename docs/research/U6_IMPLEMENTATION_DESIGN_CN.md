@@ -262,3 +262,8 @@ Trace 新增确定性的 `arrival_ns`。Replay 将同一到达时刻的请求组
 ## 15. U6.7.4 多 Grant 并发状态机设计基线
 
 设计文档：[`U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md`](U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md)。当前 Coordinator 的单个 `_grant` / `_state`、共享 ServiceLedger 和 resident claim 单值 `grant` 是并发瓶颈；已有 GrantGroup 仅是最多两个 native-update lane 的显式原子组，不能直接视作通用并发读。U6.7.4 首版限定 immutable resident read，采用每 Grant 独立账本、upper-credit 预留、resident reader set、独立 Fence 和分层失败隔离。实施拆分为 A 纯状态机、B resident read sharing、C 异步 Fence、D Replay/GPU 验收。当前仅完成设计，尚未实现或测试。
+
+
+## 16. U6.7.4-A：多 Grant 账本首个实现切片
+
+新增 `StateCoordinator.choose_batch()` / `GrantBatch`，实现最多 8 个独立 lane、upper-credit reservation、独立 ServiceLedger、原子批量授权和逐 lane settle。测试已补充，但 CI 仍待确认。该切片不代表异步执行或 CUDA 并发，Resident Read Sharing 与 Fence 并发仍属于 U6.7.4-B/C。
