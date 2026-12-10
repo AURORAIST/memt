@@ -626,19 +626,28 @@ class StateCoordinator:
                        and g.operation.owner == owner and claim_id in g.candidate_claims
                        for g in grants)
 
-    def authorize_resident(self, op, claim, *, version_id, revalidated):
-        """Borrow exactly one immutable resident extent for a fenced Grant.
+    def authorize_resident(
+        self, op, claim, *, version_id, revalidated, borrow_lease_id=None
+    ):
+        """Authorize one immutable resident read through the trusted adapter.
 
-        Only the trusted residency adapter may attest the pinned version.
-        Upload is a separate operation owned by the replica itself. Query
-        grants can read only a same-tenant, same-worker immutable extent.
+        Cross-tenant query access is accepted only when the trusted residency
+        adapter supplies a nonempty borrow lease ID after validating the
+        corresponding MemT lease and fencing the physical page use.
         """
         with self._lock:
             self.validate_selection(op)
             c = self.physical._claims[claim]
+            delegated = (
+                isinstance(borrow_lease_id, str) and bool(borrow_lease_id)
+            )
+            tenant_mismatch = c.owner.tenant != op.owner.tenant
             if (revalidated is not True or c.state != "active" or c.role != "resident"
                     or c.pool != "hbm" or c.grant is not None or c.holders
-                    or c.owner.tenant != op.owner.tenant
+                    or (tenant_mismatch and (
+                        not delegated or op.owner.provider != "native-query-resident"
+                    ))
+                    or (not tenant_mismatch and borrow_lease_id is not None)
                     or c.owner.worker_epoch != op.owner.worker_epoch
                     or c.owner.state_incarnation != version_id
                     or c.owner.provider != "page-residency"
