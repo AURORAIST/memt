@@ -268,3 +268,23 @@ and `full`. Supported access patterns: `steady`, `burst`, and bounded
 Zipf-like `zipf`. The output contains `matrix_workload.jsonl` and a manifest
 with the exact parameters and SHA-256 trace digest. This is a workload
 specification only; it is not a runtime replay or performance measurement.
+
+
+### Runtime replay adapter
+
+Run a generated trace against the actual matrix-memory Runtime (CPU by default):
+
+```bash
+python -m tools.experiments.runtime_workload_replay \
+  --trace tools/experiments/results/u53-sparse-zipf/matrix_workload.jsonl \
+  --output-dir tools/experiments/results/u53-sparse-zipf/runtime-cpu \
+  --page-side 8 --device cpu
+```
+
+The adapter executes Runtime transactions for append, resize, sparse point writes,
+local page writes and full replacement; it checks each generated read and a final
+full-matrix readback. It emits a ResourceCostLedger JSONL and a replay report.
+Patch events are explicitly marked as workload-level invalidation markers followed
+by a full-matrix rebuild transaction. This does not yet invoke the inference
+`PatchInvalidator` or establish GPU performance. Use `--device cuda` only on a
+CUDA host with a working PyTorch/CUDA installation.
