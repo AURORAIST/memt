@@ -66,7 +66,7 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert all(row["status"] == "success" for row in outcomes)
     assert all(row["bytes_served"] > 0 for row in outcomes)
     assert all(row["borrowed"] for row in outcomes)
-    assert all(row["arrival_ns"] == 0 for row in outcomes)
+    assert all(row["arrival_ns"] == (row["seq"] // 2) * 1_000_000 for row in outcomes)
     assert (tmp_path / "results" / "summary.json").exists()
 
 
