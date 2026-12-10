@@ -59,6 +59,23 @@ protocol instead. `--commits` bounds concurrent commit forwards: a 24k prompt
 committed by many sessions at once can exhaust the KV pool even when the
 transaction slots are available.
 
+## Matrix-memory resource ledger smoke
+
+Run this from `memt/inference/` after installing the project in editable mode.
+It uses a tiny deterministic matrix and does not need a model checkpoint:
+
+```bash
+python -m tools.experiments.resource_ledger_smoke \
+  --output-dir tools/experiments/results/resource-ledger-smoke \
+  --device cpu --pool-bytes 512
+```
+
+Use `--device cuda` to exercise the real CUDA residency path on a GPU host.
+The runner writes `resource_events.jsonl` and `resource_summary.json`. The
+summary keeps exact HBM / Host allocation lifetimes separate from sampled
+three-tier occupancy; SSD pack extents are not double-counted as independent
+physical allocations.
+
 ## Serving fidelity (inherited quality)
 
 `e4b_recall` asks the serving-side question, not the model-side one: after a fact
