@@ -145,6 +145,7 @@ class ProtectedWindow:
         self._pipe_compute_event = None
         self._pipe_compute_stream = None
         self._pipe_d2h_stream = None
+        self._pipe_h2d_stream = None
         self._pipe_device = None
         # 双缓冲窗口槽编号（0/1），由 group 执行器在预取前设置。
         self.graph_slot_id = 0
@@ -408,6 +409,7 @@ class ProtectedWindow:
             torch.float32, device)
         self._pipe_source = source
         self._pipe_event = event
+        self._pipe_h2d_stream = arena._pipe_stream("h2d", self._graph_slot_id, device)
         self._pipe_device = device
 
     def activate(self, tx, kernel, transition, stream, *, transfer=None):
@@ -509,6 +511,7 @@ class ProtectedWindow:
             self._pipe_compute_event = None
             self._pipe_compute_stream = None
             self._pipe_d2h_stream = None
+            self._pipe_h2d_stream = None
             self._pipe_device = None
             self._release_tile()
             return
