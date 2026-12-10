@@ -134,6 +134,20 @@ Slot 状态机：
 
 新增内部 Slot 数据结构与受控状态迁移；把当前 staged / inflight 的隐式状态逐步迁移到 Slot 对象。先保持调度顺序与执行路径不变，作为纯结构化重构。
 
+### U4.7-A 实现记录（首轮）
+
+当前已新增 `native_execution_slot.py`，定义 `NativeExecutionSlot` 与受控状态迁移，并由 `NativeGroupExecutor` 为每个已授权 Window 建立对应 Slot 记录。现有 `staged / inflight` 队列暂时保留，作为调度兼容层；Slot 对象开始承担生命周期校验，不改变候选选择、提交顺序或事务边界。
+
+当前投影规则：
+
+- 预取前进入 PREPARING，完成预取调用后进入 INPUT_PENDING。
+- Window 激活 / Graph batch 提交成功后，进入 INPUT_READY、COMPUTE_PENDING。
+- `ProtectedWindow.finish` 返回并完成工作量确认后，进入 COMPUTE_READY、FENCED、RECLAIMED。
+- 当前 `ProtectedWindow.finish` 将计算完成、输出处理和 Fence 收敛在同一接口中，因此首轮实现不会伪造一个可观测的 OUTPUT_PENDING 区间；该阶段将在 U4.7-B 拆分 Event 后接入。
+- 提交异常时 Slot 进入 UNKNOWN，禁止复用；UNKNOWN 是终态。
+
+新增 CPU 状态契约测试覆盖合法迁移、非法跳转、Slot 复用和 UNKNOWN 终态。**代码已接入，测试尚待 CI / 本地执行；本记录不代表单测或真实 CUDA 验收通过。**
+
 ### U4.7-B：逐 Slot Fence 记录
 
 为 H2D / Compute / D2H 建立明确 Event 依赖与 Fence Receipt。Receipt 至少关联 Lane、Slot、Tile、Stream / Event 身份和完成状态；禁止以 host enqueue 时间作为完成证明。
