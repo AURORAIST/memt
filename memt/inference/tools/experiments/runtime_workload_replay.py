@@ -1,0 +1,280 @@
+"""Replay deterministic U5.3 workload traces against the real matrix Runtime.
+
+The adapter intentionally starts with the CPU backend. It executes actual
+Runtime transactions and validates read-after-write values; it does not claim
+GPU performance or model-level patch invalidation.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from time import perf_counter_ns
+from typing import Any
+
+import numpy as np
+
+from memt_stack.matrix_memory import (
+    LayoutDescriptor,
+    MatrixDescriptor,
+    Region,
+    ResourceBudget,
+    Runtime,
+)
+from memt_stack.matrix_memory.observability.resource_ledger import ResourceCostLedger
+
+
+def _row_region(page: int, page_side: int) -> Region:
+    return Region((page * page_side, 0), ((page + 1) * page_side, page_side))
+
+
+def _row_payload(page_side: int, seed: int, dtype: str = "float32") -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return rng.standard_normal((page_side, page_side)).astype(dtype)
+
+
+def _load_trace(path: Path) -> list[dict[str, Any]]:
+    events = []
+    with path.open(encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSONL at line {line_number}") from exc
+            if not isinstance(event, dict) or event.get("seq") != len(events):
+                raise ValueError(f"non-contiguous sequence at line {line_number}")
+            events.append(event)
+    if not events:
+        raise ValueError("workload trace is empty")
+    return events
+
+
+def replay_runtime_workload(
+    trace_path: Path,
+    output_dir: Path,
+    *,
+    page_side: int = 8,
+    device: str = "cpu",
+    device_budget_bytes: int = 1 << 20,
+) -> dict[str, Any]:
+    if type(page_side) is not int or page_side < 1:
+        raise ValueError("page_side must be a positive integer")
+    if device not in ("cpu", "cuda"):
+        raise ValueError("device must be cpu or cuda")
+    if type(device_budget_bytes) is not int or device_budget_bytes < 1:
+        raise ValueError("device_budget_bytes must be a positive integer")
+
+    events = _load_trace(trace_path)
+    manifest_path = trace_path.with_name("workload_manifest.json")
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.exists()
+        else {}
+    )
+    initial_pages = int(manifest.get("initial_pages", events[0]["logical_pages_before"]))
+    workload_id = manifest.get("trace_sha256", trace_path.stem)
+    ledger = ResourceCostLedger(
+        workload_id=workload_id,
+        context={"runner": "runtime_workload_replay", "device": device},
+    )
+    budget = ResourceBudget(
+        device_bytes=device_budget_bytes,
+        host_payload_bytes=max(8 << 20, device_budget_bytes * 4),
+        pinned_bytes=0,
+        storage_bytes=1 << 30,
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    expected = np.zeros((initial_pages * page_side, page_side), dtype=np.float32)
+    descriptor = MatrixDescriptor(
+        dtype="float32",
+        shape=expected.shape,
+        page_shape=(page_side, page_side),
+        layout=LayoutDescriptor("u53-row-pages", (0, 1)),
+    )
+    operation_latencies: list[int] = []
+    read_checks = 0
+    commits = 0
+    invalidation_markers = 0
+    rebuilds = 0
+    started = perf_counter_ns()
+
+    with Runtime.open(
+        device=device,
+        budget=budget,
+        resource_ledger=ledger,
+    ) as runtime:
+        handle = runtime.create_matrix(descriptor, expected)
+        for event in events:
+            op = event["op"]
+            page = event.get("page")
+            payload_seed = int(event.get("payload_seed", event["seq"]))
+            op_started = perf_counter_ns()
+
+            if op == "patch_invalidate":
+                invalidation_markers += 1
+                ledger.record(
+                    "invalidate",
+                    object_id=handle.object_id,
+                    logical_version=str(event["generation"]),
+                    reason="workload_patch_boundary",
+                    status="marker_only",
+                    metadata={
+                        "measurement_kind": "workload_replay",
+                        "note": "does not invoke inference PatchInvalidator",
+                    },
+                )
+            elif op == "rebuild":
+                replacement = np.full_like(expected, float(event["generation"] + 1))
+                with handle.begin_transaction() as transaction:
+                    transaction.overwrite(replacement)
+                    transaction.commit()
+                expected = replacement
+                commits += 1
+                rebuilds += 1
+                ledger.record(
+                    "rebuild",
+                    object_id=handle.object_id,
+                    logical_version=str(event["generation"] + 1),
+                    status="success",
+                    metadata={"measurement_kind": "workload_replay"},
+                )
+            elif op == "append":
+                count = int(event["count"])
+                addition = np.vstack(
+                    [_row_payload(page_side, payload_seed + index) for index in range(count)]
+                )
+                with handle.begin_transaction() as transaction:
+                    transaction.append(0, addition)
+                    transaction.commit()
+                expected = np.concatenate((expected, addition), axis=0)
+                commits += 1
+            elif op == "resize":
+                target_pages = int(event["count"])
+                new_shape = (target_pages * page_side, page_side)
+                with handle.begin_transaction() as transaction:
+                    transaction.resize(new_shape, fill_value=0)
+                    transaction.commit()
+                resized = np.zeros(new_shape, dtype=np.float32)
+                rows = min(expected.shape[0], new_shape[0])
+                resized[:rows] = expected[:rows]
+                expected = resized
+                commits += 1
+            elif op == "write_sparse":
+                column = payload_seed % page_side
+                row = int(page) * page_side + ((payload_seed // page_side) % page_side)
+                value = np.float32((payload_seed % 997) / 997.0)
+                with handle.begin_transaction() as transaction:
+                    transaction.write_sparse(
+                        np.asarray([[row, column]], dtype=np.int64),
+                        np.asarray([value], dtype=np.float32),
+                    )
+                    transaction.commit()
+                expected[row, column] = value
+                commits += 1
+            elif op == "write_page":
+                row_data = _row_payload(page_side, payload_seed)
+                region = _row_region(int(page), page_side)
+                with handle.begin_transaction() as transaction:
+                    transaction.write(region, row_data)
+                    transaction.commit()
+                expected[region.starts[0]:region.stops[0], :] = row_data
+                commits += 1
+            elif op == "write_all":
+                replacement = np.vstack(
+                    [
+                        _row_payload(page_side, payload_seed + index)
+                        for index in range(expected.shape[0] // page_side)
+                    ]
+                )
+                with handle.begin_transaction() as transaction:
+                    transaction.overwrite(replacement)
+                    transaction.commit()
+                expected = replacement
+                commits += 1
+            elif op == "read":
+                region = _row_region(int(page), page_side)
+                actual = handle.read(region)
+                wanted = expected[region.starts[0]:region.stops[0], :]
+                if not np.array_equal(actual, wanted):
+                    raise AssertionError(
+                        f"read mismatch at seq={event['seq']} page={page}"
+                    )
+                read_checks += 1
+            else:
+                raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
+
+            operation_latencies.append(perf_counter_ns() - op_started)
+
+        runtime.sample_resource_usage()
+        final_readback = handle.read()
+        if not np.array_equal(final_readback, expected):
+            raise AssertionError("final full-matrix readback mismatch")
+        runtime.delete_matrix(handle)
+        runtime.collect_garbage()
+        runtime.sample_resource_usage()
+
+    elapsed_ns = perf_counter_ns() - started
+    ledger.write_jsonl(output_dir / "resource_events.jsonl")
+    report = {
+        "schema_version": 1,
+        "measurement_kind": "runtime_replay",
+        "device": device,
+        "status": "passed",
+        "trace_file": str(trace_path),
+        "trace_sha256": manifest.get("trace_sha256"),
+        "operation_count": len(events),
+        "read_checks": read_checks,
+        "transaction_commits": commits,
+        "patch_invalidation_markers": invalidation_markers,
+        "rebuilds": rebuilds,
+        "final_shape": list(expected.shape),
+        "final_readback": "exact_match",
+        "elapsed_ns": elapsed_ns,
+        "operation_latency_ns": {
+            "p50": float(np.percentile(operation_latencies, 50)),
+            "p95": float(np.percentile(operation_latencies, 95)),
+            "p99": float(np.percentile(operation_latencies, 99)),
+        },
+        "ledger_event_count": len(ledger),
+        "ledger_errors": ledger.errors,
+        "runtime_measurement_note": (
+            "CPU replay timings are Runtime host-side measurements; they are not "
+            "GPU kernel timings. Patch invalidation is a workload marker followed "
+            "by a full matrix rebuild transaction, not inference PatchInvalidator."
+        ),
+    }
+    (output_dir / "runtime_replay_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trace", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--page-side", type=int, default=8)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--device-budget-bytes", type=int, default=1 << 20)
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            replay_runtime_workload(
+                args.trace,
+                args.output_dir,
+                page_side=args.page_side,
+                device=args.device,
+                device_budget_bytes=args.device_budget_bytes,
+            ),
+            indent=2,
+            sort_keys=True,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
