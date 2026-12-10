@@ -2,7 +2,7 @@
 
 - 文档状态：研究路线基线（Planning Baseline），不是实现完成报告
 - 日期：2026-12-10
-- 代码基线：仓库 `AURORAIST/memt`，分支 `main`，当前检查到的 HEAD：`4f4c4b516423eac4b4533f21f8345d5648167bac`
+- 文档编写前的代码基线：仓库 `AURORAIST/memt`，分支 `main`，检查到的 HEAD：`4f4c4b516423eac4b4533f21f8345d5648167bac`
 - 前置阶段：U4 NativeDispatch / Session 事务 / 在线服务验收尚需完成真实接入与端到端验收
 - 总原则：先固定测量口径，再实现采集器；先得到可复现数据，再形成性能和论文结论
 
