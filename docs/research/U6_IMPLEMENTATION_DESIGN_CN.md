@@ -257,3 +257,8 @@ Trace 新增确定性的 `arrival_ns`。Replay 将同一到达时刻的请求组
 每条请求记录 enqueue 到 grant selection 的真实队列等待时间，并与读操作端到端延迟分开统计。当前 StateCoordinator 的状态机只允许一个 outstanding grant，所以本阶段验证的是**同时到达竞争 + 真实 DRR 选择 + 串行 Grant 执行**，不是并行 Kernel 执行，也不声称已实现 grant 执行期间的新请求异步到达。后续需要先扩展 Coordinator 的并发 Grant 状态机，才能测真正重叠执行。
 
 每条结果还记录 `dispatch_index`、选择时队列深度、可选租户数，以及 Coordinator 选择前后的 deficit 快照，便于复核实际 DRR 决策，而不是只看最终等待时间。
+
+
+## 15. U6.7.4 多 Grant 并发状态机设计基线
+
+设计文档：[`U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md`](U6_7_4_CONCURRENT_GRANT_STATE_MACHINE_CN.md)。当前 Coordinator 的单个 `_grant` / `_state`、共享 ServiceLedger 和 resident claim 单值 `grant` 是并发瓶颈；已有 GrantGroup 仅是最多两个 native-update lane 的显式原子组，不能直接视作通用并发读。U6.7.4 首版限定 immutable resident read，采用每 Grant 独立账本、upper-credit 预留、resident reader set、独立 Fence 和分层失败隔离。实施拆分为 A 纯状态机、B resident read sharing、C 异步 Fence、D Replay/GPU 验收。当前仅完成设计，尚未实现或测试。
