@@ -262,10 +262,20 @@ class TenantResourceRegistry:
         if event_type == "release":
             if not resource_id:
                 raise ValueError("physical release events require resource_id")
+            current = self.get(resource_id)
+            if (
+                getattr(event, "tenant_id", None) not in (None, current.tenant_id)
+                or getattr(event, "resource_tier", None) != current.tier
+                or getattr(event, "bytes", None) != current.nbytes
+            ):
+                raise ValueError("physical release event does not match page ownership")
             return self.release_confirmed(resource_id)
         if event_type in {"pin", "unpin"}:
             if not resource_id:
                 raise ValueError(f"{event_type} events require resource_id")
+            current = self.get(resource_id)
+            if getattr(event, "tenant_id", None) not in (None, current.tenant_id):
+                raise ValueError("page protection event has mismatched tenant owner")
             return self.update_state(
                 resource_id, locked=(event_type == "pin")
             )
