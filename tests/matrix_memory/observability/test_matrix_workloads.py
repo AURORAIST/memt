@@ -1,4 +1,4 @@
-from memt.inference.tools.experiments.matrix_workloads import (
+from tools.experiments.matrix_workloads import (
     generate_matrix_workload,
     trace_sha256,
 )
