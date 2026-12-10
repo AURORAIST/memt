@@ -94,7 +94,13 @@ def replay_runtime_workload(
         layout=LayoutDescriptor("u53-row-pages", (0, 1)),
     )
     maximum_pages = max(
-        int(event["logical_pages_before"]) + (int(event.get("count") or 0) if event["op"] == "append" else 0)
+        (
+            int(event["count"])
+            if event["op"] == "resize"
+            else int(event["logical_pages_before"]) + int(event.get("count") or 0)
+            if event["op"] == "append"
+            else int(event["logical_pages_before"])
+        )
         for event in events
     )
     inference_patch = InferencePatchReplay(
@@ -125,17 +131,6 @@ def replay_runtime_workload(
                     expected,
                     patch_id=f"patch-{event['generation']}",
                     model_version=str(event["generation"]),
-                )
-                ledger.record(
-                    "invalidate",
-                    object_id=handle.object_id,
-                    logical_version=str(event["generation"]),
-                    reason="workload_patch_boundary",
-                    status="marker_only",
-                    metadata={
-                        "measurement_kind": "workload_replay",
-                        "note": "inference InvalidationCoordinator is invoked by this replay",
-                    },
                 )
             elif op == "rebuild":
                 replacement = np.full_like(expected, float(event["generation"]))
