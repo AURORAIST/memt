@@ -96,3 +96,63 @@ def test_access_tracking_and_invalid_resource_metadata():
         _page(nbytes=0)
     with pytest.raises(ValueError, match="set together"):
         _page(borrower_tenant_id="tenant-b")
+
+
+def test_resource_ledger_events_create_and_release_tenant_owned_pages():
+    from memt_stack.matrix_memory.observability.resource_ledger import ResourceEvent
+
+    registry = TenantResourceRegistry()
+    allocated = ResourceEvent(
+        event_type="allocate",
+        event_id="alloc-1",
+        run_id="run-1",
+        resource_id="physical-page-1",
+        resource_tier="hbm",
+        tenant_id="tenant-a",
+        object_id="object-a",
+        page_id="page-1",
+        bytes=2048,
+        start_ns=1,
+        end_ns=1,
+        status="completed",
+        metadata={"state_unknown": False, "logical_version": 3},
+    )
+    page = registry.ingest_resource_event(allocated)
+    assert page.tenant_id == "tenant-a"
+    assert page.logical_version == 3
+    assert registry.snapshot()["by_tenant"]["tenant-a"]["owned_bytes"] == 2048
+
+    released = ResourceEvent(
+        event_type="release",
+        event_id="release-1",
+        run_id="run-1",
+        resource_id="physical-page-1",
+        resource_tier="hbm",
+        tenant_id="tenant-a",
+        bytes=2048,
+        start_ns=2,
+        end_ns=2,
+        status="completed",
+    )
+    registry.ingest_resource_event(released)
+    assert registry.snapshot()["page_count"] == 0
+    assert registry.snapshot()["released_bytes_by_tier"]["hbm"] == 2048
+
+
+def test_resource_event_without_tenant_identity_is_not_guessed():
+    from memt_stack.matrix_memory.observability.resource_ledger import ResourceEvent
+
+    registry = TenantResourceRegistry()
+    event = ResourceEvent(
+        event_type="allocate",
+        event_id="alloc-unattributed",
+        run_id="run-1",
+        resource_id="physical-page-1",
+        resource_tier="hbm",
+        bytes=1024,
+        start_ns=1,
+        end_ns=1,
+        status="completed",
+    )
+    with pytest.raises(ValueError, match="tenant_id"):
+        registry.ingest_resource_event(event)
