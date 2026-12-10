@@ -103,6 +103,7 @@ def test_resource_ledger_events_create_and_release_tenant_owned_pages():
 
     registry = TenantResourceRegistry()
     allocated = ResourceEvent(
+        schema_version=1,
         event_type="allocate",
         event_id="alloc-1",
         run_id="run-1",
@@ -123,6 +124,7 @@ def test_resource_ledger_events_create_and_release_tenant_owned_pages():
     assert registry.snapshot()["by_tenant"]["tenant-a"]["owned_bytes"] == 2048
 
     released = ResourceEvent(
+        schema_version=1,
         event_type="release",
         event_id="release-1",
         run_id="run-1",
@@ -144,6 +146,7 @@ def test_resource_event_without_tenant_identity_is_not_guessed():
 
     registry = TenantResourceRegistry()
     event = ResourceEvent(
+        schema_version=1,
         event_type="allocate",
         event_id="alloc-unattributed",
         run_id="run-1",
