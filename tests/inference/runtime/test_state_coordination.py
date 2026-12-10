@@ -823,6 +823,26 @@ def test_reader_lease_batch_is_atomic_and_fence_protected():
         p.release_reader("lease-good", fence_confirmed=True)
 
 
+
+def test_external_holder_and_reader_lease_are_independent_retirement_guards():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    holder = owner("a", "external-holder")
+    reader = Owner(
+        "a", "reader-session", "1", "reader-tx", "worker",
+        "native-query-resident", "reader-state", "reader-request"
+    )
+    p.hold(claim, holder)
+    p.register_readers((ReaderLease("holder-reader", claim, 401, reader, "pv"),))
+    p.activate_reader("holder-reader")
+    p.release_reader("holder-reader", fence_confirmed=True)
+    with pytest.raises(RuntimeError, match="still in use"):
+        p.request_retirement(claim)
+    p.unhold(claim, holder)
+    p.request_retirement(claim)
+
+
+
 def test_unknown_reader_quarantines_resident_and_blocks_retirement():
     p = coordinator().physical
     claim, key = resident_claim(p)
