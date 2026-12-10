@@ -467,3 +467,5 @@ The tenant trace schema also repeats the complete `tenant_weights` map in each e
 The tenant workload trace includes deterministic `arrival_ns` values. The replay groups simultaneous arrivals, submits all currently queued `Operation` objects to the real `StateCoordinator.choose()`, and dispatches the selected operation through `ResidencyAuthority.read(..., preselected=True)`. This exercises the coordinator's actual deficit selection instead of a second, shadow DRR implementation. Per-request queue wait is measured from enqueue to grant selection and reported separately from read latency.
 
 The current StateCoordinator intentionally permits one outstanding grant. Therefore this phase measures simultaneous-arrival contention and DRR selection under serialized grants; it does not claim overlapping execution, concurrent CUDA kernels, or full asynchronous arrival during an in-flight grant.
+
+The per-request outcome also records `dispatch_index`, `queue_depth_at_selection`, `eligible_tenant_count`, and the coordinator deficit snapshots before/after selection. These fields make DRR decisions auditable against the actual runtime state.
