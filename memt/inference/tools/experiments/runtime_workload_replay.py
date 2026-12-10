@@ -195,6 +195,7 @@ def replay_runtime_workload(
             )
             if general_nvtx:
                 nvtx_range_count += 1
+            runtime_started = perf_counter_ns()
 
             if op == "patch_invalidate":
                 invalidation_markers += 1
@@ -282,7 +283,8 @@ def replay_runtime_workload(
             else:
                 raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
 
-            runtime_operation_latencies.append(perf_counter_ns() - op_started)
+            if op != "patch_invalidate":
+                runtime_operation_latencies.append(perf_counter_ns() - runtime_started)
             _nvtx_pop(general_nvtx)
 
             inference_nvtx = _nvtx_push(
