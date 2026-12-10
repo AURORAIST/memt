@@ -684,7 +684,7 @@ U7 完整实验、消融与论文
 | U5/U6/U7 总体研究路线 | 本文固定 |
 | U4 NativeDispatch 服务级真实接入 | 待验收 |
 | U4 Session 独立事务真实发布 | 待验收 |
-| U5.1 Resource Cost Ledger | 进行中：事件 Schema、HBM alloc/release、Page Residency、TransferBatch、Kernel、Commit / Abort 已接入；Host / SSD 分层记账和采样积分待补（CPU CI 已通过，GPU job 仍待运行） |
+| U5.1 Resource Cost Ledger | 核心实现已接入：JSONL Schema、HBM / Host 分配释放、SSD 读写、三层占用采样、Page Residency、TransferBatch、Kernel、Commit / Abort；Python 3.11/3.12/3.13 CPU CI 与 Lint 通过，GPU job 仍待运行；Patch invalidate/rebuild 事件与独立 smoke runner 待补 |
 | U5.2 成本计算器 | 待实现 |
 | U5.3 矩阵工作负载生成器 | 待实现 / 复用现有生成器 |
 | U5.4-U5.5 基线与采集工具 | 待实现 / 复用现有实验框架 |
@@ -693,6 +693,6 @@ U7 完整实验、消融与论文
 | U6 | 等待 U5 成本口径稳定后实现 |
 | U7 | 等待 U5/U6 数据后开展 |
 
-**下一项开发任务：U5.1.2 Host / SSD 分层记账与采样积分。**
+**下一项开发任务：U5.1.3 Patch 失效事件与独立 Ledger Smoke Runner。**
 
-在当前已接入的 HBM、Page Residency、TransferBatch、Kernel、Commit / Abort 事件基础上，补齐 HostStore / DiskStore 的读写与物理驻留采样。SSD pack 是共享物理分配，不能把每个 Page extent 重复计为一份独立物理容量。之后再完成完整 JSONL 验收和 GPU 路径验证；当前 CUDA Kernel 事件仅表示主机提交时间，不代表 GPU 执行时间。
+补齐 Patch / Model-Version 变化引起的 invalidate、rebuild 事件，并提供一条可重复执行的 smoke 命令：运行小矩阵工作负载、输出 JSONL 原始账本与汇总 JSON、校验 HBM allocation/release 配对和 Host / SSD 采样。之后 U5.1 才进入完成状态，再实现 U5.2 成本计算器。CUDA Kernel 事件当前仍只表示主机提交时间，不代表 GPU 执行时间。
