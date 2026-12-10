@@ -459,6 +459,73 @@ def test_resident_query_grant_keeps_claim_and_rejects_foreign_tenant():
     assert p.snapshot()["pools"]["hbm"]["active"] == 0
 
 
+
+def test_resident_query_grant_uses_reader_lease_and_releases_after_fence():
+    c = coordinator()
+    claim, _ = resident_claim(c.physical)
+    request_owner = Owner(
+        "a", "query-session", "1", "query-tx", "worker",
+        "native-query-resident", "query-state", "query-request"
+    )
+    request = Operation(request_owner, "query-reader", "manifest", "pv", work(4), 0)
+    c.choose((request,))
+    grant = c.authorize_resident(
+        request, claim, version_id="pv", revalidated=True
+    )
+    lease_id = c._reader_leases[grant.grant_id]
+    assert c.physical._claims[claim].grant is None
+    assert c.physical._claims[claim].readers[lease_id][1] == "AUTHORIZED"
+    c.start(grant)
+    assert c.physical._claims[claim].readers[lease_id][1] == "ACTIVE"
+    c.submit(grant, 0, work(4))
+    c.confirm(grant, 0, work(4))
+    c.finish(grant, fenced=True)
+    assert lease_id not in c.physical._reader_index
+    assert c.physical._claims[claim].state == "active"
+    assert c.settle(grant).work == work(4)
+
+
+def test_resident_query_cancel_before_start_releases_authorized_reader():
+    c = coordinator()
+    claim, _ = resident_claim(c.physical)
+    request_owner = Owner(
+        "a", "query-session", "1", "query-tx", "worker",
+        "native-query-resident", "query-state", "query-request"
+    )
+    request = Operation(request_owner, "query-reader", "manifest", "pv", work(4), 0)
+    c.choose((request,))
+    grant = c.authorize_resident(
+        request, claim, version_id="pv", revalidated=True
+    )
+    lease_id = c._reader_leases[grant.grant_id]
+    assert c.cancel(grant) is True
+    assert lease_id not in c.physical._reader_index
+    assert c.settle(grant).cancelled
+
+
+def test_unknown_resident_query_quarantines_reader_without_releasing_it():
+    c = coordinator()
+    claim, _ = resident_claim(c.physical)
+    request_owner = Owner(
+        "a", "query-session", "1", "query-tx", "worker",
+        "native-query-resident", "query-state", "query-request"
+    )
+    request = Operation(request_owner, "query-reader", "manifest", "pv", work(4), 0)
+    c.choose((request,))
+    grant = c.authorize_resident(
+        request, claim, version_id="pv", revalidated=True
+    )
+    lease_id = c._reader_leases[grant.grant_id]
+    c.start(grant)
+    with pytest.raises(RuntimeError, match="completion not confirmed"):
+        c.finish(grant, fenced=False)
+    assert c.physical._claims[claim].state == "quarantine"
+    assert c.physical._claims[claim].readers[lease_id][1] == "UNKNOWN"
+    assert lease_id in c.physical._reader_index
+    with pytest.raises(RuntimeError):
+        c.physical.request_retirement(claim)
+
+
 def test_update_grant_detaches_resident_input_but_retires_window():
     c = coordinator()
     p = c.physical
