@@ -602,9 +602,6 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                                 lane.stream, transfer=lane.transfer)
                             except BaseException as exc:
                                 slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
-                                raise
-                            slot.transition(NativeSlotState.INPUT_READY)
-                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
                                 runtime._record_resource_event(
                                     "kernel", object_id=tx.object_id,
                                     logical_version=str(tx.base_manifest.generation),
@@ -621,6 +618,8 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                     },
                                 )
                                 raise
+                            slot.transition(NativeSlotState.INPUT_READY)
+                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
                             runtime._record_resource_event(
                                 "kernel", object_id=tx.object_id,
                                 logical_version=str(tx.base_manifest.generation),
