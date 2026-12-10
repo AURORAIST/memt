@@ -225,7 +225,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
 
         demand = {tenant: 0 for tenant in tenants}
         satisfied = {tenant: 0 for tenant in tenants}
-        waits = {tenant: [] for tenant in tenants}
+        latencies = {tenant: [] for tenant in tenants}
         outcomes = []
         borrow_count = 0
         reclaim_events = []
@@ -258,7 +258,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                 )
                 registry.mark_access(resource.resource_id)
                 satisfied[requester] += PAGE_BYTES
-                waits[requester].append(max(0, elapsed))
+                latencies[requester].append(max(0, elapsed))
                 outcomes.append({
                     "seq": event["seq"],
                     "request_id": event["request_id"],
@@ -311,7 +311,6 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             quotas={tenant: weighted_hbm[tenant] for tenant in tenants},
             demand_bytes_by_tenant=demand,
             leases_snapshot=leases_snapshot,
-            wait_samples_ns_by_tenant=waits,
         )
         satisfaction = [
             (satisfied[tenant] / demand[tenant]) if demand[tenant] else 0.0
@@ -320,6 +319,16 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
         pool_stats = runtime.device_pool.stats()
         physical = coordinator.physical.snapshot()
         trace_digest = hashlib.sha256(trace_path.read_bytes()).hexdigest()
+        latency_summary = {}
+        for tenant in tenants:
+            samples = sorted(latencies[tenant])
+            latency_summary[tenant] = {
+                "count": len(samples),
+                "mean_ns": None if not samples else sum(samples) / len(samples),
+                "p50_ns": None if not samples else samples[(len(samples) - 1) // 2],
+                "p95_ns": None if not samples else samples[max(0, int(np.ceil(0.95 * len(samples))) - 1)],
+                "max_ns": None if not samples else samples[-1],
+            }
         summary = {
             "schema_version": 1,
             "experiment": "u6.7.2_tenant_fairness_replay",
@@ -344,6 +353,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             "borrowed_read_count": borrow_count,
             "demand_bytes_by_tenant": demand,
             "satisfied_bytes_by_tenant": satisfied,
+            "end_to_end_read_latency_ns_by_tenant": latency_summary,
             "demand_satisfaction_by_tenant": {
                 tenant: (None if demand[tenant] == 0 else satisfied[tenant] / demand[tenant])
                 for tenant in tenants
