@@ -499,17 +499,27 @@ class StateCoordinator:
                 for tenant in active:
                     self.deficit[tenant] += quanta * self.quantum
             selected, remaining = [], list(ops)
+            selected_by_tenant = dict.fromkeys(active, 0)
             while remaining and len(selected) < limit:
-                eligible = [
-                    op for op in remaining
-                    if self.deficit[op.owner.tenant] - self._reserved_credits[op.owner.tenant] > 0
-                ]
+                eligible = []
+                for candidate in remaining:
+                    effective_deficit = (
+                        self.deficit[candidate.owner.tenant]
+                        - self._reserved_credits[candidate.owner.tenant]
+                    )
+                    upper_cost = self._service.profile.cost(candidate.upper)
+                    # Preserve legacy DRR's one-operation overshoot, but never
+                    # let a second in-flight upper bound reuse that overshoot.
+                    if (effective_deficit > 0 if selected_by_tenant[candidate.owner.tenant] == 0
+                            else effective_deficit >= upper_cost):
+                        eligible.append(candidate)
                 if not eligible:
                     break
                 op = min(eligible, key=lambda item: (
                     item.sequence, item.owner.tenant, item.operation_id
                 ))
                 self._reserved_credits[op.owner.tenant] += self._service.profile.cost(op.upper)
+                selected_by_tenant[op.owner.tenant] += 1
                 selected.append(op)
                 remaining.remove(op)
             if not selected:
