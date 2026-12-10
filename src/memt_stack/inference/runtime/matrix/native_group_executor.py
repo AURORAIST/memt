@@ -328,7 +328,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             import torch
 
                             for window in windows:
-                                slot = slot_for(lane_id if lane_id is not None else 0, window)
+                                slot = slot_for(i, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=stream)
                             with torch.cuda.stream(stream):
