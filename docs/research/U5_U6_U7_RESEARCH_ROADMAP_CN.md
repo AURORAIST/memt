@@ -721,3 +721,5 @@ U7 完整实验、消融与论文
 - U6.7 第一条端到端实验路径已新增 `memt/inference/tools/experiments/tenant_fairness_experiment.py`：固定 DevicePool、两租户 Page、无 Lease 拒绝、Lease 授权只读、owner demand/revoke、Fence 后归还、U6.5 确认物理回收，并对比 baseline/borrowed demand-satisfaction。该 runner 仅是控制路径 smoke，不是完整多租户公平性实验矩阵。
 
 后续执行原则：U5.6 的在线验收可独立补齐，不阻塞 U6 服务层开发；但 U7 正式性能结论必须补齐对应的真实服务和 GPU 证据。不要为了等待 CI 或单元测试排队而停止独立设计与实现工作。
+
+- U6.7.1 已新增确定性多租户 workload matrix 生成器：2/4/8/16 Tenant × steady/burst/Zipf，记录 seed、权重、请求需求、Page ID 和 SHA-256；仅生成实验输入，不声称已经执行真实竞争或测得公平性。下一步将这些 trace 接入真实共享资源执行路径。
