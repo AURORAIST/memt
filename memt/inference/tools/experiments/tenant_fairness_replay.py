@@ -211,6 +211,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                     expected_pages[(tenant, page_id)] = np.full(
                         PAGE_SIDE, tenant_index * 10000 + page_id, dtype=np.float32
                     )
+        pool_peak_allocated_bytes = runtime.device_pool.stats().allocated_bytes
 
         registry = TenantResourceRegistry()
         planner = ReclaimPlanner(
@@ -329,6 +330,9 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                 "p95_ns": None if not samples else samples[max(0, int(np.ceil(0.95 * len(samples))) - 1)],
                 "max_ns": None if not samples else samples[-1],
             }
+        reclaim_result = reclaim_events[0] if reclaim_events else {}
+        reclaimed_bytes = int(reclaim_result.get("reclaimed_bytes", 0))
+        reclaim_count = int(reclaim_result.get("released_page_count", 0))
         summary = {
             "schema_version": 1,
             "experiment": "u6.7.2_tenant_fairness_replay",
@@ -342,6 +346,8 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             "device": device,
             "pool_budget_bytes": pool_bytes,
             "pool_allocated_bytes_after_reclaim": pool_stats.allocated_bytes,
+            "pool_peak_allocated_bytes_observed": pool_peak_allocated_bytes,
+            "hbm_peak_utilization_ratio": pool_peak_allocated_bytes / pool_bytes,
             "tenant_ids": tenants,
             "tenant_count": len(tenants),
             "page_count_per_tenant": page_count,
@@ -351,6 +357,10 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
             "success_count": sum(row["status"] == "success" for row in outcomes),
             "failure_count": sum(row["status"] != "success" for row in outcomes),
             "borrowed_read_count": borrow_count,
+            "borrowed_bytes_total": leases_snapshot["returned_bytes"],
+            "reclaim_count": reclaim_count,
+            "reclaimed_bytes": reclaimed_bytes,
+            "admission_wait_measured": False,
             "demand_bytes_by_tenant": demand,
             "satisfied_bytes_by_tenant": satisfied,
             "end_to_end_read_latency_ns_by_tenant": latency_summary,
