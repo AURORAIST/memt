@@ -194,3 +194,18 @@ U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict(
 - 输出每租户 reclaimed_loss_ns；此值必须由实验或实际重建计量提供，Reporter 不会把预测损失冒充实测损失。
 
 指标边界：Jain demand-satisfaction 不等于 GPU-time fairness，也不代表已经完成真实多租户竞争实验。它是资源需求满足度的统计指标；U6.7 需要用固定预算的真实竞争负载采集输入数据。
+
+
+## 13. U6.3 → GMMR 借用访问授权补充
+
+为避免 Lease 仅作为 MemT 账本标签、实际却无法跨租户读取，本轮补上了受控访问路径：
+
+- `BorrowLeaseManager.begin_access()`：校验 ACTIVE、未过期、resource_id、owner、borrower 与 registry 绑定；将页面标记 active / in-flight。
+- `ResidencyAuthority.attach_borrow_lease_manager()`：只接受具备 begin/end access 的受信任 Lease 管理器。
+- `ResidencyAuthority.read(..., borrow_lease_id=...)`：同租户读取不变；跨租户读取必须提供 Lease ID，并由 LeaseManager 在申请 GMMR PageDeviceLease 前授权。
+- `StateCoordinator.authorize_resident(..., borrow_lease_id=...)`：仅对受信任 ResidencyAuthority 已验证的跨租户 query Grant 开放委托身份；物理 Claim 和 allocation 的 owner 始终保持原 Tenant。
+- GMMR DeviceLease 关闭、reap 且确认无底层 lease 后，才调用 `BorrowLeaseManager.end_access()`。
+- owner demand / overdue 后拒绝新访问；存在 active access 时不允许 confirm_return。
+- Lease 返回后，原 owner 可通过 U6.5 Executor 回收同一个 generation-qualified 物理 extent。
+
+这不是把物理资源转移给 borrower：它只是一个有期限、可撤销的只读访问委托。当前实现只覆盖 immutable resident Page read，不允许 borrower 写入、发布新 PageVersion 或取得物理所有权。跨租户写操作仍需独立的 COW/事务授权设计。
