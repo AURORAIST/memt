@@ -12,6 +12,7 @@ from memt_stack.inference.runtime.state_coordination import (
     PhysicalLedger,
     PreparedReceipt,
     RetirementReceipt,
+    ReaderLease,
     StateCoordinator,
 )
 from memt_stack.inference.runtime.tenancy import TenantQuota
@@ -662,3 +663,68 @@ def test_group_candidate_authorization_rejects_unknown_lane():
     group.submit(ga, 0, work(12))
     group.unknown(ga)
     assert not c.candidate_is_authorized(ax, a.owner)
+
+
+
+def resident_claim(p, tenant="a", version="pv"):
+    backing = Owner(tenant, "residency", "1", "immutable-page", "worker",
+                    "page-residency", version, version)
+    return prepared(p, backing, role="resident")
+
+
+def test_reader_leases_share_resident_and_release_independently():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    a = Owner("a", "s-a", "1", "tx-a", "worker", "native-query-resident", "state-a", "r-a")
+    b = Owner("a", "s-b", "1", "tx-b", "worker", "native-query-resident", "state-b", "r-b")
+    leases = (
+        ReaderLease("lease-a", claim, 101, a, "pv"),
+        ReaderLease("lease-b", claim, 102, b, "pv"),
+    )
+    p.register_readers(leases)
+    assert p.snapshot()["readers"][("hbm", "resident", "a")] == 2
+    p.activate_reader("lease-a")
+    p.activate_reader("lease-b")
+    p.release_reader("lease-a", fence_confirmed=True)
+    assert p.snapshot()["readers"][("hbm", "resident", "a")] == 1
+    with pytest.raises(RuntimeError, match="still in use"):
+        p.request_retirement(claim)
+    p.release_reader("lease-b", fence_confirmed=True)
+    assert p.snapshot()["readers"][("hbm", "resident", "a")] == 0
+
+
+def test_reader_lease_batch_is_atomic_and_fence_protected():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    a = Owner("a", "s-a", "1", "tx-a", "worker", "native-query-resident", "state-a", "r-a")
+    good = ReaderLease("lease-good", claim, 201, a, "pv")
+    wrong = ReaderLease("lease-wrong", claim, 202, owner("b"), "pv")
+    with pytest.raises(RuntimeError, match="invalid resident reader binding"):
+        p.register_readers((good, wrong))
+    assert not p._claims[claim].readers
+    p.register_readers((good,))
+    with pytest.raises(RuntimeError, match="pre-start release"):
+        p.release_reader("lease-good")
+    p.activate_reader("lease-good")
+    with pytest.raises(RuntimeError, match="confirmed fence"):
+        p.release_reader("lease-good")
+    assert "lease-good" in p._reader_index
+    p.release_reader("lease-good", fence_confirmed=True)
+    with pytest.raises(RuntimeError, match="unknown reader lease"):
+        p.release_reader("lease-good", fence_confirmed=True)
+
+
+def test_unknown_reader_quarantines_resident_and_blocks_retirement():
+    p = coordinator().physical
+    claim, key = resident_claim(p)
+    a = Owner("a", "s-a", "1", "tx-a", "worker", "native-query-resident", "state-a", "r-a")
+    p.register_readers((ReaderLease("lease-unknown", claim, 301, a, "pv"),))
+    p.activate_reader("lease-unknown")
+    p.mark_reader_unknown("lease-unknown")
+    assert p.snapshot()["pools"]["hbm"]["quarantine"] == 20
+    with pytest.raises(RuntimeError):
+        p.request_retirement(claim)
+    with pytest.raises(RuntimeError):
+        p.release_reader("lease-unknown", fence_confirmed=True)
+    with pytest.raises(RuntimeError):
+        p.retire(RetirementReceipt(claim, p._claims[claim].owner, key, True))
