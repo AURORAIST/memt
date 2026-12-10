@@ -1,8 +1,9 @@
-"""Replay deterministic U5.3 workload traces against the real matrix Runtime.
+"""Replay deterministic U5.3 traces against general and inference matrix runtimes.
 
-The adapter intentionally starts with the CPU backend. It executes actual
-Runtime transactions and validates read-after-write values; it does not claim
-GPU performance or model-level patch invalidation.
+The general Runtime can use CPU or CUDA. Patch-bearing traces additionally run
+all operations through the inference COW transaction path and its real
+InvalidationCoordinator on a bounded CPU PageManager. This is correctness
+coverage, not model-serving or inference-GPU performance evidence.
 """
 
 from __future__ import annotations
