@@ -201,8 +201,44 @@ def analyze_nsys_sqlite(
     activity_intervals = kernel_intervals + memcpy_intervals
 
     kernel_by_name: dict[str, list[int]] = defaultdict(list)
+    device_rows: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
+        lambda: {"kernels": [], "memcpys": []}
+    )
     for row in kernel_rows:
         kernel_by_name[row["name"]].append(row["duration_ns"])
+        device_rows[str(row.get("deviceId", "unknown"))]["kernels"].append(row)
+    for row in memcpy_rows:
+        device_rows[str(row.get("deviceId", "unknown"))]["memcpys"].append(row)
+
+    per_device = {}
+    per_device_busy_ns = 0
+    for device_id, grouped in sorted(device_rows.items()):
+        device_kernels = grouped["kernels"]
+        device_memcpys = grouped["memcpys"]
+        device_kernel_intervals = [
+            (item["start_ns"], item["end_ns"])
+            for item in device_kernels if item["duration_ns"] > 0
+        ]
+        device_memcpy_intervals = [
+            (item["start_ns"], item["end_ns"])
+            for item in device_memcpys if item["duration_ns"] > 0
+        ]
+        device_busy_ns = _union_duration(
+            device_kernel_intervals + device_memcpy_intervals
+        )
+        per_device_busy_ns += device_busy_ns
+        per_device[device_id] = {
+            "kernel_count": len(device_kernels),
+            "memcpy_count": len(device_memcpys),
+            "kernel_duration_ns": sum(
+                item["duration_ns"] for item in device_kernels
+            ),
+            "memcpy_duration_ns": sum(
+                item["duration_ns"] for item in device_memcpys
+            ),
+            "memcpy_bytes": sum(int(item.get("bytes", 0)) for item in device_memcpys),
+            "busy_union_ns": device_busy_ns,
+        }
 
     memcpy_by_kind: dict[str, dict[str, int]] = {}
     for row in memcpy_rows:
@@ -257,10 +293,12 @@ def analyze_nsys_sqlite(
             "by_copy_kind": memcpy_by_kind,
         },
         "gpu_activity": {
-            "busy_union_ns": _union_duration(activity_intervals),
+            "busy_union_ns": per_device_busy_ns,
+            "wall_clock_union_ns": _union_duration(activity_intervals),
             "overlap_factor": (
                 sum(kernel_durations) + sum(memcpy_durations)
-            ) / max(1, _union_duration(activity_intervals)),
+            ) / max(1, per_device_busy_ns),
+            "per_device": per_device,
         },
         "cuda_api_activity": api_summary,
         "nvtx_ranges": {
