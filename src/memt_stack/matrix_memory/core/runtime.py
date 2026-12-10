@@ -1119,8 +1119,10 @@ class Runtime:
         """Sample managed HBM, Host, and SSD occupancy at one control boundary.
 
         HBM allocation lifetimes are also tracked exactly by DevicePool events.
-        Host and SSD samples provide a separately-labelled last-observation-hold
-        estimate; they are not a substitute for allocation-level SSD pack events.
+        Host and SSD snapshots are exact at sampling instants; Byte-Second
+        integration between samples is a last-observation-hold estimate. SSD
+        pack extents share physical files, so samples measure physical occupancy
+        without summing each Page payload as a separate allocation.
         """
         with self._execution_lock, self._metadata_lock:
             self._ensure_open()
