@@ -59,6 +59,7 @@ def generate_tenant_workload(
 
     rng = random.Random(seed)
     tenants = [f"tenant-{i:02d}" for i in range(tenant_count)]
+    tenant_weights = dict(zip(tenants, weights))
     trace = []
     for step in range(steps):
         tenant = _tenant_for_step(rng, tenants, access_pattern, step)
@@ -75,6 +76,7 @@ def generate_tenant_workload(
             "phase": phase,
             "demand_bytes": demand_multiplier,
             "weight": weights[int(tenant.split("-")[1])],
+            "tenant_weights": tenant_weights,
             "seed": seed,
         })
     return trace
