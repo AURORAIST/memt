@@ -247,6 +247,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
         # The coordinator currently supports one outstanding grant, so grants
         # execute serially while DRR chooses among all queued eligible requests.
         pending = []
+        dispatch_index = 0
         arrival_groups = {}
         for event in events:
             arrival_groups.setdefault(event["arrival_ns"], []).append(event)
@@ -267,7 +268,9 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                     )
                     for item in pending
                 ]
+                deficit_before_selection = dict(coordinator.deficit)
                 selected = coordinator.choose(pending_operations)
+                deficit_after_selection = dict(coordinator.deficit)
                 if selected is None:
                     raise RuntimeError("DRR returned no selection for a nonempty queue")
                 selected_index = next(
@@ -310,6 +313,11 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                     waits[requester].append(queue_wait_ns)
                     outcomes.append({
                         "seq": event["seq"],
+                        "dispatch_index": dispatch_index,
+                        "queue_depth_at_selection": len(pending_operations),
+                        "eligible_tenant_count": len({op.owner.tenant for op in pending_operations}),
+                        "deficit_before_selection": deficit_before_selection,
+                        "deficit_after_selection": deficit_after_selection,
                         "request_id": event["request_id"],
                         "tenant_id": requester,
                         "page_owner_tenant_id": owner,
@@ -329,6 +337,11 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                     waits[requester].append(queue_wait_ns)
                     outcomes.append({
                         "seq": event["seq"],
+                        "dispatch_index": dispatch_index,
+                        "queue_depth_at_selection": len(pending_operations),
+                        "eligible_tenant_count": len({op.owner.tenant for op in pending_operations}),
+                        "deficit_before_selection": deficit_before_selection,
+                        "deficit_after_selection": deficit_after_selection,
                         "request_id": event["request_id"],
                         "tenant_id": requester,
                         "page_owner_tenant_id": owner,
@@ -345,6 +358,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
                     if lease is not None:
                         leases.request_owner_return(lease.lease_id, reason="owner_demand")
                         leases.confirm_return(lease.lease_id)
+                dispatch_index += 1
 
         if any(row["status"] != "success" for row in outcomes):
             failed = [row for row in outcomes if row["status"] != "success"]
@@ -391,7 +405,7 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
         reclaim_count = int(reclaim_result.get("released_page_count", 0))
         summary = {
             "schema_version": 1,
-            "experiment": "u6.7.2_tenant_fairness_replay",
+            "experiment": "u6.7.3_tenant_fairness_drr_arrival_replay",
             "status": "completed",
             "execution_mode": "concurrent_arrival_serialized_grants",
             "measurement_kind": (
