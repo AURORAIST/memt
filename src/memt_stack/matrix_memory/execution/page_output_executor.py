@@ -7,6 +7,7 @@ The ordinary Transaction remains the only publication authority.
 
 from contextlib import ExitStack
 from dataclasses import dataclass
+from time import monotonic_ns
 
 from ..core.transaction import Transaction
 from .page_output_plan import PageOutputPlan
@@ -121,7 +122,55 @@ def execute_page_tile(tx, plan, coordinate, kernel, *, stream=None,
                 if scratch_lease is not None:
                     uses.enter_context(scratch_lease.use_on(stream))
                 views = TileInputs(tuple(lease.view() for lease in leases), tile)
-                if kernel(views, out, scratch, tile, stream) is not None:
+                kernel_started_ns = monotonic_ns()
+                try:
+                    kernel_result = kernel(views, out, scratch, tile, stream)
+                except BaseException as exc:
+                    runtime._record_resource_event(
+                        "kernel",
+                        object_id=tx.object_id,
+                        logical_version=str(tx.base_manifest.generation),
+                        transaction_id=tx.transaction_id,
+                        tile_id=",".join(str(index) for index in tile.coordinate),
+                        start_ns=kernel_started_ns,
+                        end_ns=monotonic_ns(),
+                        status="failed",
+                        reason=type(exc).__name__,
+                        metadata={
+                            "operation": getattr(kernel, "__name__", type(kernel).__name__),
+                            "device": runtime.device_pool.device,
+                            "timing_scope": (
+                                "host_enqueue" if runtime.device_pool.device.startswith("cuda")
+                                else "host_execution"
+                            ),
+                        },
+                    )
+                    raise
+                kernel_ended_ns = monotonic_ns()
+                kernel_ok = kernel_result is None
+                runtime._record_resource_event(
+                    "kernel",
+                    object_id=tx.object_id,
+                    logical_version=str(tx.base_manifest.generation),
+                    transaction_id=tx.transaction_id,
+                    tile_id=",".join(str(index) for index in tile.coordinate),
+                    start_ns=kernel_started_ns,
+                    end_ns=kernel_ended_ns,
+                    status=(
+                        "submitted" if runtime.device_pool.device.startswith("cuda") and kernel_ok
+                        else "completed" if kernel_ok else "failed"
+                    ),
+                    reason=None if kernel_ok else "kernel_returned_non_none",
+                    metadata={
+                        "operation": getattr(kernel, "__name__", type(kernel).__name__),
+                        "device": runtime.device_pool.device,
+                        "timing_scope": (
+                            "host_enqueue" if runtime.device_pool.device.startswith("cuda")
+                            else "host_execution"
+                        ),
+                    },
+                )
+                if not kernel_ok:
                     raise TypeError("Page kernel must write into output and return None")
         owners.close()
         return tile
