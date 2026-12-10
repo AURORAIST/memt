@@ -46,8 +46,8 @@ def test_patch_invalidation_precedes_generation_advance_and_rebuild():
     invalidate = trace[invalidate_index]
     rebuild = trace[invalidate_index + 1]
     assert rebuild["op"] == "rebuild"
-    assert invalidate["generation"] == rebuild["generation"]
-    assert trace[invalidate_index + 2]["generation"] == invalidate["generation"] + 1
+    assert rebuild["generation"] == invalidate["generation"] + 1
+    assert trace[invalidate_index + 2]["generation"] == rebuild["generation"]
 
 
 def test_invalid_parameters_fail_fast():
