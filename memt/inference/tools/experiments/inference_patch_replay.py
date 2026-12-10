@@ -210,6 +210,7 @@ class InferencePatchReplay:
                 raise AssertionError(
                     f"Inference replay read mismatch at seq={event['seq']}"
                 )
+            self.operation_count += 1
             return True
 
         else:
