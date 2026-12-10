@@ -460,3 +460,10 @@ This first version is explicitly `execution_mode=serial`: it measures real end-t
 
 
 The tenant trace schema also repeats the complete `tenant_weights` map in each event. Replay validates that it is stable and covers every requester and page owner, so weighted quota allocation is preserved even when a Zipf trace contains no requests from a particular tenant.
+
+
+### U6.7.3 deterministic DRR arrival contention
+
+The tenant workload trace includes deterministic `arrival_ns` values. The replay groups simultaneous arrivals, submits all currently queued `Operation` objects to the real `StateCoordinator.choose()`, and dispatches the selected operation through `ResidencyAuthority.read(..., preselected=True)`. This exercises the coordinator's actual deficit selection instead of a second, shadow DRR implementation. Per-request queue wait is measured from enqueue to grant selection and reported separately from read latency.
+
+The current StateCoordinator intentionally permits one outstanding grant. Therefore this phase measures simultaneous-arrival contention and DRR selection under serialized grants; it does not claim overlapping execution, concurrent CUDA kernels, or full asynchronous arrival during an in-flight grant.
