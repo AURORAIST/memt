@@ -8,10 +8,10 @@ from memt_stack.matrix_memory import (
     LayoutDescriptor,
     MatrixDescriptor,
     ResourceBudget,
-    ResourceCostLedger,
     Runtime,
     TransferBatch,
 )
+from memt_stack.matrix_memory.observability.resource_ledger import ResourceCostLedger
 from memt_stack.matrix_memory.execution.page_output_executor import execute_page_output_plan
 from memt_stack.matrix_memory.execution.page_output_plan import (
     BoundSource,
@@ -82,7 +82,7 @@ class ResourceLedgerIntegrationTests(unittest.TestCase):
     def test_transfer_batch_records_coalesced_h2d_bytes(self):
         ledger = ResourceCostLedger(run_id="transfer-batch")
         pool = DevicePool(
-            64,
+            128,
             backend=BytearrayDeviceBackend(),
             alignment=1,
         )
