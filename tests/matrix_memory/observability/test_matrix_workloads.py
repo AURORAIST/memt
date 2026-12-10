@@ -31,7 +31,7 @@ def test_all_update_modes_emit_valid_page_references():
         assert trace
         assert [event["seq"] for event in trace] == list(range(len(trace)))
         for event in trace:
-            if event["op"] in ("read", "write_page"):
+            if event["op"] in ("read", "write_page", "write_sparse"):
                 assert event["page"] is not None
                 assert 0 <= event["page"] < event["logical_pages_before"]
 
