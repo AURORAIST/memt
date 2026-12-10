@@ -28,7 +28,10 @@ from memt_stack.matrix_memory.planning.update.update_runtime import _planning_de
 from memt_stack.matrix_memory.planning.update.update_scheduler import iter_update_candidates
 
 from .native_group import NativeGroupLane, prepare_native_group
-from .native_execution_slot import NativeExecutionSlot, NativeSlotState
+from .native_execution_slot import (
+    NativeExecutionSlot, NativeSlotEvent, NativeSlotFenceReceipt, NativeSlotState,
+    record_slot_event,
+)
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,42 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         if slot.lane_id != lane_id:
                             raise RuntimeError("native slot lane ownership mismatch")
                         return slot
+
+                    def remember_h2d(lane_id, window):
+                        slot = slot_for(lane_id, window)
+                        pending = getattr(window, "_pipe_event", None)
+                        if pending is not None:
+                            slot.events["h2d"] = NativeSlotEvent(
+                                phase="h2d", event=pending,
+                                stream_id=id(window.graph_stream or lanes[lane_id].stream),
+                            )
+                        else:
+                            transfer = lanes[lane_id].transfer
+                            if transfer is not None and window._graph_arena is None:
+                                record_slot_event(slot, "h2d", transfer.h2d)
+
+                    def remember_compute_and_d2h(lane_id, window, stream):
+                        slot = slot_for(lane_id, window)
+                        compute_stream = window.graph_stream or stream
+                        record_slot_event(slot, "compute", compute_stream)
+                        transfer = lanes[lane_id].transfer
+                        d2h_stream = (
+                            transfer.d2h
+                            if transfer is not None and window._graph_arena is None
+                            else compute_stream
+                        )
+                        record_slot_event(slot, "d2h", d2h_stream)
+
+                    def make_fence_receipt(slot):
+                        ordered = tuple(
+                            slot.events[name]
+                            for name in ("h2d", "compute", "d2h")
+                            if name in slot.events
+                        )
+                        return NativeSlotFenceReceipt(
+                            lane_id=slot.lane_id, slot_id=slot.slot_id,
+                            tile_id=slot.tile_id, events=ordered,
+                        )
                     # 整层深队列：窗口数 > 2 的图 lane 先把该层所有页预取，
                     # 再用一次多流 graph replay 提交整批，最后统一回收。
                     # 小窗口（≤2）保持原逐对提交语义。
@@ -283,11 +322,18 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         window = inflight[i].pop(0)
                         slot = slot_for(i, window)
                         started = perf_counter() if profile is not None else 0.0
-                        window.finish(u.transaction, transfer=lane.transfer)
-                        actual_transfer[i] += u.authority.after_tile(window)
+                        receipt = make_fence_receipt(slot)
+                        try:
+                            receipt.synchronize()
+                            window.finish(u.transaction, transfer=lane.transfer)
+                            actual_transfer[i] += u.authority.after_tile(window)
+                        except BaseException as exc:
+                            slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
+                            raise
                         slot.transition(NativeSlotState.COMPUTE_READY)
-                        # ProtectedWindow.finish includes the current readback/fence path.
-                        slot.transition(NativeSlotState.FENCED)
+                        slot.transition(
+                            NativeSlotState.FENCED, fence_receipt=receipt,
+                        )
                         slot.transition(NativeSlotState.RECLAIMED)
                         if profile is not None:
                             profile["finish"] += perf_counter() - started
@@ -334,6 +380,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                 slot = slot_for(i, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=stream)
+                                remember_compute_and_d2h(i, window, stream)
                         except BaseException as exc:
                             for window in windows:
                                 slot = slot_by_window.get(id(window))
@@ -447,6 +494,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                 slot = slot_for(lane_id, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=origin)
+                                remember_compute_and_d2h(lane_id, window, origin)
                         except BaseException as exc:
                             for _, window, _ in items:
                                 slot = slot_by_window.get(id(window))
@@ -556,6 +604,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                         window.prefetch(u.transaction, candidate.plan,
                                                         candidate.physical, lane.transfer)
                                     slot.transition(NativeSlotState.INPUT_PENDING)
+                                    remember_h2d(i, window)
                                     staged[i].append((window, candidate))
                                     counts[i] += 1
                                     prefetched_now = True
@@ -620,6 +669,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                                 raise
                             slot.transition(NativeSlotState.INPUT_READY)
                             slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
+                            remember_compute_and_d2h(i, window, lane.stream)
                             runtime._record_resource_event(
                                 "kernel", object_id=tx.object_id,
                                 logical_version=str(tx.base_manifest.generation),
