@@ -60,6 +60,29 @@ def _latency_summary(values: list[int]) -> dict[str, Any]:
     }
 
 
+
+def _nvtx_push(label: str, enabled: bool) -> bool:
+    if not enabled:
+        return False
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return False
+        torch.cuda.nvtx.range_push(label)
+        return True
+    except (ImportError, RuntimeError, AttributeError):
+        return False
+
+
+def _nvtx_pop(pushed: bool) -> None:
+    if not pushed:
+        return
+    import torch
+
+    torch.cuda.nvtx.range_pop()
+
+
 def _load_trace(path: Path) -> list[dict[str, Any]]:
     events = []
     with path.open(encoding="utf-8") as stream:
@@ -142,6 +165,8 @@ def replay_runtime_workload(
     inference_operation_latencies: list[int] = []
     inference_invalidation_latencies: list[int] = []
     inference_rebuild_latencies: list[int] = []
+    nvtx_requested = device == "cuda"
+    nvtx_range_count = 0
     read_checks = 0
     inference_read_checks = 0
     commits = 0
@@ -160,6 +185,16 @@ def replay_runtime_workload(
             page = event.get("page")
             payload_seed = int(event.get("payload_seed", event["seq"]))
             op_started = perf_counter_ns()
+            event_nvtx = _nvtx_push(
+                f"u53:seq={event['seq']}:op={op}", nvtx_requested
+            )
+            if event_nvtx:
+                nvtx_range_count += 1
+            general_nvtx = _nvtx_push(
+                f"u53:general:seq={event['seq']}:op={op}", nvtx_requested
+            )
+            if general_nvtx:
+                nvtx_range_count += 1
 
             if op == "patch_invalidate":
                 invalidation_markers += 1
@@ -248,7 +283,14 @@ def replay_runtime_workload(
                 raise ValueError(f"unsupported operation {op!r} at seq={event['seq']}")
 
             runtime_operation_latencies.append(perf_counter_ns() - op_started)
+            _nvtx_pop(general_nvtx)
 
+            inference_nvtx = _nvtx_push(
+                f"u53:inference:seq={event['seq']}:op={op}",
+                nvtx_requested and inference_patch is not None,
+            )
+            if inference_nvtx:
+                nvtx_range_count += 1
             if inference_patch is not None and op == "patch_invalidate":
                 inference_started = perf_counter_ns()
                 inference_patch.invalidate(
@@ -278,7 +320,9 @@ def replay_runtime_workload(
                     perf_counter_ns() - inference_started
                 )
 
+            _nvtx_pop(inference_nvtx)
             operation_latencies.append(perf_counter_ns() - op_started)
+            _nvtx_pop(event_nvtx)
 
         runtime.sample_resource_usage()
         final_readback = handle.read()
@@ -330,6 +374,8 @@ def replay_runtime_workload(
         "schema_version": 1,
         "measurement_kind": "runtime_replay",
         "device": device,
+        "nvtx_requested": nvtx_requested,
+        "nvtx_ranges_recorded": nvtx_range_count,
         "status": "passed",
         "trace_file": str(trace_path),
         "trace_sha256": manifest.get("trace_sha256"),
