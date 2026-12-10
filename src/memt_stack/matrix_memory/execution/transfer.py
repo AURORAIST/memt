@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from threading import RLock
+from time import monotonic_ns
 from uuid import uuid4
 
 from ..device.device_events import CompletedDeviceEvent
@@ -139,10 +140,40 @@ class TransferBatch:
                 runs.append(run)
         return runs
 
+    def _record_resource_transfers(self, started_ns, ended_ns, status):
+        totals = {
+            direction: sum(entry.length for entry in self.entries if entry.direction == direction)
+            for direction in DIRECTIONS
+        }
+        for direction, byte_count in totals.items():
+            if not byte_count:
+                continue
+            event_type = "h2d" if direction == "H2D" else "d2h"
+            source_tier, destination_tier = (
+                ("host", "hbm") if direction == "H2D" else ("hbm", "host")
+            )
+            self.pool._record_resource_event(
+                event_type,
+                source_tier=source_tier,
+                destination_tier=destination_tier,
+                bytes=byte_count,
+                start_ns=started_ns,
+                end_ns=ended_ns,
+                status=status,
+                metadata={
+                    "path": "transfer_batch",
+                    "batch_id": self.batch_id,
+                    "entry_count": sum(1 for entry in self.entries if entry.direction == direction),
+                    "submitted_runs": self.submitted_runs,
+                    "timing_scope": "host_wall_including_synchronize",
+                },
+            )
+
     def submit(self):
         with self._lock:
             if self.state != "OPEN":
                 raise DevicePoolError(f"{self.batch_id} is not open")
+            started_ns = monotonic_ns()
             total = sum(entry.length for entry in self.entries)
             if total > self.batch_limit_bytes:
                 for entry in self.entries:
@@ -175,6 +206,8 @@ class TransferBatch:
                 for entry in self.entries:
                     entry.status = "FAILED"
                 self.state = "FAILED"
+                self.submitted_runs = len(runs)
+                self._record_resource_transfers(started_ns, monotonic_ns(), "failed")
                 raise
             finally:
                 self.submitted_runs = len(runs)
@@ -187,10 +220,12 @@ class TransferBatch:
                 for entry in self.entries:
                     entry.status = "FAILED"
                 self.state = "FAILED"
+                self._record_resource_transfers(started_ns, monotonic_ns(), "failed")
                 raise DevicePoolError(
                     f"transfer batch {self.batch_id} failed to complete"
                 ) from exc
 
+            self._record_resource_transfers(started_ns, monotonic_ns(), "completed")
             for entry in self.entries:
                 entry.status = "DONE"
             self.state = "COMPLETED"
