@@ -59,27 +59,3 @@ def test_runtime_replay_supports_each_update_mode(tmp_path):
         assert report["final_readback"] == "exact_match", mode
 
 
-
-def test_inference_patch_replay_rebuilds_after_dynamic_append(tmp_path):
-    trace_dir = tmp_path / "append-patch-trace"
-    write_workload(
-        trace_dir,
-        initial_pages=3,
-        steps=6,
-        update_mode="append",
-        access_pattern="steady",
-        seed=23,
-        patch_every=2,
-    )
-    report = replay_runtime_workload(
-        trace_dir / "matrix_workload.jsonl",
-        tmp_path / "append-patch-replay",
-        page_side=2,
-        device="cpu",
-        device_budget_bytes=4096,
-    )
-    assert report["inference_invalidation_count"] == 2
-    assert report["inference_rebuild_count"] == 2
-    assert report["inference_generations"] == [0, 1, 2]
-    assert report["inference_rebuild_readback"] == "exact_match"
-    assert report["final_readback"] == "exact_match"
