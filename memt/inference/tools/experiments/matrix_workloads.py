@@ -95,7 +95,7 @@ def generate_matrix_workload(
             page_count = target
             emit("read", page=min(page, page_count - 1))
         elif update_mode == "sparse":
-            emit("write_page", page=page)
+            emit("write_sparse", page=page)
             emit("read", page=page)
         elif update_mode == "local":
             emit("write_page", page=page)
