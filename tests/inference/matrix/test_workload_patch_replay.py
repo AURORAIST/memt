@@ -53,3 +53,32 @@ def test_workload_patch_replay_invokes_inference_invalidation_and_rebuild(tmp_pa
     assert len(invalidations) == 2
     assert len(rebuilds) == 2
     assert all(event["status"] == "completed" for event in invalidations + rebuilds)
+
+
+
+def test_inference_replay_executes_each_workload_update_mode(tmp_path):
+    for mode in ("fixed", "append", "resize", "sparse", "local", "full"):
+        trace_dir = tmp_path / f"trace-{mode}"
+        write_workload(
+            trace_dir,
+            initial_pages=3,
+            steps=5,
+            update_mode=mode,
+            access_pattern="steady",
+            seed=41,
+            patch_every=2,
+        )
+        report = replay_runtime_workload(
+            trace_dir / "matrix_workload.jsonl",
+            tmp_path / f"replay-{mode}",
+            page_side=2,
+            device="cpu",
+            device_budget_bytes=8192,
+        )
+        assert report["status"] == "passed", mode
+        assert report["inference_invalidation_count"] == 2, mode
+        assert report["inference_rebuild_count"] == 2, mode
+        assert report["inference_generations"] == [0, 1, 2], mode
+        assert report["inference_rebuild_readback"] == "exact_match", mode
+        assert report["inference_operation_count"] > 0, mode
+        assert report["final_readback"] == "exact_match", mode
