@@ -182,6 +182,9 @@ def test_group_stages_two_real_transactions(device, fail, warm, schedule):
                 with pytest.raises(RuntimeError, match="group kernel injected failure"):
                     stage_native_group(group, updates, schedule=schedule)
                 assert c.snapshot()["frozen"]
+                # A post-start execution failure is group-uncertain: every
+                # still-live lane and its reader leases must be quarantined.
+                assert all(lane.state == "unknown" for lane in group._lanes.values())
                 assert c.physical.snapshot()["pools"]["hbm"]["quarantine"] > 0
                 assert c.physical.snapshot()["pools"]["host"]["quarantine"] == pinned
                 ta.rollback()
