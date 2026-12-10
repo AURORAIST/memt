@@ -17,6 +17,40 @@ class NativeSlotState(str, Enum):
     UNKNOWN = "unknown"
 
 
+@dataclass(frozen=True)
+class NativeSlotEvent:
+    phase: str
+    event: object = field(repr=False, compare=False)
+    stream_id: int
+
+
+@dataclass(frozen=True)
+class NativeSlotFenceReceipt:
+    lane_id: int
+    slot_id: int
+    tile_id: str | None
+    events: tuple[NativeSlotEvent, ...]
+
+    def synchronize(self):
+        # Any failure leaves the owning Slot UNKNOWN and its resources quarantined.
+        for item in self.events:
+            item.event.synchronize()
+        return self
+
+
+def record_slot_event(slot, phase, stream):
+    """Record a device-side event after work already enqueued on the stream."""
+    if stream is None:
+        return None
+    import torch
+
+    event = torch.cuda.Event(enable_timing=True)
+    event.record(stream)
+    item = NativeSlotEvent(phase=phase, event=event, stream_id=id(stream))
+    slot.events[phase] = item
+    return item
+
+
 _TRANSITIONS = {
     NativeSlotState.IDLE: {NativeSlotState.PREPARING},
     NativeSlotState.PREPARING: {NativeSlotState.INPUT_PENDING, NativeSlotState.UNKNOWN},
@@ -49,6 +83,7 @@ class NativeExecutionSlot:
     event: object = field(default=None, repr=False, compare=False)
     fence_receipt: object = field(default=None, repr=False, compare=False)
     error: str | None = None
+    events: dict = field(default_factory=dict, repr=False)
 
     def transition(self, target, *, tile_id=None, input_versions=None,
                    stream=None, event=None, fence_receipt=None, error=None):
@@ -71,6 +106,7 @@ class NativeExecutionSlot:
         if error is not None:
             self.error = str(error)
         if target == NativeSlotState.RECLAIMED:
+            self.events.clear()
             self.tile_id = None
             self.input_versions = ()
             self.stream = None
