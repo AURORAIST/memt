@@ -176,6 +176,7 @@ class StateCoordinator:
                 or c.role != "resident"
                 or c.pool != "hbm"
                 or c.grant is not None
+                or (c.holders and op.owner.provider != "native-query-resident")
                 or c.owner.tenant != op.owner.tenant
                 or c.owner.worker_epoch != op.owner.worker_epoch
                 or c.owner.provider != "page-residency"
