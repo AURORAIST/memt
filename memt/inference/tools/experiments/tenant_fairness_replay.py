@@ -63,7 +63,7 @@ def validate_trace(events: list[dict]) -> None:
         if event.get("seq") != seq:
             raise ValueError(f"trace sequence must be contiguous; expected {seq}")
         required = ("request_id", "op", "tenant_id", "page_owner_tenant_id",
-                    "page_id", "demand_bytes", "weight")
+                    "page_id", "demand_bytes", "weight", "tenant_weights")
         missing = [key for key in required if key not in event]
         if missing:
             raise ValueError(f"trace event {seq} missing fields: {', '.join(missing)}")
@@ -75,6 +75,12 @@ def validate_trace(events: list[dict]) -> None:
         for key in ("page_id", "demand_bytes", "weight"):
             if type(event[key]) is not int or event[key] < (0 if key == "page_id" else 1):
                 raise ValueError(f"{key} at seq {seq} has an invalid value")
+        if (not isinstance(event["tenant_weights"], dict)
+                or not event["tenant_weights"]
+                or any(not isinstance(key, str) or not key
+                       or type(value) is not int or value < 1
+                       for key, value in event["tenant_weights"].items())):
+            raise ValueError(f"tenant_weights at seq {seq} must map tenant IDs to positive integers")
         tenant_ids.add(event["tenant_id"])
         tenant_ids.add(event["page_owner_tenant_id"])
         page_ids.add(event["page_id"])
@@ -82,6 +88,11 @@ def validate_trace(events: list[dict]) -> None:
         raise ValueError("multi-tenant replay requires at least two tenants")
     if len({event["tenant_id"] for event in events}) < 2:
         raise ValueError("trace must contain requests from at least two tenants")
+    expected_weights = events[0]["tenant_weights"]
+    if set(expected_weights) != tenant_ids or any(
+        event["tenant_weights"] != expected_weights for event in events
+    ):
+        raise ValueError("tenant_weights must consistently cover every requester and page owner")
 
 
 def _read_page(authority, runtime, *, requester: str, owner: str,
@@ -143,13 +154,10 @@ def run_replay(*, trace_path: Path, output_dir: Path, device: str = "cpu",
     tenants = sorted({event["tenant_id"] for event in events}
                      | {event["page_owner_tenant_id"] for event in events})
     page_count = max(event["page_id"] for event in events) + 1
-    weights = {}
+    weights = dict(events[0]["tenant_weights"])
     for event in events:
-        previous = weights.setdefault(event["tenant_id"], event["weight"])
-        if previous != event["weight"]:
-            raise ValueError(f"inconsistent weight for tenant {event['tenant_id']}")
-    for tenant in tenants:
-        weights.setdefault(tenant, 1)
+        if event["weight"] != weights[event["tenant_id"]]:
+            raise ValueError(f"inconsistent requester weight for tenant {event['tenant_id']}")
 
     host_capacity = max(8 << 20, pool_bytes * 4)
     storage_capacity = max(1 << 20, pool_bytes * 4)
