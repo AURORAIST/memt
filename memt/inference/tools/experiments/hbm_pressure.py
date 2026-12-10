@@ -73,6 +73,8 @@ def run_hbm_pressure_sweep(
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     points: list[dict[str, Any]] = []
+    environment: dict[str, Any] | None = None
+    git_sha: str | None = None
 
     for requested_ratio in ratios:
         working_pages = max(1, math.ceil(pool_pages * requested_ratio))
@@ -93,6 +95,9 @@ def run_hbm_pressure_sweep(
             arms=("gmmr-managed",),
         )
         arm = suite["arms"]["gmmr-managed"]
+        if environment is None:
+            environment = suite.get("environment")
+            git_sha = suite.get("git_sha")
         residency = arm.get("device_residency_before_close", {})
         runtime_metrics = arm.get("runtime_metrics_before_close", {})
         access_seconds = float(arm.get("access_wall_seconds", 0.0))
@@ -184,6 +189,8 @@ def run_hbm_pressure_sweep(
         "status": "failed" if failures else "completed",
         "experiment": "fixed_hbm_working_set_pressure",
         "device": device,
+        "environment": environment,
+        "git_sha": git_sha,
         "measurement_kind": (
             "cuda_device_residency_measurement"
             if device.startswith("cuda")
