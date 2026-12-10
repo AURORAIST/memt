@@ -77,6 +77,11 @@ def test_analyze_nsys_sqlite_separates_kernel_memcpy_and_api_time(tmp_path):
     ] == 20
     assert report["nvtx_ranges"]["count"] == 1
     assert report["nvtx_ranges"]["u53_ranges"][0]["label"] == "u53:seq=0:op=write_page"
+    attribution = report["nvtx_ranges"]["u53_activity_attribution"][0]
+    assert attribution["kernel_count"] == 2
+    assert attribution["kernel_overlap_sum_ns"] == 200
+    assert attribution["memcpy_count"] == 1
+    assert attribution["memcpy_bytes"] == 1024
     assert report["replay_context"]["trace_sha256"] == "abc123"
 
 
