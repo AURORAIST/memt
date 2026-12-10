@@ -21,7 +21,7 @@ def test_replay_trace_validation_requires_explicit_owner_and_request_identity():
         raise AssertionError("trace without physical owner was accepted")
 
 
-def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path):
+def test_drr_arrival_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path):
     trace = generate_tenant_workload(
         tenant_count=2, steps=8, page_count=4, seed=29
     )
@@ -91,3 +91,15 @@ def test_trace_validation_requires_nonnegative_arrival_time():
         assert "arrival_ns" in str(exc)
     else:
         raise AssertionError("negative arrival timestamp was accepted")
+
+
+def test_arrival_batches_are_deterministic_and_monotonic():
+    first = generate_tenant_workload(
+        tenant_count=4, steps=20, page_count=8, access_pattern="steady", seed=41
+    )
+    second = generate_tenant_workload(
+        tenant_count=4, steps=20, page_count=8, access_pattern="steady", seed=41
+    )
+    assert [row["arrival_ns"] for row in first] == [row["arrival_ns"] for row in second]
+    assert [row["arrival_ns"] for row in first] == sorted(row["arrival_ns"] for row in first)
+    assert len({row["arrival_ns"] for row in first}) == 5
