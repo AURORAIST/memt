@@ -338,7 +338,12 @@ python -m tools.experiments.cuda_timeline_report \
 ```
 
 The analyzer reports kernel execution duration and busy-time union separately
-from CUDA Runtime/Driver API duration, memcpy volume and NVTX replay ranges.
+from CUDA Runtime/Driver API duration, memcpy volume and NVTX replay ranges. It
+also attributes kernel and memcpy intervals to matching `u53:` NVTX ranges by
+time overlap, including operation labels and per-range transfer bytes. This is
+interval attribution: nested event/general/inference ranges can include the same
+GPU activity and must not be summed as exclusive work.
+
 Busy time is computed per device before aggregation, so simultaneous activity
 on different GPUs is not incorrectly collapsed into one wall-clock interval.
 It uses SQLite schema introspection because Nsight export columns vary by
