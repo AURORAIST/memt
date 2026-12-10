@@ -1,0 +1,170 @@
+# U4.7：跨事务双槽 GPU 执行器设计
+
+状态：设计基线；现有 NativeGroupExecutor 已具备跨事务分波执行与 CUDA Stream / Graph 路径，但显式 Slot 状态机、逐 Lane Fence 释放和时间线验收仍需补齐。  
+代码基线：`integration/v3.4-unified`。  
+前置阶段：U4.5 VABP 双槽联合调度、U4.6 Reader Lease / Resident Reader Set。
+
+## 1. 目标与边界
+
+U4.7 不另造调度器、显存池或事务提交协议。它把已有 `GrantGroup + NativeGroupExecutor + NativeWindowAuthority + PhysicalLedger` 收敛为可观测、可验证的双槽执行模型。
+
+目标：
+
+1. 最多两个独立事务 Lane 可同时处于执行窗口内；每 Lane 的 Slot 数由已授权窗口数限制。
+2. 每个 Slot 独立跟踪输入搬运、Kernel 提交、输出搬运和 Fence，不以 Python 列表成员关系推断 GPU 生命周期。
+3. 每个 Lane 的 Reader Lease 覆盖该 Lane 对 Resident 的全部 GPU 读取；Lane 的全部 Slot Fence 确认后才释放该 Lane Lease。
+4. Lane A 完成后可以独立提交/结算，不得释放 Lane B 的 Lease、窗口或候选输出。
+5. 任何 Slot 的执行状态不确定，都必须进入 UNKNOWN / quarantine；不得以另一 Slot 或另一 Lane 的成功 Fence 推断其安全。
+6. 保留每个事务独立的 Candidate、Rollback、Manifest 发布和 Commit 边界。
+
+非目标：
+
+- 不改变矩阵更新数学语义、PageVersion 或 Snapshot 语义。
+- 不替代 DRR / GrantGroup 的租户公平选择。
+- 不把 CPU 线程并行称为 GPU overlap。
+- 不声称已有双槽实现已通过真实 GPU 时间线验收。
+- 不在本阶段引入多用户公平策略或新的缓存淘汰策略。
+
+## 2. 当前实现与缺口
+
+当前实现已经具备以下基础：
+
+- `StateCoordinator.choose_group` 最多选择两个独立事务。
+- `GrantGroup` 为每个 Lane 创建独立 ServiceLedger、Grant 和 Reader Lease；Resident 输入可共享，Window / Candidate 仍独占。
+- `prepare_native_group` 联合准备资源并原子授权。
+- `stage_native_group` 对每 Lane 维护 staged / inflight 队列，使用多个 Window；CUDA 路径为 Lane 创建 Stream，并可为 Graph Window 绑定独立 Stream。
+- 每 Lane 的 `NativeWindowAuthority.finish` 检查未完成 Window，逐个执行 Fence 后调用 GrantGroup finish。
+- U4.6 的 Reader Lease 只有在 Lane finish 确认 Fence 后才释放。
+
+仍需补齐：
+
+1. Slot 生命周期目前隐含在 `staged`、`inflight`、Window 字段和 Graph pending 对象中，缺少统一状态对象与非法迁移检查。
+2. 当前组执行在全部 Lane 的 Stream 同步后再逐 Lane finish，安全但偏保守；尚未形成 Lane A Fence 后独立释放、Lane B 继续运行的端到端执行证据。
+3. Slot 的 H2D / Compute / D2H Event 依赖尚未统一投影为可审计记录；Host enqueue 时间不能代替设备执行时间。
+4. UNKNOWN 的粒度需要明确：某 Lane 发生不确定完成时，必须隔离该 Lane 的资源；若共享底层状态或账本约束无法证明另一 Lane 可安全继续，则保守升级为整个 Group UNKNOWN。
+5. 缺少 Nsight Systems / CUDA Event 的可复现实验协议，尚不能宣称双槽产生了真实重叠或性能收益。
+
+## 3. 执行对象模型
+
+### 3.1 Lane
+
+Lane 对应一个独立矩阵事务，拥有：
+
+- Operation / Grant；
+- 独立 ServiceLedger 事件表；
+- 独立事务 Snapshot、UpdateAdmission、Candidate Outputs；
+- 独立 Reader Lease 集合；
+- 一个或多个 Slot；
+- 独立的 Fence、Finish、Retire、Settle 和 Commit 结果。
+
+共享资源仅限明确授权的不可变 Resident 输入和协调器级物理账本。事务写集、输出候选、窗口、发布状态不得跨 Lane 混用。
+
+### 3.2 Slot
+
+每个 Slot 是一个已授权的物理执行窗口，绑定唯一 Lane 和唯一 Window。建议显式记录：
+
+- `slot_id`、`lane_id`、`window_id`；
+- 输入 PageVersion 集合和对应 Reader Lease；
+- H2D、Compute、D2H Stream / Event；
+- 当前 Candidate / Tile；
+- 设备端 pending Event；
+- 已确认的 Host Fence 证据；
+- 失败原因与最后一次合法状态。
+
+Slot 状态机：
+
+`IDLE → PREPARING → INPUT_PENDING → INPUT_READY → COMPUTE_PENDING → COMPUTE_READY → OUTPUT_PENDING → FENCED → RECLAIMED`
+
+允许在没有 H2D 的 Resident Hit 路径中从 `PREPARING` 进入 `COMPUTE_PENDING`。无输出搬运的路径可从 `COMPUTE_READY` 进入 `FENCED`。
+
+任何设备 Event 查询失败、Stream 同步失败、设备上下文错误或资源所有权账本冲突，都进入 `UNKNOWN`，不得继续复用 Slot。
+
+### 3.3 Lane 状态机
+
+`SELECTED → PREPARED → AUTHORIZED → RUNNING → DRAINING → FENCED → RETIRING → SETTLED`
+
+- Lane 进入 RUNNING 前，全部必需 Slot、窗口、Resident Lease 和 Candidate 资源必须完成授权。
+- Lane 只有在所有 Slot 都进入 FENCED / RECLAIMED 后，才允许调用 `GrantGroup.finish`。
+- Lane 只有在其窗口与输出候选完成独立退休后，才允许 `settle`。
+- 任一 Slot UNKNOWN 时，Lane 进入 UNKNOWN；不得释放 Reader Lease 或回收可能仍被 GPU 使用的资源。
+
+## 4. 双槽推进协议
+
+对每个 Lane 使用有界 Slot Ring，默认深度 2；实际深度不得超过已授权 Window 数和预留的 Host / Pinned / HBM 容量。
+
+每轮推进：
+
+1. 为空闲 Slot 选择下一个 Ready Tile。
+2. 确认输入 PageVersion 属于该 Lane 授权的版本集合；冷输入先准备 H2D，Resident Hit 不重复上传。
+3. 在明确的 Stream 依赖下提交 H2D / Compute / D2H。
+4. 记录各阶段 Event 与 Slot 状态，不因 Kernel 已 enqueue 就把 Slot 标为完成。
+5. 轮询或等待最早可回收 Slot；Host Fence 成功后确认实际工作量、写回完整输出并释放 Slot 级临时资源。
+6. 该 Lane 所有 Slot 均 Fence 后，执行 Lane finish；另一 Lane 可继续运行。
+7. 每 Lane 独立 Retire / Settle；矩阵 Commit 仍由各自 Transaction 调用，不由 Group Executor 合并。
+
+同一 Lane 的两个 Slot 可以流水推进；不同 Lane 可以交错推进。跨 Lane Graph 合批是可选优化，不得改变 Slot 的独立 Fence 与所有权边界。
+
+## 5. Reader Lease 与 Resident 共享规则
+
+- 一个 Lane 对每个 Resident Claim 获取独立 Reader Lease；不同 Lane 可同时读取同一不可变 Resident。
+- Slot 绑定的 Resident 输入必须属于该 Lane 已授权的 Reader Lease 集合。
+- Slot Fence 只证明该 Slot 的 GPU 工作完成，不直接释放 Lane Reader Lease。
+- Lane 全部 Slot Fence 后才释放该 Lane 的 Reader Lease。
+- Lane A 释放后，只能减少 Resident Reader Set 中 A 的 Lease；Lane B 的 Lease 必须保持 ACTIVE。
+- Reader Lease UNKNOWN 时，Resident Claim 进入 quarantine；禁止普通回收、重新绑定或以其他 Lane 的成功完成来解除隔离。
+- 共享 Resident 不允许跨租户、跨 Worker Epoch 或跨版本读取；版本身份必须由授权适配层复核。
+
+## 6. 错误处理与回滚
+
+| 故障点 | 处理 |
+|---|---|
+| Slot 预留失败且未提交 GPU 工作 | 释放该 Slot 已确认未使用的准备资源；保留其他 Slot / Lane 的正确所有权 |
+| H2D / Compute / D2H enqueue 失败，设备状态可确认 | 对该 Slot 做有证据的 drain / fence，再执行局部清理 |
+| Event / Stream 同步失败或完成状态未知 | Slot、Lane 对应 Reader Lease 和物理资源进入 UNKNOWN / quarantine |
+| Lane A 已 Fence，Lane B 仍运行 | A 可独立 Finish / Retire / Settle；不得触碰 B 的资源 |
+| Lane A 失败，Lane B 设备工作仍可确认 | 只回滚 A；B 继续到自己的 Fence 和事务边界 |
+| 无法证明失败 Lane 与 Peer Lane 的设备资源完全隔离 | 整个 Group UNKNOWN；禁止 Peer 退款或资源回收 |
+| Candidate 输出写回失败 | 不发布该 Candidate；沿事务原有 rollback 路径清理 |
+| 单个事务 Commit 失败 | 只回滚该事务；另一个事务的 Commit / Snapshot 不受影响 |
+| Group bookkeeping 失败 | 保留可追踪责任；不得伪报 Slot / Lease 已释放 |
+
+## 7. 必须完成的实现任务
+
+### U4.7-A：显式 Slot 状态对象
+
+新增内部 Slot 数据结构与受控状态迁移；把当前 staged / inflight 的隐式状态逐步迁移到 Slot 对象。先保持调度顺序与执行路径不变，作为纯结构化重构。
+
+### U4.7-B：逐 Slot Fence 记录
+
+为 H2D / Compute / D2H 建立明确 Event 依赖与 Fence Receipt。Receipt 至少关联 Lane、Slot、Tile、Stream / Event 身份和完成状态；禁止以 host enqueue 时间作为完成证明。
+
+### U4.7-C：逐 Lane 独立 Drain / Finish
+
+允许 Lane A 在自身全部 Slot Fence 后独立 finish / retire / settle，而 Lane B 继续执行。共享 Resident 的 Reader Lease 按 Lane 独立释放。
+
+### U4.7-D：UNKNOWN 隔离与故障矩阵
+
+注入 H2D、Kernel、D2H、Event 查询、Stream 同步、Lane cleanup 和第二 Lane 故障；逐项验证隔离边界、Reader Lease、Candidate、Window、事务回滚和账本状态。
+
+### U4.7-E：真实 CUDA 时间线验收
+
+用 CUDA Event 和 Nsight Systems 采集 H2D / Compute / D2H 时间线，确认：
+- 同一 Lane 的两个 Slot 确实存在合法流水；
+- 两个 Lane 的独立工作可交错；
+- Event 依赖没有读写竞争；
+- Fence 前 Reader Lease 与 Buffer 不会释放；
+- HBM / Pinned / Host 峰值不超过预算；
+- 失败后无悬挂 Lease、Allocation 或错误发布。
+
+性能收益必须以端到端耗时、实际传输字节、设备 Event 时间、峰值内存和回滚成本共同衡量；仅有多 Stream 或多个 Graph 不构成 overlap 证据。
+
+## 8. 验收门槛与停止条件
+
+- A/B/C/D 的 CPU 状态机与故障注入测试通过。
+- CUDA 集成测试通过，覆盖两个 Slot、两个 Lane、共享 Resident、独立 Fence 和 UNKNOWN。
+- 真实 GPU Runner 完成 U4.7-E；没有 GPU Runner 时只能报告“实现完成 / CUDA 待验收”。
+- Nsight Systems 时间线证明存在预期的设备端重叠后，才可宣称双槽 overlap 成立。
+- 每个事务的矩阵结果与串行基线逐元素一致；事务失败不影响 Peer Lane 的正确发布。
+- 所有 Reader Lease、Slot、Window、Pinned staging 和 Candidate 最终状态可审计；UNKNOWN 必须显式保留，不能通过普通清理路径消失。
+
+U4.7 通过后，执行器的正确性、所有权与设备时间线才形成闭环；之后进入 U5 在线 HTTP 验收、U6 受限 HBM 性能实验和 U7 CUDA Timeline 分析。
