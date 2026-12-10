@@ -455,7 +455,7 @@ class ResidencyAuthority:
 
     def read(
         self, op, version, callback, *, stream=None, revalidate,
-        borrow_lease_id=None,
+        borrow_lease_id=None, preselected=False,
     ):
         """Use a fenced GMMR page lease for owner or explicitly borrowed reads."""
         vid = version.page_version_id
@@ -495,7 +495,10 @@ class ResidencyAuthority:
         c = self.coordinator
         grant = None
         try:
-            c.choose((op,))
+            if preselected:
+                c.validate_selection(op)
+            else:
+                c.choose((op,))
             try:
                 grant = c.authorize_resident(
                     op,
