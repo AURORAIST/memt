@@ -224,3 +224,8 @@ U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict(
 7. 通过 U6.5 Executor 回收 owner 的精确物理 Page，确认 DevicePool 与 PhysicalLedger 释放。
 
 当前这是两租户端到端控制路径实验，不是完整公平性论文实验。U6.7 完整矩阵仍需增加 tenant count、权重、容量压力、Zipf/突发/稳态访问、重复试验和置信区间；当前 runner 的 CPU 时间不是 GPU 性能，CUDA 模式也不声称吞吐结果。
+
+
+## U6.7.1 多租户实验输入矩阵
+
+新增 `tenant_fairness_workloads.py`，生成 2/4/8/16 Tenant × steady/burst/Zipf 的确定性 JSONL 输入，每个 case 固定 seed、steps、page_count、demand_multiplier 和权重向量，并记录 SHA-256。输出明确标注为 workload specification，不含测量结果。下一步必须把 tenant-tagged 请求接入共享 DevicePool 下的真实 Admission/Lease/Reclaim 路径，再统计公平性；不能用生成器本身的访问分布冒充系统实验结果。
