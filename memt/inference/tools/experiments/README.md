@@ -441,3 +441,19 @@ The generator writes one JSONL trace per case and a manifest with exact paramete
 ### U6.7.2 replay ownership fields
 
 Tenant fairness trace events include both `tenant_id` (requester) and `page_owner_tenant_id` (physical owner), plus a stable `request_id`. The deterministic owner mapping is `page_id % tenant_count`. This enables the replay layer to distinguish owner reads from cross-tenant reads and require a real BorrowLease for the latter. These are input fields only; admission, lease, residency, reclaim, and fairness outcomes must be measured during replay.
+
+
+### U6.7.2 shared-runtime tenant replay
+
+Run one generated tenant trace through the real shared GMMR/MemT control path:
+
+```bash
+python -m tools.experiments.tenant_fairness_replay \
+  --trace tools/experiments/results/u67-workload-matrix/u67-t2-steady-s7.jsonl \
+  --output-dir tools/experiments/results/u67-replay/t2-steady \
+  --device cpu
+```
+
+The runner creates one Runtime and one bounded DevicePool for all tenants, materializes each tenant's pages through the native residency manager, and routes each trace event through ResidencyAuthority. Cross-owner reads require a real BorrowLease; the runner revokes and confirms return after the read fence. It then invokes ReclaimPlanner and TenantReclaimExecutor for an actual GMMR page retirement. Outputs are `outcomes.jsonl` and `summary.json`.
+
+This first version is explicitly `execution_mode=serial`: it measures real end-to-end read latency and actual served bytes, not queue wait, concurrent fairness, or GPU throughput. The Jain index is computed from observed successful bytes divided by trace demand. CPU mode is control-path correctness; CUDA mode is not a throughput benchmark.
