@@ -686,13 +686,14 @@ U7 完整实验、消融与论文
 | U4 Session 独立事务真实发布 | 待验收 |
 | U5.1 Resource Cost Ledger | 核心实现与 CPU 验收完成：JSONL Schema、HBM / Host 分配释放、SSD 读写、三层占用采样、Page Residency、TransferBatch、Kernel、Commit / Abort、Patch invalidate/rebuild/transform 事件、独立 CLI smoke runner；Python 3.11/3.12/3.13 CPU CI 与 Lint 通过，GPU job 仍待运行 |
 | U5.2 成本计算器 | 第一版已实现：exact / sampled Byte·Second、峰值占用、H2D/D2H/SSD IO 字节、事务结果、时延分位数、每次成功 Commit 成本向量；CPU CI 三版本通过。逻辑/物理放大率暂不报告，等待 logical-live-byte 事件口径 |
-| U5.3 矩阵工作负载生成器 | 待实现 / 复用现有生成器 |
-| U5.4-U5.5 基线与采集工具 | 待实现 / 复用现有实验框架 |
+| U5.2.2 同预算基线 Runner | 第一版已实现：同一确定性 Page trace 重放 Independent / FIFO / LRU 参考模型、MemT PagedStatePool 和真实 GMMR Runtime；逐臂输出 JSONL、成本报告、正确性与配置归档。Python 3.11/3.12/3.13 CPU CI 均通过（每版 902 passed、28 skipped；Lint 通过）；真实 CUDA 路径仍待 GPU Job 验收 |
+| U5.3 矩阵工作负载生成器 | 已有确定性热/冷页面访问 Trace；矩阵规模分布、更新模式、Append / Sparse / Resize 和 Patch 频率工作负载待扩展 |
+| U5.4-U5.5 基线与采集工具 | 第一版基线 Runner 已交付；重复实验、置信区间、完整绘图和真实 CUDA / HTTP 采集待补 |
 | U5.6 HTTP 与受限 HBM | 待真实验收 |
 | U5.7 CUDA Timeline | 待真实 GPU 分析 |
 | U6 | 等待 U5 成本口径稳定后实现 |
 | U7 | 等待 U5/U6 数据后开展 |
 
-**下一项开发任务：U5.2.2 同预算基线实验 Runner。**
+**下一项开发任务：U5.2.3 真实 CUDA 基线验收，然后扩展 U5.3 工作负载。**
 
-让同一份矩阵 Memory workload 在 Independent Memory、FIFO、LRU、MemT existing path、GMMR managed path 下重放；每轮自动保存配置、Git SHA、ResourceCostLedger JSONL、cost report 和正确性断言，输出可直接比较的表格数据。U5.1.4 的真实 CUDA smoke 与在线 HTTP 验收仍需在 GPU/服务环境补跑；成本报告中的 CUDA `host_enqueue` 仍不等于 GPU 执行时间。
+在 GPU runner 上分别运行可容纳 MemT 固定页池的预算和会触发 GMMR Page Residency eviction 的受限预算；校验 MemT / GMMR 实际设备路径、上传字节、驱逐次数、资源账本配对和输出正确性。当前三版本 CPU CI 与 Lint 已通过，但真实 CUDA baseline 仍未验收。随后扩展 U5.3 的矩阵大小分布、局部更新、Append / Resize / Sparse 与 Patch 工作负载。U5.1.4 的在线 HTTP 验收也仍需单独完成。
