@@ -457,3 +457,6 @@ python -m tools.experiments.tenant_fairness_replay \
 The runner creates one Runtime and one bounded DevicePool for all tenants, materializes each tenant's pages through the native residency manager, and routes each trace event through ResidencyAuthority. Cross-owner reads require a real BorrowLease; the runner revokes and confirms return after the read fence. It then invokes ReclaimPlanner and TenantReclaimExecutor for an actual GMMR page retirement. Outputs are `outcomes.jsonl` and `summary.json`.
 
 This first version is explicitly `execution_mode=serial`: it measures real end-to-end read latency and actual served bytes, not queue wait, concurrent fairness, or GPU throughput. The Jain index is computed from observed successful bytes divided by trace demand. CPU mode is control-path correctness; CUDA mode is not a throughput benchmark.
+
+
+The tenant trace schema also repeats the complete `tenant_weights` map in each event. Replay validates that it is stable and covers every requester and page owner, so weighted quota allocation is preserved even when a Zipf trace contains no requests from a particular tenant.
