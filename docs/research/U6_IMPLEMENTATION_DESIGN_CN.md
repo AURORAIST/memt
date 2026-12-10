@@ -209,3 +209,18 @@ U6.5 复用 GMMR 已有的 `ResidencyAuthority` 和 `PageResidencyManager.evict(
 - Lease 返回后，原 owner 可通过 U6.5 Executor 回收同一个 generation-qualified 物理 extent。
 
 这不是把物理资源转移给 borrower：它只是一个有期限、可撤销的只读访问委托。当前实现只覆盖 immutable resident Page read，不允许 borrower 写入、发布新 PageVersion 或取得物理所有权。跨租户写操作仍需独立的 COW/事务授权设计。
+
+
+## 14. U6.7 第一条端到端实验路径
+
+新增 `memt/inference/tools/experiments/tenant_fairness_experiment.py`：
+
+1. 固定 512-byte DevicePool，创建两个独立 Tenant 所有的真实 PageVersion。
+2. 先测 baseline：borrower 可读取自己的 Page，但没有 Lease 时跨租户读取 owner Page 必须拒绝。
+3. 用 BorrowLeaseManager 建立 owner→borrower Lease。
+4. borrower 通过 ResidencyAuthority + StateCoordinator 对 owner 的 immutable resident Page 执行真实只读访问。
+5. 记录 Lease 活跃期间的 owned / borrowed-in / borrowed-out 和 demand satisfaction，比较 baseline 与 borrowed 情况。
+6. owner 发起 demand，拒绝后续 borrower 新访问；等当前 GMMR DeviceLease Fence 后确认 Lease 返回。
+7. 通过 U6.5 Executor 回收 owner 的精确物理 Page，确认 DevicePool 与 PhysicalLedger 释放。
+
+当前这是两租户端到端控制路径实验，不是完整公平性论文实验。U6.7 完整矩阵仍需增加 tenant count、权重、容量压力、Zipf/突发/稳态访问、重复试验和置信区间；当前 runner 的 CPU 时间不是 GPU 性能，CUDA 模式也不声称吞吐结果。
