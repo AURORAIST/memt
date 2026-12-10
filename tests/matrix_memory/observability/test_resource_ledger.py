@@ -149,6 +149,15 @@ class ResourceCostLedgerTests(unittest.TestCase):
             self.assertEqual(loaded.run_id, "jsonl")
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["tenant_id"], "租户甲")
 
+    def test_sampled_occupancy_uses_last_observation_hold(self):
+        ledger = ResourceCostLedger(run_id="sampled")
+        ledger.record("sample", resource_tier="host", bytes=100, start_ns=10)
+        ledger.record("sample", resource_tier="host", bytes=40, start_ns=30)
+        summary = ledger.summary(end_ns=50)
+        self.assertEqual(summary["sample_count_by_tier"]["host"], 2)
+        self.assertEqual(summary["sampled_occupancy_byte_ns"]["host"], 100 * 20 + 40 * 20)
+        self.assertEqual(summary["sampled_occupancy_byte_seconds"]["host"], 0.0000028)
+
     def test_failed_events_are_counted_but_not_charged_as_completed_bytes(self):
         ledger = ResourceCostLedger()
         ledger.record(
