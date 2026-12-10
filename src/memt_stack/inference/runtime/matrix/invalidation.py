@@ -45,6 +45,9 @@ class InvalidationCoordinator:
         self.resource_ledger_errors = 0
         self._parents = {}
         self._sources = {}
+        # Last published generation survives root removal so a rebuilt root
+        # cannot accidentally restart at generation zero.
+        self._invalidated_generations = {}
 
     def _record_resource_event(self, event_type, **fields):
         if self.resource_ledger is None:
@@ -63,6 +66,7 @@ class InvalidationCoordinator:
     def forget(self, object_id):
         self._parents.pop(object_id, None)
         self._sources.pop(object_id, None)
+        self._invalidated_generations.pop(object_id, None)
 
     def upstream(self, object_id):
         """Transitive dependents of ``object_id`` plus the object itself."""
@@ -117,7 +121,7 @@ class InvalidationCoordinator:
                 self.segments.drop_many(affected)
                 published = True
                 for name in affected:
-                    self.forget(name)
+                    self._invalidated_generations[name] = generations[name]
                     if self.ledger is not None:
                         self.ledger.record_invalidation(
                             name, f"{scope.value}: {reason}"
@@ -189,11 +193,32 @@ class InvalidationCoordinator:
         started_ns = monotonic_ns()
         try:
             origin = self.require_rebuild_source(object_id, source=source)
-            with self.segments.snapshot(object_id) as base:
+            if object_id in self.segments.active:
+                with self.segments.snapshot(object_id) as base:
+                    values = origin(contract)
+                    root = self._publish_prepared(
+                        object_id, base, contract, values, hook
+                    )
+            else:
+                if object_id not in self._invalidated_generations:
+                    raise KeyError(
+                        f"Object {object_id!r} has neither an active nor invalidated root"
+                    )
                 values = origin(contract)
-                root = self._publish_prepared(
-                    object_id, base, contract, values, hook
-                )
+                prepared = f"__rebuild__{uuid4().hex}"
+                self.segments.create(prepared, contract, values)
+                try:
+                    if hook is not None:
+                        hook()
+                    root = self.segments.publish_rebuilt(
+                        object_id,
+                        prepared,
+                        generation=self._invalidated_generations[object_id] + 1,
+                    )
+                finally:
+                    if prepared in self.segments.active:
+                        self.segments.drop(prepared)
+                self._invalidated_generations.pop(object_id, None)
         except BaseException as exc:
             self._record_resource_event(
                 "rebuild",
