@@ -44,6 +44,7 @@ def test_owner_revoke_waits_for_borrower_return_and_fence():
 
     revoke = manager.request_owner_return("lease-1")
     assert revoke.state == BorrowLeaseState.REVOKE_REQUESTED
+    registry.update_state("page-1", active=True)
     with pytest.raises(RuntimeError, match="cannot return"):
         manager.confirm_return("lease-1")
 
