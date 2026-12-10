@@ -25,6 +25,7 @@ class TenantPage:
     session_id: str | None = None
     object_id: str | None = None
     page_id: str | None = None
+    page_version_id: str | None = None
     logical_version: int | None = None
     residency: str = "resident"
     active: bool = False
@@ -48,6 +49,7 @@ class TenantPage:
             (self.session_id, "session_id"),
             (self.object_id, "object_id"),
             (self.page_id, "page_id"),
+            (self.page_version_id, "page_version_id"),
             (self.borrower_tenant_id, "borrower_tenant_id"),
             (self.lease_id, "lease_id"),
         ):
