@@ -672,9 +672,9 @@ def test_grant_batch_prevents_same_tenant_upper_bound_oversubscription():
     a = group_op("a", "same-a", 0)
     b = group_op("a", "same-b", 1)
     batch = c.choose_batch((a, b), limit=8)
-    assert batch.operations == (a, b)
-    assert c.snapshot()["reserved_credits"]["a"] == 24
-    assert c.snapshot()["effective"]["a"] == -4
+    assert batch.operations == (a,)
+    assert c.snapshot()["reserved_credits"]["a"] == 12
+    assert c.snapshot()["effective"]["a"] == 8
     batch.abandon()
     assert c.snapshot()["reserved_credits"]["a"] == 0
     assert c.snapshot()["state"] == "idle"
