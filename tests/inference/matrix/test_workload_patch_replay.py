@@ -35,6 +35,16 @@ def test_workload_patch_replay_invokes_inference_invalidation_and_rebuild(tmp_pa
     assert report["inference_rebuild_readback"] == "exact_match"
     assert report["final_shape"] == [18, 2]
     assert report["final_readback"] == "exact_match"
+    assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == 6
+    assert report["latency_breakdown_ns"]["inference_invalidation"]["count"] == 2
+    assert report["latency_breakdown_ns"]["inference_rebuild"]["count"] == 2
+    assert report["resource_cost_report_file"] == "resource_cost_report.json"
+    assert report["resource_cost_summary"]["event_count"] == report["ledger_event_count"]
+    cost_report = json.loads(
+        (output_dir / "resource_cost_report.json").read_text(encoding="utf-8")
+    )
+    assert cost_report["event_count"] == report["ledger_event_count"]
+    assert "hbm" in cost_report["peak_allocated_bytes_by_tier"]
 
     events = [
         json.loads(line)
@@ -84,3 +94,7 @@ def test_inference_replay_executes_each_workload_update_mode(tmp_path):
         assert report["inference_read_checks"] > 0, mode
         assert report["inference_operation_count"] > 0, mode
         assert report["final_readback"] == "exact_match", mode
+        assert report["latency_breakdown_ns"]["general_runtime_event"]["count"] == 5
+        assert report["latency_breakdown_ns"]["inference_runtime_event"]["count"] > 0
+        assert report["resource_cost_summary"]["event_count"] > 0
+        assert (tmp_path / f"replay-{mode}" / "resource_cost_report.json").is_file()
