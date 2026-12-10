@@ -286,7 +286,7 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         window.finish(u.transaction, transfer=lane.transfer)
                         actual_transfer[i] += u.authority.after_tile(window)
                         slot.transition(NativeSlotState.COMPUTE_READY)
-                        slot.transition(NativeSlotState.OUTPUT_PENDING)
+                        # ProtectedWindow.finish includes the current readback/fence path.
                         slot.transition(NativeSlotState.FENCED)
                         slot.transition(NativeSlotState.RECLAIMED)
                         if profile is not None:
@@ -327,17 +327,18 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             stream = windows[0].graph_stream or lane.stream
                             import torch
 
+                            with torch.cuda.stream(stream):
+                                pendings = windows[0]._graph_arena.submit_batch(
+                                    [entry[:5] for entry in entries])
                             for window in windows:
                                 slot = slot_for(i, window)
                                 slot.transition(NativeSlotState.INPUT_READY)
                                 slot.transition(NativeSlotState.COMPUTE_PENDING, stream=stream)
-                            with torch.cuda.stream(stream):
-                                pendings = windows[0]._graph_arena.submit_batch(
-                                    [entry[:5] for entry in entries])
                         except BaseException as exc:
                             for window in windows:
                                 slot = slot_by_window.get(id(window))
                                 if slot is not None and slot.state in (
+                                        NativeSlotState.INPUT_PENDING,
                                         NativeSlotState.INPUT_READY,
                                         NativeSlotState.COMPUTE_PENDING):
                                     slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
@@ -439,21 +440,18 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                         import torch
 
                         try:
-                            for _, window, _ in items:
-                                lane_id = next(
-                                    i for i, lane in enumerate(lanes)
-                                    if window in lane.authority.windows
-                                )
-                                slot = slot_for(lane_id, window)
-                                slot.transition(NativeSlotState.INPUT_READY)
-                                slot.transition(NativeSlotState.COMPUTE_PENDING, stream=origin)
                             with torch.cuda.stream(origin):
                                 pendings = items[0][1]._graph_arena.batch_cache.submit_batch(
                                     [entry[:6] for entry in entries])
+                            for lane_id, window, _ in items:
+                                slot = slot_for(lane_id, window)
+                                slot.transition(NativeSlotState.INPUT_READY)
+                                slot.transition(NativeSlotState.COMPUTE_PENDING, stream=origin)
                         except BaseException as exc:
                             for _, window, _ in items:
                                 slot = slot_by_window.get(id(window))
                                 if slot is not None and slot.state in (
+                                        NativeSlotState.INPUT_PENDING,
                                         NativeSlotState.INPUT_READY,
                                         NativeSlotState.COMPUTE_PENDING):
                                     slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
@@ -599,13 +597,14 @@ def stage_native_group(group, updates, *, async_dma=True, schedule="vabp", ready
                             host_started = (perf_counter() if profile is not None
                                             else 0.0)
                             slot = slot_for(i, window)
-                            slot.transition(NativeSlotState.INPUT_READY)
-                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
                             try:
                                 window.activate(tx, u.kernel, candidate.transition,
                                                 lane.stream, transfer=lane.transfer)
                             except BaseException as exc:
                                 slot.transition(NativeSlotState.UNKNOWN, error=type(exc).__name__)
+                                raise
+                            slot.transition(NativeSlotState.INPUT_READY)
+                            slot.transition(NativeSlotState.COMPUTE_PENDING, stream=lane.stream)
                                 runtime._record_resource_event(
                                     "kernel", object_id=tx.object_id,
                                     logical_version=str(tx.base_manifest.generation),
