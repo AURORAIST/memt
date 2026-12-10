@@ -38,7 +38,7 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     )
 
     assert summary["status"] == "completed"
-    assert summary["execution_mode"] == "serial"
+    assert summary["execution_mode"] == "concurrent_arrival_serialized_grants"
     assert summary["request_count"] == 8
     assert summary["success_count"] == 8
     assert summary["failure_count"] == 0
@@ -47,7 +47,11 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
     assert summary["reclaim_count"] == 1
     assert summary["reclaimed_bytes"] > 0
     assert 0 < summary["hbm_peak_utilization_ratio"] <= 1
-    assert summary["admission_wait_measured"] is False
+    assert summary["admission_wait_measured"] is True
+    assert summary["execution_claims"]["concurrent_arrival_contention_measured"] is True
+    assert summary["execution_claims"]["concurrent_execution_measured"] is False
+    assert sum(item["count"] for item in summary["queue_wait_ns_by_tenant"].values()) == 8
+    assert all(item["max_ns"] >= 0 for item in summary["queue_wait_ns_by_tenant"].values() if item["count"])
     assert summary["execution_claims"]["one_shared_runtime"] is True
     assert summary["execution_claims"]["one_shared_device_pool"] is True
     assert summary["execution_claims"]["one_shared_physical_ledger"] is True
@@ -57,10 +61,12 @@ def test_serial_replay_uses_shared_runtime_and_records_actual_outcomes(tmp_path)
         json.loads(line)
         for line in (tmp_path / "results" / "outcomes.jsonl").read_text().splitlines()
     ]
-    assert [row["seq"] for row in outcomes] == list(range(8))
+    assert sorted(row["seq"] for row in outcomes) == list(range(8))
+    assert all("queue_wait_ns" in row and row["queue_wait_ns"] >= 0 for row in outcomes)
     assert all(row["status"] == "success" for row in outcomes)
     assert all(row["bytes_served"] > 0 for row in outcomes)
     assert all(row["borrowed"] for row in outcomes)
+    assert all(row["arrival_ns"] == 0 for row in outcomes)
     assert (tmp_path / "results" / "summary.json").exists()
 
 
@@ -72,3 +78,16 @@ def test_trace_keeps_unobserved_configured_tenants_in_weight_vector():
     assert trace[0]["tenant_weights"] == {
         "tenant-00": 1, "tenant-01": 1, "tenant-02": 1, "tenant-03": 1
     }
+
+
+def test_trace_validation_requires_nonnegative_arrival_time():
+    trace = generate_tenant_workload(
+        tenant_count=2, steps=8, page_count=4, seed=31
+    )
+    trace[0]["arrival_ns"] = -1
+    try:
+        validate_trace(trace)
+    except ValueError as exc:
+        assert "arrival_ns" in str(exc)
+    else:
+        raise AssertionError("negative arrival timestamp was accepted")
