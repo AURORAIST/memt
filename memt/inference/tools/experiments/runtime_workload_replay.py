@@ -76,10 +76,7 @@ def replay_runtime_workload(
     )
     initial_pages = int(manifest.get("initial_pages", events[0]["logical_pages_before"]))
     workload_id = manifest.get("trace_sha256", trace_path.stem)
-    ledger = ResourceCostLedger(
-        workload_id=workload_id,
-        context={"runner": "runtime_workload_replay", "device": device},
-    )
+    ledger = ResourceCostLedger(workload_id=workload_id)
     budget = ResourceBudget(
         device_bytes=device_budget_bytes,
         host_payload_bytes=max(8 << 20, device_budget_bytes * 4),
