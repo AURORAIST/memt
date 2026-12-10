@@ -142,6 +142,7 @@ class ProtectedWindow:
         self._pipe_source = None
         self._pipe_event = None
         self._pipe_done = None
+        self._pipe_compute_event = None
         self._pipe_device = None
         # 双缓冲窗口槽编号（0/1），由 group 执行器在预取前设置。
         self.graph_slot_id = 0
@@ -423,6 +424,7 @@ class ProtectedWindow:
                     _, self._pipe_done = self._graph_arena.enqueue_page(
                         self._graph_slot_id, self._graph_launch, self._pipe_source,
                         self._pipe_event, compute, self._pipe_device)
+                    self._pipe_compute_event = self._pipe_state.get("compute_done")
                 return
             target = self.graph_stream if self.graph_stream is not None else stream
             context = torch.cuda.stream(target) if target is not None else nullcontext()
@@ -500,6 +502,7 @@ class ProtectedWindow:
             self._pipe_source = None
             self._pipe_event = None
             self._pipe_done = None
+            self._pipe_compute_event = None
             self._pipe_device = None
             self._release_tile()
             return
