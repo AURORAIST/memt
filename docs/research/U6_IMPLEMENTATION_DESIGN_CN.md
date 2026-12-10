@@ -248,3 +248,10 @@ Replay 输出逐请求 `outcomes.jsonl` 和汇总 `summary.json`。需求字节�
 
 
 U6.7.2 workload correction：物理页归属映射使用 `(page_id + 1) % tenant_count`，避免 steady trace 中 requester 与 owner 因相同的取模规则完全重合，导致没有真实跨租户借用样本。生成器测试会固定验证该映射；burst/Zipf 模式则自然产生同租户与跨租户请求混合。
+
+
+## U6.7.3：DRR 并发到达竞争 Replay
+
+Trace 新增确定性的 `arrival_ns`。Replay 将同一到达时刻的请求组成待调度队列，把全部待选 `Operation` 交给真实 `StateCoordinator.choose()`，并通过 `ResidencyAuthority.read(..., preselected=True)` 执行被选中的请求。因此没有另造一个影子 DRR 算法。
+
+每条请求记录 enqueue 到 grant selection 的真实队列等待时间，并与读操作端到端延迟分开统计。当前 StateCoordinator 的状态机只允许一个 outstanding grant，所以本阶段验证的是**同时到达竞争 + 真实 DRR 选择 + 串行 Grant 执行**，不是并行 Kernel 执行，也不声称已实现 grant 执行期间的新请求异步到达。后续需要先扩展 Coordinator 的并发 Grant 状态机，才能测真正重叠执行。
