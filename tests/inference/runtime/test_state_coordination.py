@@ -857,3 +857,100 @@ def test_unknown_reader_quarantines_resident_and_blocks_retirement():
         p.release_reader("lease-unknown", fence_confirmed=True)
     with pytest.raises(RuntimeError):
         p.retire(RetirementReceipt(claim, p._claims[claim].owner, key, True))
+
+
+def test_reader_lease_concurrent_activate_and_release_are_linearizable():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    reader = Owner(
+        "a", "parallel-session", "1", "parallel-tx", "worker",
+        "native-query-resident", "parallel-state", "parallel-request"
+    )
+    leases = tuple(
+        ReaderLease(f"parallel-{i}", claim, 500 + i, reader, "pv")
+        for i in range(32)
+    )
+    p.register_readers(leases)
+
+    def activate_and_release(lease):
+        p.activate_reader(lease.lease_id)
+        return p.release_reader(lease.lease_id, fence_confirmed=True)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        released = list(pool.map(activate_and_release, leases))
+    assert {x.lease_id for x in released} == {x.lease_id for x in leases}
+    assert not p._claims[claim].readers
+    assert not p._reader_index
+    assert p._claims[claim].state == "active"
+
+
+def test_reader_lease_duplicate_concurrent_release_has_one_winner():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    reader = Owner(
+        "a", "race-session", "1", "race-tx", "worker",
+        "native-query-resident", "race-state", "race-request"
+    )
+    lease = ReaderLease("release-race", claim, 601, reader, "pv")
+    p.register_readers((lease,))
+    p.activate_reader(lease.lease_id)
+
+    def release():
+        try:
+            p.release_reader(lease.lease_id, fence_confirmed=True)
+            return "released"
+        except RuntimeError:
+            return "rejected"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: release(), range(2)))
+    assert outcomes.count("released") == 1
+    assert outcomes.count("rejected") == 1
+    assert not p._claims[claim].readers
+    assert lease.lease_id not in p._reader_index
+
+
+def test_reader_registration_racing_retirement_never_leaves_retired_reader():
+    p = coordinator().physical
+    claim, _ = resident_claim(p)
+    reader = Owner(
+        "a", "retire-race-session", "1", "retire-race-tx", "worker",
+        "native-query-resident", "retire-race-state", "retire-race-request"
+    )
+    lease = ReaderLease("register-retire-race", claim, 701, reader, "pv")
+    from threading import Barrier
+    barrier = Barrier(2)
+
+    def register():
+        barrier.wait()
+        try:
+            p.register_readers((lease,))
+            return "registered"
+        except RuntimeError:
+            return "rejected"
+
+    def retire():
+        barrier.wait()
+        try:
+            p.request_retirement(claim)
+            return "retiring"
+        except RuntimeError:
+            return "blocked"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(register)
+        b = pool.submit(retire)
+        registered, retired = a.result(), b.result()
+
+    current = p._claims[claim]
+    if registered == "registered":
+        assert retired == "blocked"
+        assert lease.lease_id in p._reader_index
+        p.activate_reader(lease.lease_id)
+        p.release_reader(lease.lease_id, fence_confirmed=True)
+        p.request_retirement(claim)
+    else:
+        assert retired == "retiring"
+        assert lease.lease_id not in p._reader_index
+        assert not current.readers
+
