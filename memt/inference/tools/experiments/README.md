@@ -298,8 +298,8 @@ read checks and exact final readback separate. It also writes:
 - `resource_cost_report.json`: peak managed bytes, exact / sampled Byte·Seconds,
   transfer volume, transaction outcomes and timing scopes;
 - `runtime_replay_report.json`: end-to-end, general-Runtime, inference-Runtime,
-  invalidation and rebuild latency distributions, plus a compact resource-cost
-  summary and per-object event counts.
+  invalidation and rebuild latency distributions, plus a compact combined
+  resource-cost summary, per-object event counts and per-object cost summaries.
 
 Latency scopes are deliberately separate: general Runtime timings exclude
 inference execution; inference operation timings exclude the general Runtime;
