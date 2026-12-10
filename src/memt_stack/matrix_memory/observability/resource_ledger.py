@@ -34,6 +34,7 @@ EVENT_TYPES = frozenset(
         "rollback",
         "invalidate",
         "rebuild",
+        "transform",
         "metadata",
         "evict",
         "sample",
