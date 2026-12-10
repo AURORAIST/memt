@@ -629,3 +629,94 @@ def test_group_candidate_authorization_rejects_unknown_lane():
     group.submit(ga, 0, work(12))
     group.unknown(ga)
     assert not c.candidate_is_authorized(ax, a.owner)
+
+
+def test_grant_batch_reserves_upper_credits_and_settles_lanes_independently():
+    c = coordinator()
+    a = group_op("a", "batch-a", 0)
+    b = group_op("b", "batch-b", 1)
+    batch = c.choose_batch((a, b), limit=2)
+    assert batch.operations == (a, b)
+    assert c.snapshot()["reserved_credits"] == {"a": 12, "b": 12}
+    assert c.snapshot()["effective"] == {"a": 8, "b": 8}
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    ga, gb = batch.authorize({
+        a: ((x,), (), (), True),
+        b: ((y,), (), (), True),
+    })
+    assert ga.grant_id != gb.grant_id
+    batch.start(ga)
+    batch.start(gb)
+    batch.submit(ga, 0, work(12))
+    batch.submit(gb, 0, work(12))
+    batch.confirm(gb, 0, work(7))
+    batch.finish(gb, fenced=True)
+    c.physical.retire(RetirementReceipt(y, b.owner, ykey, True))
+    assert batch.settle(gb).credits == 7
+    snapshot = c.snapshot()
+    assert snapshot["batch"]["batch-a"]["state"] == "started"
+    assert snapshot["reserved_credits"] == {"a": 12, "b": 0}
+    assert snapshot["effective"] == {"a": 8, "b": 0}
+    batch.confirm(ga, 0, work(3))
+    batch.finish(ga, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.owner, xkey, True))
+    assert batch.settle(ga).credits == 3
+    assert c.snapshot()["state"] == "idle"
+    assert c.snapshot()["reserved_credits"] == {"a": 0, "b": 0}
+    assert c.snapshot()["service"] == {"a": 3, "b": 7}
+
+
+def test_grant_batch_prevents_same_tenant_upper_bound_oversubscription():
+    c = coordinator()
+    a = group_op("a", "same-a", 0)
+    b = group_op("a", "same-b", 1)
+    batch = c.choose_batch((a, b), limit=8)
+    assert batch.operations == (a, b)
+    assert c.snapshot()["reserved_credits"]["a"] == 24
+    assert c.snapshot()["effective"]["a"] == -4
+    batch.abandon()
+    assert c.snapshot()["reserved_credits"]["a"] == 0
+    assert c.snapshot()["state"] == "idle"
+
+
+def test_grant_batch_authorization_is_atomic_and_abandon_releases_reservations():
+    c = coordinator()
+    a, b = group_op("a", "atomic-a", 0), group_op("b", "atomic-b", 1)
+    batch = c.choose_batch((a, b), limit=2)
+    x, xkey = prepared(c.physical, a.owner)
+    y, ykey = prepared(c.physical, b.owner)
+    with pytest.raises(RuntimeError):
+        batch.authorize({
+            a: ((x,), (), (), True),
+            b: ((x,), (), (), True),
+        })
+    assert c.physical._claims[x].grant is None
+    assert c.physical._claims[y].grant is None
+    with pytest.raises(RuntimeError):
+        batch.start(Grant(999, a, (), 12, "test"))
+    for claim, owner_, key in ((x, a.owner, xkey), (y, b.owner, ykey)):
+        c.physical.request_retirement(claim)
+        c.physical.retire(RetirementReceipt(claim, owner_, key, True))
+    batch.abandon()
+    assert c.snapshot()["reserved_credits"] == {"a": 0, "b": 0}
+    assert c.snapshot()["state"] == "idle"
+
+
+def test_grant_batch_enforces_event_budget_and_does_not_double_settle():
+    c = coordinator(max_events=1)
+    a = group_op("a", "events-a", 0)
+    batch = c.choose_batch((a,), limit=1)
+    x, xkey = prepared(c.physical, a.owner)
+    (g,) = batch.authorize({a: ((x,), (), (), True)})
+    batch.start(g)
+    batch.submit(g, 0, work(12))
+    with pytest.raises(RuntimeError, match="event budget"):
+        batch.submit(g, 1, work(1))
+    batch.confirm(g, 0, work(4))
+    batch.finish(g, fenced=True)
+    c.physical.retire(RetirementReceipt(x, a.owner, xkey, True))
+    assert batch.settle(g).credits == 4
+    with pytest.raises(RuntimeError):
+        batch.settle(g)
+    assert c.snapshot()["service"] == {"a": 4}
