@@ -80,5 +80,7 @@ def test_inference_replay_executes_each_workload_update_mode(tmp_path):
         assert report["inference_rebuild_count"] == 2, mode
         assert report["inference_generations"] == [0, 1, 2], mode
         assert report["inference_rebuild_readback"] == "exact_match", mode
+        assert report["inference_final_readback"] == "exact_match", mode
+        assert report["inference_read_checks"] > 0, mode
         assert report["inference_operation_count"] > 0, mode
         assert report["final_readback"] == "exact_match", mode
