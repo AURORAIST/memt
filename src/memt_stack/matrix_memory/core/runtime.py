@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
+from time import monotonic_ns
 from uuid import uuid4
 
 import numpy as np
@@ -168,7 +169,7 @@ class Runtime:
         self.page_version_store = PageVersionStore()
         self.group_store = GroupStore()
         self.lifecycle = PageLifecycleManager()
-        self.host_store = HostStore()
+        self.host_store = HostStore(resource_ledger=resource_ledger)
         self._durability = None
         self._durability_error = None
         self._storage_config = None
@@ -221,6 +222,7 @@ class Runtime:
                 min(budget.cached_metadata_entries, 65_536)
                 if budget is not None else 4096
             ),
+            resource_ledger=resource_ledger,
         )
         self.snapshot_manager = SnapshotManager(self.runtime_id)
         self._metadata_lock = RLock()
@@ -285,8 +287,11 @@ class Runtime:
             if self.resource_ledger is not None and self.resource_ledger is not ledger:
                 raise ValueError("a different resource ledger is already attached")
             self.resource_ledger = ledger
+            self.host_store.set_resource_ledger(ledger)
+            self.page_store.set_resource_ledger(ledger)
             if self.device_pool is not None:
                 self.device_pool.set_resource_ledger(ledger)
+            self.sample_resource_usage()
         return ledger
 
     def _record_resource_event(self, event_type, **fields):
@@ -1107,6 +1112,39 @@ class Runtime:
                     "ssd": self.disk_store.tenant_usage(),
                 },
             }
+
+    def sample_resource_usage(self) -> dict:
+        """Sample managed HBM, Host, and SSD occupancy at one control boundary.
+
+        HBM allocation lifetimes are also tracked exactly by DevicePool events.
+        Host and SSD samples provide a separately-labelled last-observation-hold
+        estimate; they are not a substitute for allocation-level SSD pack events.
+        """
+        with self._execution_lock, self._metadata_lock:
+            self._ensure_open()
+            sampled_ns = monotonic_ns()
+            host_bytes = int(self.host_store.used_bytes)
+            ssd_bytes = int(self.disk_store.payload_accounting()["used_bytes"])
+            hbm_bytes = (
+                int(self.device_pool.stats().allocated_bytes)
+                if self.device_pool is not None else 0
+            )
+            values = {"hbm": hbm_bytes, "host": host_bytes, "ssd": ssd_bytes}
+            for tier, byte_count in values.items():
+                self._record_resource_event(
+                    "sample",
+                    resource_tier=tier,
+                    bytes=byte_count,
+                    start_ns=sampled_ns,
+                    end_ns=sampled_ns,
+                    metadata={
+                        "source": "Runtime.sample_resource_usage",
+                        "measurement": "managed_pool_snapshot",
+                        "exact_at_sample": True,
+                        "integration": "last_observation_hold",
+                    },
+                )
+            return {"sampled_at_ns": sampled_ns, **{f"{tier}_bytes": value for tier, value in values.items()}}
 
     def metrics(self) -> dict:
         """Return a flat, JSON-serialisable view with stable key names."""
