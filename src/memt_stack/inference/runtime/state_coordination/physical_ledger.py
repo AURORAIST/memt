@@ -239,7 +239,7 @@ class PhysicalLedger:
                 if (
                     claim is None or claim.state != "active"
                     or claim.role != "resident" or claim.pool != "hbm"
-                    or claim.grant is not None or claim.holders
+                    or claim.grant is not None
                     or claim.owner.tenant != lease.owner.tenant
                     or claim.owner.worker_epoch != lease.owner.worker_epoch
                     or claim.owner.provider != "page-residency"
