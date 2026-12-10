@@ -420,3 +420,19 @@ The runner:
 - checks the generation-qualified physical allocation and PhysicalLedger claim are actually retired.
 
 This is a two-tenant control-path correctness experiment, not a statistically powered fairness benchmark. CPU timing is host-side only. CUDA mode validates the same path but does not report kernel throughput or GPU utilization. U6.7's full experiment matrix still needs multiple tenant counts, quota weights, access skew, burst/steady phases, repeated trials, and confidence intervals.
+
+
+## U6.7 multi-tenant workload matrix specification
+
+Generate reproducible workload inputs for 2/4/8/16 tenants under steady, burst, and Zipf access patterns:
+
+```bash
+cd ~/memt/inference
+python -m tools.experiments.tenant_fairness_workloads \
+  --output-dir tools/experiments/results/u67-workload-matrix \
+  --tenant-counts 2 4 8 16 \
+  --patterns steady burst zipf \
+  --steps 1024 --seed 7
+```
+
+The generator writes one JSONL trace per case and a manifest with exact parameters and SHA-256 hashes. Each record carries tenant identity, page identity, demand bytes, weight, and phase. This output is explicitly marked `workload_specification`; it contains no measured outcomes and must not be used as evidence of fairness or throughput. The next integration step is to replay these tenant-tagged operations through the real admission/Lease/reclaim path under one shared bounded DevicePool.
