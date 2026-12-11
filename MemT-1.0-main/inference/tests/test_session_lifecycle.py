@@ -55,7 +55,10 @@ class NativeController:
 class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         streaming = ModuleType("sglang.srt.session.streaming_session")
-        vars(streaming)["StreamingSession"] = NativeCache
+        vars(streaming).update(
+            StreamingSession=NativeCache, MEMT_LIFECYCLE_API_VERSION=1
+        )
+        self.streaming = streaming
         io = ModuleType("sglang.srt.managers.io_struct")
         vars(io).update(
             OpenSessionReqInput=SimpleNamespace,
@@ -259,6 +262,13 @@ class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered["status"], "published")
         self.assertEqual(self.runtime.pool.sessions["s"], candidate)
         self.assertEqual(self.native.closes, 1)
+
+    async def test_retained_kv_rejects_unpatched_sglang(self):
+        with patch.object(self.streaming, "MEMT_LIFECYCLE_API_VERSION", 0):
+            with self.assertRaisesRegex(SessionError, "lifecycle patch API v1"):
+                await self.control("create", retain_kv=True)
+        self.assertNotIn("s", self.runtime.pool.sessions)
+        self.assertNotIn("s", self.native)
 
     async def test_native_abort_reason_is_preserved(self):
         lease = await self.create(False)

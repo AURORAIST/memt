@@ -27,10 +27,10 @@ index 0d6866a0ef149892ef372d5ed23495cf545aeb9d..6d17344738839bffb184131ca80c9f6a
              stream=req.stream,
              return_logprob=req.return_logprob,
 diff --git a/python/sglang/srt/session/streaming_session.py b/python/sglang/srt/session/streaming_session.py
-index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586f073bc58 100644
+index cb2a012e474dc4768637836e83864c533af434c0..6526607b087d88d79c73ef4246638cd275195640 100644
 --- a/python/sglang/srt/session/streaming_session.py
 +++ b/python/sglang/srt/session/streaming_session.py
-@@ -22,6 +22,8 @@ from sglang.srt.utils.common import ceil_align
+@@ -22,10 +22,15 @@ from sglang.srt.utils.common import ceil_align
  
  if TYPE_CHECKING:
      from sglang.srt.managers.schedule_batch import Req, ReqKvInfo
@@ -39,7 +39,14 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
  
  logger = logging.getLogger(__name__)
-@@ -51,7 +53,7 @@ class SessionSlot:
+ 
++# MemT verifies the streaming lifecycle fixes before enabling retained KV.
++MEMT_LIFECYCLE_API_VERSION = 1
++
+ 
+ class _VirtualNode:
+     """Sentinel node for streaming session requests.
+@@ -51,7 +56,7 @@ class SessionSlot:
      # First req's radix tree node (for dec_lock_ref on session close)
      last_node: Any = None
      cache_protected_len: int = 0
@@ -48,7 +55,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
      # Mamba states
      mamba_pool_idx: Any = None
-@@ -118,8 +120,14 @@ class SessionSlot:
+@@ -118,8 +123,14 @@ class SessionSlot:
          # must remain intact for idempotent restoration.
  
  
@@ -65,7 +72,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
  
  class StreamingSession(BasePrefixCache):
-@@ -128,7 +136,7 @@ class StreamingSession(BasePrefixCache):
+@@ -128,7 +139,7 @@ class StreamingSession(BasePrefixCache):
      Works both as an external wrapper (``StreamingSession(RadixCache(...))``)
      and in embedded composition (``StreamingSession(inner=self)``). For the
      embedded case, the composing cache must pre-check dispatch conditions
@@ -74,7 +81,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
      fall-through to ``self.inner.xxx`` never fires -- otherwise it recurses.
      """
  
-@@ -136,47 +144,21 @@ class StreamingSession(BasePrefixCache):
+@@ -136,47 +147,21 @@ class StreamingSession(BasePrefixCache):
          self.inner = inner
          self.slots: Dict[str, SessionSlot] = {}
  
@@ -137,7 +144,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
      # -- Condition helpers (used by embedded-mode callers for pre-dispatch) --
  
-@@ -202,20 +184,23 @@ class StreamingSession(BasePrefixCache):
+@@ -202,20 +187,23 @@ class StreamingSession(BasePrefixCache):
              return DecLockRefResult()
          return None
  
@@ -165,7 +172,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
              req.session = None
              return None
          return slot
-@@ -234,11 +219,13 @@ class StreamingSession(BasePrefixCache):
+@@ -234,11 +222,13 @@ class StreamingSession(BasePrefixCache):
      def try_match_prefix(self, params: MatchPrefixParams) -> Optional[MatchResult]:
          """Returns a MatchResult iff the request hits an active session slot;
          otherwise None (caller falls back to its raw match)."""
@@ -181,7 +188,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
          slot.restore_to_req(req)
  
          # token_ids = get_fill_ids()[:input_len-1] (1-token logit reserve
-@@ -260,9 +247,11 @@ class StreamingSession(BasePrefixCache):
+@@ -260,9 +250,11 @@ class StreamingSession(BasePrefixCache):
          # or speculative draft tokens).
          self._free_tail(slot, req, prefix_len)
  
@@ -196,7 +203,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
          return MatchResult(
              device_indices=device_indices,
-@@ -277,12 +266,15 @@ class StreamingSession(BasePrefixCache):
+@@ -277,12 +269,15 @@ class StreamingSession(BasePrefixCache):
      ) -> bool:
          """Handles a streaming-session finish (save slot / mid-abort nuke).
          Returns True if handled; False means caller runs its raw path."""
@@ -214,7 +221,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
          slot = self.slots.get(session_id)
          is_first = slot is None
  
-@@ -302,7 +294,7 @@ class StreamingSession(BasePrefixCache):
+@@ -302,7 +297,7 @@ class StreamingSession(BasePrefixCache):
                  # the mamba pool; otherwise the abort orphans them.
                  slot = SessionSlot(
                      req_pool_idx=req.req_pool_idx,
@@ -223,7 +230,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
                      last_node=req.last_node,
                      cache_protected_len=req.cache_protected_len,
                      swa_uuid_for_lock=req.swa_uuid_for_lock,
-@@ -314,16 +306,18 @@ class StreamingSession(BasePrefixCache):
+@@ -314,16 +309,18 @@ class StreamingSession(BasePrefixCache):
                  # the abort fall-through doesn't double-free.
                  req.mamba_pool_idx = None
                  req.mamba_ping_pong_track_buffer = None
@@ -246,7 +253,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
              slot = SessionSlot()
              self.slots[session_id] = slot
  
-@@ -338,10 +332,10 @@ class StreamingSession(BasePrefixCache):
+@@ -338,10 +335,10 @@ class StreamingSession(BasePrefixCache):
          # req clock (under overlap + honest committed the clock lags the in-flight
          # verify by ~1, which would short-change inheritance). Clamp to allocated
          # to keep committed <= allocated for prepare_for_decode.
@@ -259,7 +266,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
          return True
  
-@@ -353,15 +347,18 @@ class StreamingSession(BasePrefixCache):
+@@ -353,15 +350,18 @@ class StreamingSession(BasePrefixCache):
            - subsequent turn: skip radix (slot already holds KV)
          Returns False for first-turn non-chunked (caller must run raw radix
          insert to set up the initial tree lock)."""
@@ -281,7 +288,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
              return True
          return False
  
-@@ -408,9 +405,10 @@ class StreamingSession(BasePrefixCache):
+@@ -408,9 +408,10 @@ class StreamingSession(BasePrefixCache):
              return
          protected_len = slot.cache_protected_len
          lock_node = slot.last_node
@@ -294,7 +301,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
              else 0
          )
          logger.info(
-@@ -426,15 +424,17 @@ class StreamingSession(BasePrefixCache):
+@@ -426,15 +427,17 @@ class StreamingSession(BasePrefixCache):
              else:
                  self.inner.dec_lock_ref(lock_node)
  
@@ -318,7 +325,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
          self._free_slot_mamba(slot)
  
-@@ -453,8 +453,9 @@ class StreamingSession(BasePrefixCache):
+@@ -453,8 +456,9 @@ class StreamingSession(BasePrefixCache):
              in_batch = (
                  active_pool_idxs is not None and slot.req_pool_idx in active_pool_idxs
              )
@@ -330,7 +337,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
                  total += allocated - slot.cache_protected_len
          return total
  
-@@ -469,10 +470,11 @@ class StreamingSession(BasePrefixCache):
+@@ -469,10 +473,11 @@ class StreamingSession(BasePrefixCache):
              in_batch = (
                  active_pool_idxs is not None and slot.req_pool_idx in active_pool_idxs
              )
@@ -345,7 +352,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
                  )
          return total
  
-@@ -516,7 +518,10 @@ class StreamingSession(BasePrefixCache):
+@@ -516,7 +521,10 @@ class StreamingSession(BasePrefixCache):
              mamba_allocator.free(slot.mamba_pool_idx.unsqueeze(0))
              slot.mamba_pool_idx = None
          if slot.mamba_ping_pong_track_buffer is not None:
@@ -357,7 +364,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
              slot.mamba_ping_pong_track_buffer = None
  
      # -- Internal helpers (streaming body bits) --
-@@ -527,13 +532,15 @@ class StreamingSession(BasePrefixCache):
+@@ -527,13 +535,15 @@ class StreamingSession(BasePrefixCache):
          decoding pushes allocated above committed, or when retract retry's
          logit-reserve pulls prefix_len below committed.
          """
@@ -378,7 +385,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
  
      def _trim_overshoot(self, req: Req, finished_len: int) -> None:
          """Trim slot KV to finished_len boundary. Spec v2 may overshoot
-@@ -542,10 +549,12 @@ class StreamingSession(BasePrefixCache):
+@@ -542,10 +552,12 @@ class StreamingSession(BasePrefixCache):
          be released to avoid token/KV mismatch.
          """
          target = len(req.origin_input_ids) + finished_len
@@ -394,7 +401,7 @@ index cb2a012e474dc4768637836e83864c533af434c0..be8d79b20e74fc72058e9f84c1957586
          req.output_ids = req.output_ids[:finished_len]
  
      def _free_kv_aligned(self, pool_idx: int, target: int, end: int) -> None:
-@@ -631,7 +640,9 @@ class StreamingSession(BasePrefixCache):
+@@ -631,7 +643,9 @@ class StreamingSession(BasePrefixCache):
          # the check asserts all nodes are unlocked during idle.
          if self.any_holding_kv():
              return

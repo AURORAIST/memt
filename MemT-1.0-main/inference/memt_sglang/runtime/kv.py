@@ -6,6 +6,7 @@ module does not enable radix sharing between different memory states.
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import TYPE_CHECKING
 
 from memt_sglang.protocol import SessionError
@@ -15,9 +16,20 @@ if TYPE_CHECKING:
     from sglang.srt.session.streaming_session import StreamingSession
 
 
+def require_lifecycle_api() -> None:
+    module = import_module("sglang.srt.session.streaming_session")
+    if getattr(module, "MEMT_LIFECYCLE_API_VERSION", None) != 1:
+        raise SessionError(
+            "MemT retained KV requires SGLang lifecycle patch API v1. "
+            "Apply the lifecycle patch with tools/apply_sglang_patch.py and run "
+            "with the patched SGLang checkout."
+        )
+
+
 def _cache(scheduler: Scheduler) -> StreamingSession:
     from sglang.srt.session.streaming_session import StreamingSession
 
+    require_lifecycle_api()
     cache = scheduler.tree_cache
     if isinstance(cache, StreamingSession):
         return cache

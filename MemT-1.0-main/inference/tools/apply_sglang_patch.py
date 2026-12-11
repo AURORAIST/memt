@@ -3,6 +3,7 @@
 The patches are split by responsibility so an operator installs only what they
 enable:
 
+  sglang-memt-integration.patch required by retained KV streaming sessions
   sglang-decode-owners.patch  required by the Flash memory decode graph
   sglang-stable-topk.patch    optional: DSV4 indexer stable top-k
   sglang-dsv4-numerics.patch  optional: strict numerics tier
@@ -18,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 PATCHES = {
+    "lifecycle": "sglang-memt-integration.patch",
     "decode-owners": "sglang-decode-owners.patch",
     "stable-topk": "sglang-stable-topk.patch",
     "dsv4-numerics": "sglang-dsv4-numerics.patch",
@@ -42,18 +44,30 @@ def main():
         parser.error("checkout must contain python/sglang")
 
     manifest = json.loads((root / "patches/manifest.json").read_text())
-    groups = sorted(PATCHES) if "all" in args.which else args.which
+    groups = sorted(PATCHES) if "all" in args.which else list(dict.fromkeys(args.which))
+    if "lifecycle" in groups:
+        head = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+        )
+        if head.returncode or head.stdout.strip() != manifest["base_commit"]:
+            parser.error(f"lifecycle requires the pinned checkout {manifest['base_commit']}")
+    command = ["git", "-C", str(checkout), "apply"]
+    patches = []
     for group in groups:
         path = root / "patches" / PATCHES[group]
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        expected = manifest["patch_sha256"][PATCHES[group]]
-        if digest != expected:
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != manifest["patch_sha256"][path.name]:
             parser.error(f"{path.name} does not match the manifest")
-        command = ["git", "-C", str(checkout), "apply"]
-        subprocess.run([*command, "--check", str(path)], check=True)
-        if args.apply:
-            subprocess.run([*command, str(path)], check=True)
-        print(f"{path.name}: {'applied' if args.apply else 'can be applied'}")
+        patches.append(data)
+    # Verify the complete selection together before modifying the checkout.
+    data = b"\n".join(patches)
+    subprocess.run([*command, "--check", "-"], input=data, check=True)
+    if args.apply:
+        subprocess.run([*command, "-"], input=data, check=True)
+    for group in groups:
+        print(f"{PATCHES[group]}: {'applied' if args.apply else 'can be applied'}")
 
 
 if __name__ == "__main__":

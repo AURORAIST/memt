@@ -127,7 +127,7 @@ class MemoryRuntime:
                         [self.pool.storage[layer][slot] for slot in group.slot_ids]
                     )
                 )
-                execute = method.update if commit else method.read
+                execute = method.update if commit else method.packed_read
                 residual, final = execute(
                     rows,
                     states,

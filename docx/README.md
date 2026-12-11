@@ -26,10 +26,13 @@ The implementation must preserve existing MemT behavior first, then change only 
 
 ## SGLang checkout
 
-This branch references the pinned SGLang source through the `sglang-0.5.16` submodule. Apply the MemT changes once after initializing it.
+Initialize the pinned submodule and apply the lifecycle group using the
+inference package's checked installer.
 
 ```bash
 git submodule update --init -- sglang-0.5.16
-git -C sglang-0.5.16 apply --check ../docx/patches/sglang-memt-integration.patch
-git -C sglang-0.5.16 apply ../docx/patches/sglang-memt-integration.patch
+python MemT-1.0-main/inference/tools/apply_sglang_patch.py sglang-0.5.16 lifecycle --apply
 ```
+
+See [SGLang source patches](../MemT-1.0-main/inference/README.md#sglang-source-patches)
+for the launch command and the optional patch groups.

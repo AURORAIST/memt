@@ -10,7 +10,14 @@ from torch import nn
 from memt_sglang.models.qwen.integration import QwenMemoryHooks
 from memt_sglang.protocol import MemoryRequest, ReceiptStatus, SessionError
 from memt_sglang.runtime.executor import MemoryRuntime
-from memt_sglang.runtime.method import MemoryMethod, default_memory_method
+from memt_sglang.runtime.method import (
+    MemoryMethod,
+    MemoryRead,
+    configured_memory_methods,
+    default_memory_method,
+    memory_method_factory,
+    register_memory_method,
+)
 from memt_sglang.runtime.state import StatePool
 
 SHAPE = (1, 1)
@@ -169,3 +176,94 @@ class MemoryMethodTests(unittest.TestCase):
             )
         self.assertIsNone(self.runtime.plan)
         self.assertFalse(hooks.pending)
+
+
+class ConfiguredMemoryMethodTests(unittest.TestCase):
+    def test_configured_read_preserves_semantics_with_slot_read(self):
+        calls = []
+
+        class Block:
+            def packed(self, *args, **kwargs):
+                raise AssertionError("Default reader ran for a custom method")
+
+            def packed_query_slots(self, *args, **kwargs):
+                raise AssertionError("Default slot reader ran for a custom method")
+
+        def custom_packed(hidden, state, *, lengths, commit, write_states):
+            calls.append("packed")
+            return hidden + 13, None
+
+        def custom_slots(hidden, state_pool, slots, *, lengths):
+            calls.append("slots")
+            return hidden + 13, None
+
+        config = {
+            "memt_runtime": {
+                "max_sessions_per_rank": 2,
+                "max_inflight_commits_per_rank": 1,
+                "min_kv_tokens": 1,
+                "memory_method": "test-reader",
+            }
+        }
+        for slot_read, has_own_slots, expected in (
+            (False, True, "packed"),
+            (True, True, "slots"),
+            (True, False, "packed"),
+        ):
+            with (
+                self.subTest(slot_read=slot_read, has_own_slots=has_own_slots),
+                patch.dict("memt_sglang.runtime.method._methods", clear=True),
+                patch.dict(
+                    "os.environ",
+                    {
+                        "MEMT_EXPERIMENT_SLOT_READ": str(int(slot_read)),
+                        "MEMT_EXPERIMENT_PADDED_DECODE_QUERY": str(int(slot_read)),
+                    },
+                    clear=True,
+                ),
+            ):
+                reader = (
+                    MemoryRead(custom_packed, custom_slots)
+                    if has_own_slots
+                    else custom_packed
+                )
+                register_memory_method(
+                    "test-reader", lambda layer, default: replace(default, read=reader)
+                )
+                methods = configured_memory_methods(config, {0: Block()}, {0: SHAPE})
+                assert methods is not None
+                engine = runtime()
+                engine.worker_sessions.create("s")
+                rid = MemoryRequest("s", "query", "r").rid
+                engine.worker_sessions.prepare(rid)
+                step = batch(rid, lengths=[1])
+                step.forward_mode.is_decode = lambda: True
+                engine.begin(step)
+                hidden = torch.ones(1, 1)
+                out = engine.run_layer(0, hidden, torch.empty_like(hidden), methods[0])
+                engine.finish(True)
+                torch.testing.assert_close(out, torch.full_like(hidden, 14))
+                self.assertEqual(calls.pop(), expected)
+
+    def test_legacy_runtime_config_selects_default_method(self):
+        config = {
+            "memt_runtime": {
+                "max_sessions_per_rank": 1,
+                "max_inflight_commits_per_rank": 1,
+                "min_kv_tokens": 1,
+            }
+        }
+        self.assertIsNone(configured_memory_methods(config, {}, {}))
+
+    def test_installed_method_is_loaded_by_name(self):
+        def factory(layer, default):
+            return default
+
+        entry_point = SimpleNamespace(load=lambda: factory)
+        with patch(
+            "memt_sglang.runtime.method.entry_points", return_value=[entry_point]
+        ) as discover:
+            self.assertIs(memory_method_factory("installed-v1"), factory)
+        discover.assert_called_once_with(
+            group="memt_sglang.memory_methods", name="installed-v1"
+        )
