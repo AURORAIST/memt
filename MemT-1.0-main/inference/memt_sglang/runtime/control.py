@@ -66,11 +66,39 @@ class ControlChannel:
             pending[1].set_result(value)
 
 
+class _MemTSessionLifecycleObserver:
+    """Bind MemT state lifetime to explicitly tagged native SGLang sessions."""
+
+    def __init__(self, sessions):
+        self.sessions = sessions
+
+    def on_session_open(self, native_session, context):
+        if context.get("owner") == "memt":
+            self.sessions.create(
+                native_session.session_id,
+                context.get("source"),
+                memory_read=context.get("memory_read", True),
+            )
+
+    def on_session_open_rollback(self, native_session, context):
+        if context.get("owner") == "memt":
+            self.sessions.reset(native_session.session_id, close=True)
+
+    def on_session_close(self, native_session, context):
+        if context.get("owner") == "memt":
+            self.sessions.reset(native_session.session_id, close=True)
+
+
 class WorkerControl:
     def __init__(self, scheduler):
         self.scheduler = scheduler
         self.runtime = scheduler.tp_worker.model_runner.model.memt_runtime
         self.sessions = self.runtime.worker_sessions
+        observer = getattr(scheduler, "_memt_session_lifecycle_observer", None)
+        if observer is None:
+            observer = _MemTSessionLifecycleObserver(self.sessions)
+            scheduler.session_controller.register_lifecycle_observer(observer)
+            scheduler._memt_session_lifecycle_observer = observer
 
     def dispatch(self, envelope):
         handlers = {
@@ -103,18 +131,32 @@ class WorkerControl:
         }
 
     def _create(self, envelope):
+        from sglang.srt.managers.io_struct import OpenSessionReqInput
+
         session = envelope["session"]
-        self.sessions.create(
-            session,
-            envelope.get("source"),
-            memory_read=envelope.get("memory_read", True),
+        retain_kv = envelope.get("retain_kv", False)
+        if retain_kv:
+            # Validate StreamingSession availability before observer allocates
+            # the MemT slot, so an unsupported configuration has no side effect.
+            from .kv import _cache
+
+            _cache(self.scheduler)
+        result = self.scheduler.session_controller.open(
+            OpenSessionReqInput(
+                session_id=session,
+                capacity_of_str_len=0,
+                streaming=bool(retain_kv),
+                timeout=None,
+            ),
+            lifecycle_context={
+                "owner": "memt",
+                "source": envelope.get("source"),
+                "memory_read": envelope.get("memory_read", True),
+            },
         )
-        if envelope.get("retain_kv"):
-            try:
-                open_kv(self.scheduler, session)
-            except BaseException:
-                self.sessions.reset(session, close=True)
-                raise
+        if not result.success:
+            raise SessionError("Native SGLang session already exists")
+        if retain_kv:
             self.runtime.kv_sessions.add(session)
 
     def _begin(self, envelope):
@@ -201,14 +243,23 @@ class WorkerControl:
         self.sessions.reset(session)
 
     def _close(self, envelope):
+        from sglang.srt.managers.io_struct import CloseSessionReqInput
+
         session = envelope["session"]
         if self.sessions.has_active_request(session):
             self._fence(envelope)
-        if session in self.runtime.kv_sessions:
-            if not close_kv(self.scheduler, session):
-                return {"status": "closing"}
-            self.runtime.kv_sessions.remove(session)
-        self.sessions.reset(session, close=True)
+        native = self.scheduler.session_controller.get(session)
+        if native is None:
+            # Lost close acknowledgements are safe: the close observer already
+            # released the MemT slot when the native session actually closed.
+            self.runtime.kv_sessions.discard(session)
+            return
+        self.scheduler.session_controller.close(
+            CloseSessionReqInput(session_id=session)
+        )
+        if self.scheduler.session_controller.get(session) is not None:
+            return {"status": "closing"}
+        self.runtime.kv_sessions.discard(session)
 
     def _snapshot_slot(self, envelope, *, require_transaction):
         session = envelope["session"]

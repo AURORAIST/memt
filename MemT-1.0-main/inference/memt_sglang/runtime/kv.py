@@ -69,11 +69,8 @@ def close_kv(scheduler: Scheduler, session: str) -> bool:
 
 
 def reset_kv(scheduler: Scheduler, session: str) -> None:
-    """Clear retained KV/Mamba while keeping the MemT session and transaction."""
+    """Clear native KV/Mamba continuation without closing the logical session."""
     native = scheduler.session_controller.get(session)
-    if native is not None and native._inflight:
-        raise SessionError("Wait for native request retirement before KV reset")
-    if not close_kv(scheduler, session):
-        raise SessionError("Native KV close has not completed")
-    # If open failed after an earlier close, the next attempt can reopen.
-    open_kv(scheduler, session)
+    if native is None:
+        raise SessionError("Native SGLang session does not exist")
+    scheduler.session_controller.reset_state(session)
