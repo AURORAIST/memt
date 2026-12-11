@@ -79,9 +79,14 @@ class _MemTSessionLifecycleObserver:
                 context.get("source"),
                 memory_read=context.get("memory_read", True),
             )
+            # Roll back only a slot this callback successfully created. A
+            # duplicate-ID failure must never delete an existing Memory Session.
+            context["_memt_state_created"] = True
 
     def on_session_open_rollback(self, native_session, context):
-        if context.get("owner") == "memt":
+        if context.get("owner") == "memt" and context.pop(
+            "_memt_state_created", False
+        ):
             self.sessions.reset(native_session.session_id, close=True)
 
     def on_session_close(self, native_session, context):
