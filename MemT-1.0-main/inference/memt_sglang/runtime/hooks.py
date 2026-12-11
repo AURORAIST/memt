@@ -303,6 +303,17 @@ def install_scheduler_hooks():
         install_phase_overlap(Scheduler, prefill=prefill, decode=decode)
     native_control = Scheduler.get_internal_state
     native_generate = Scheduler.handle_generate_request
+    native_create_req = Scheduler._create_generation_req
+
+    def create_generation_req(self, recv_req, *args, **kwargs):
+        req = native_create_req(self, recv_req, *args, **kwargs)
+        if is_memt_rid(req.rid):
+            runtime = self.tp_worker.model_runner.model.memt_runtime
+            record = runtime.worker_sessions.bind_native_request(req.rid, req)
+            # The native Req is the execution identity. The PreparedRequest is
+            # only its immutable Memory execution context.
+            req.memt_context = record
+        return req
 
     def control(self, request):
         if not (request.rid or "").startswith(PREFIX):
@@ -343,4 +354,5 @@ def install_scheduler_hooks():
 
     Scheduler.get_internal_state = control
     Scheduler.handle_generate_request = generate
+    Scheduler._create_generation_req = create_generation_req
     Scheduler._memt_control_installed = True

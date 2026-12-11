@@ -33,6 +33,7 @@ class PreparedRequest:
     slot: int  # Query: the published slot. Commit: the transaction slot.
     complete: bool = False
     receipt: str | None = None
+    native_req: object | None = None
 
 
 class WorkerSessions:
@@ -115,6 +116,18 @@ class WorkerSessions:
             slot = transaction_state.slot
             transaction_state.receipts[receipt] = ReceiptStatus.PENDING
         self.requests[rid] = PreparedRequest(request, slot, receipt=receipt)
+
+    def bind_native_request(self, rid, native_req):
+        """Bind the SGLang Req object to its already-prepared Memory context."""
+        record = self.requests.get(rid)
+        if record is None:
+            raise SessionError("Native request has no prepared Memory context")
+        if native_req.rid != rid:
+            raise SessionError("Native Req ID does not match PreparedRequest ID")
+        if record.native_req is not None and record.native_req is not native_req:
+            raise SessionError("PreparedRequest is already bound to another Req")
+        record.native_req = native_req
+        return record
 
     def advance(self, rid, count):
         """Record a commit whose forward already wrote the transaction slot."""

@@ -31,6 +31,15 @@ class StepPlan:
         if mode.is_idle() or original_mode.is_idle():
             return cls((), 0)
         records = [prepared.get(rid) for rid in rids]
+        # When SGLang has materialized a native Req, verify that the memory
+        # execution context attached at _create_generation_req is the exact
+        # PreparedRequest indexed by the native request ID.
+        for rid, record in zip(rids, records, strict=False):
+            if record is not None and record.native_req is not None:
+                if record.native_req.rid != rid:
+                    raise ValueError("Native Req / Memory context identity mismatch")
+                if getattr(record.native_req, "memt_context", None) is not record:
+                    raise ValueError("Native Req lost its prepared Memory context")
         if not any(record is not None and not record.complete for record in records):
             return cls((), 0)
         decode = mode.is_decode()
