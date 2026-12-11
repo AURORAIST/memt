@@ -1,7 +1,7 @@
-"""Pinned SGLang streaming-session ownership, used only on scheduler control.
+"""Native SGLang session-state operations used on scheduler control.
 
-The MemT memory slot and native KV slot have the same safe session ID. This
-module does not enable radix sharing between different memory states.
+MemT Memory Session ownership is delegated to the native SessionController
+lifecycle observer. This module only inspects or resets SGLang-owned state.
 """
 
 from __future__ import annotations
@@ -27,19 +27,6 @@ def _cache(scheduler: Scheduler) -> StreamingSession:
     raise SessionError("KV retention requires --enable-streaming-session")
 
 
-def open_kv(scheduler: Scheduler, session: str) -> None:
-    from sglang.srt.managers.io_struct import OpenSessionReqInput
-
-    _cache(scheduler)
-    result = scheduler.session_controller.open(
-        OpenSessionReqInput(
-            session_id=session, capacity_of_str_len=0, streaming=True, timeout=None
-        )
-    )
-    if not result.success:
-        raise SessionError("Native KV session already exists")
-
-
 def kv_status(scheduler: Scheduler, session: str):
     native = scheduler.session_controller.get(session)
     if native is None:
@@ -54,18 +41,6 @@ def kv_status(scheduler: Scheduler, session: str):
         "req_pool_idx": slot.req_pool_idx if slot is not None else None,
         "mamba_state_present": slot is not None and slot.mamba_pool_idx is not None,
     }
-
-
-def close_kv(scheduler: Scheduler, session: str) -> bool:
-    """Request native-only close and acknowledge once its cache slot is gone."""
-    from sglang.srt.managers.io_struct import CloseSessionReqInput
-
-    cache = _cache(scheduler)
-    controller = scheduler.session_controller
-    native = controller.get(session)
-    if native is not None and not (native.close_on_finish and native._inflight):
-        controller.close(CloseSessionReqInput(session_id=session))
-    return session not in controller and session not in cache.slots
 
 
 def reset_kv(scheduler: Scheduler, session: str) -> None:
