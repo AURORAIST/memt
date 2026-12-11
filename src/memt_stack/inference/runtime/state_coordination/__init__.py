@@ -11,8 +11,8 @@ from .identifiers import (
     AllocationKey,
     Owner,
     PreparedReceipt,
-    RetirementReceipt,
     ReaderLease,
+    RetirementReceipt,
     identity,
     integer,
 )
