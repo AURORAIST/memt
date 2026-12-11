@@ -34,6 +34,9 @@ class PreparedRequest:
     complete: bool = False
     receipt: str | None = None
     native_req: object | None = None
+    forward_applied: bool = False
+    native_completed: bool = False
+    native_succeeded: bool | None = None
 
 
 class WorkerSessions:
@@ -130,7 +133,7 @@ class WorkerSessions:
         return record
 
     def advance(self, rid, count):
-        """Record a commit whose forward already wrote the transaction slot."""
+        """Record successful candidate writes; this is not Request completion."""
         record = self.requests[rid]
         if (
             record.request.operation != "commit"
@@ -139,9 +142,31 @@ class WorkerSessions:
         ):
             raise RuntimeError("Commit must finish in exactly one forward")
         record.complete = True
+        record.forward_applied = True
         transaction_state = self.transactions[record.request.session]
-        transaction_state.receipts[record.receipt] = ReceiptStatus.APPLIED
         transaction_state.has_memory = True
+
+    def complete_native_request(self, rid, native_req, *, success):
+        """Settle a Memory receipt only when its native SGLang Req is terminal."""
+        record = self.requests.get(rid)
+        if record is None:
+            # The control-plane fence may already have retired this request.
+            return
+        if record.native_req is not native_req:
+            raise SessionError("Native completion does not own this Memory request")
+        if record.native_completed:
+            if record.native_succeeded != success:
+                raise SessionError("Native Request completion changed after settlement")
+            return
+        record.native_completed = True
+        record.native_succeeded = success
+        if record.request.operation == "commit":
+            transaction_state = self.transactions[record.request.session]
+            transaction_state.receipts[record.receipt] = (
+                ReceiptStatus.APPLIED
+                if success and record.forward_applied
+                else ReceiptStatus.ABORTED
+            )
 
     def fence(self, session, rid=None):
         """Retire exact IDs; late native steps become no-ops.
@@ -153,10 +178,12 @@ class WorkerSessions:
             if record.request.session != session or (rid is not None and key != rid):
                 continue
             del self.requests[key]
-            if record.request.operation == "commit" and not record.complete:
-                self.transactions[session].receipts[record.receipt] = (
-                    ReceiptStatus.ABORTED
-                )
+            if record.request.operation == "commit":
+                receipt_state = self.transactions[session].receipts[record.receipt]
+                if receipt_state != ReceiptStatus.APPLIED or not record.native_succeeded:
+                    self.transactions[session].receipts[record.receipt] = (
+                        ReceiptStatus.ABORTED
+                    )
 
     def validate_publish(self, session, transaction):
         transaction_state = self.transaction(session, transaction)

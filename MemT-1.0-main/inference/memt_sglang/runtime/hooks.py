@@ -284,6 +284,10 @@ def install_scheduler_hooks():
 
     from sglang.srt.managers.io_struct import AbortReq, GetInternalStateReqOutput
     from sglang.srt.managers.scheduler import Scheduler
+    from sglang.srt.managers.scheduler_components.batch_result_processor import (
+        SchedulerBatchResultProcessor,
+    )
+    from sglang.srt.managers.req_types import FINISH_ABORT
 
     from memt_sglang.protocol import SessionError, is_memt_rid
     from memt_sglang.runtime.control import PREFIX, worker_control
@@ -304,6 +308,21 @@ def install_scheduler_hooks():
     native_control = Scheduler.get_internal_state
     native_generate = Scheduler.handle_generate_request
     native_create_req = Scheduler._create_generation_req
+    native_finish_state_updated = (
+        SchedulerBatchResultProcessor._handle_finish_state_updated_req
+    )
+
+    def finish_state_updated(self, req, *args, **kwargs):
+        result = native_finish_state_updated(self, req, *args, **kwargs)
+        record = getattr(req, "memt_context", None)
+        sessions = getattr(req, "memt_worker_sessions", None)
+        if record is not None and sessions is not None and req.finished():
+            sessions.complete_native_request(
+                req.rid,
+                req,
+                success=not isinstance(req.finished_reason, FINISH_ABORT),
+            )
+        return result
 
     def create_generation_req(self, recv_req, *args, **kwargs):
         req = native_create_req(self, recv_req, *args, **kwargs)
@@ -313,6 +332,7 @@ def install_scheduler_hooks():
             # The native Req is the execution identity. The PreparedRequest is
             # only its immutable Memory execution context.
             req.memt_context = record
+            req.memt_worker_sessions = runtime.worker_sessions
         return req
 
     def control(self, request):
@@ -355,4 +375,7 @@ def install_scheduler_hooks():
     Scheduler.get_internal_state = control
     Scheduler.handle_generate_request = generate
     Scheduler._create_generation_req = create_generation_req
+    SchedulerBatchResultProcessor._handle_finish_state_updated_req = (
+        finish_state_updated
+    )
     Scheduler._memt_control_installed = True
