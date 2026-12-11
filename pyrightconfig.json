@@ -1,0 +1,6 @@
+{
+    "extraPaths": [
+        "sglang-0.5.16/python",
+        "MemT-1.0-main/inference"
+    ]
+}
