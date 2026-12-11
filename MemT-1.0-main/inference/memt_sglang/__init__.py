@@ -3,21 +3,40 @@
 from importlib import metadata
 
 __version__ = "0.1.0"
-SGLANG_VERSION = "0.5.16"
-SGLANG_REFERENCE_COMMIT = "fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1"
+
+_REQUIRED_SGLANG_SESSION_APIS = (
+    "register_lifecycle_observer",
+    "unregister_lifecycle_observer",
+    "reset_state",
+)
 
 
 def require_sglang() -> None:
-    """Check the serving dependency only when a server integration calls it."""
+    """Validate the SGLang fork by required API, not an upstream version pin."""
     try:
         installed_version = metadata.version("sglang")
     except metadata.PackageNotFoundError as error:
         raise RuntimeError(
-            f"MemT serving requires sglang=={SGLANG_VERSION}; "
-            "install memt-sglang[server] in the GPU environment."
+            "MemT serving requires the AURORAIST/sglang memt-integration fork; "
+            "install that checkout before installing memt-sglang[server]."
         ) from error
-    if installed_version != SGLANG_VERSION:
+
+    try:
+        from sglang.srt.session.session_controller import SessionController
+    except ImportError as error:
         raise RuntimeError(
-            f"MemT serving requires sglang=={SGLANG_VERSION}; "
-            f"found sglang=={installed_version}."
+            "Installed SGLang does not expose the MemT Session lifecycle API "
+            f"(distribution version: {installed_version})."
+        ) from error
+
+    missing = [
+        name
+        for name in _REQUIRED_SGLANG_SESSION_APIS
+        if not hasattr(SessionController, name)
+    ]
+    if missing:
+        raise RuntimeError(
+            "Installed SGLang is missing required MemT lifecycle APIs: "
+            f"{', '.join(missing)}. Install the AURORAIST/sglang "
+            "memt-integration branch."
         )

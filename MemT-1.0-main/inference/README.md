@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-`memt-sglang` provides native session memory for MemT-1.0 models on SGLang 0.5.16. The Python import namespace is `memt_sglang`.
+`memt-sglang` provides native session memory for MemT-1.0 models on the MemT lifecycle-enabled SGLang fork. The Python import namespace is `memt_sglang`.
 
 | Model | Backbone | Example deployment configuration | Startup script |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ The scripts provide one runnable starting configuration. They have not been deep
 Server deployment requires Linux, NVIDIA CUDA and Python 3.11 or newer. In your selected environment, install from this directory:
 
 ```bash
+uv pip install 'git+https://github.com/AURORAIST/sglang.git@memt-integration#subdirectory=python'
 uv pip install '.[server]'
 ```
 
@@ -33,7 +34,7 @@ For a client talking to an existing server:
 uv pip install '.[client]'
 ```
 
-The `server` extra pins PyTorch 2.11.0, SGLang 0.5.16, Transformers 5.12.1, flashinfer-python[cu13] 0.6.14 and sglang-kernel 0.4.5. The `client` extra requires Transformers without installing PyTorch. The package includes a vendored subset of flash-linear-attention 0.5.2 (MIT).
+The `server` extra pins PyTorch 2.11.0, Transformers 5.12.1, flashinfer-python[cu13] 0.6.14 and sglang-kernel 0.4.5. SGLang is intentionally installed separately from the `AURORAIST/sglang` `memt-integration` branch because MemT requires its lifecycle observer and native reset APIs. The `client` extra requires Transformers without installing PyTorch. The package includes a vendored subset of flash-linear-attention 0.5.2 (MIT).
 
 ### Optional SGLang source patches
 

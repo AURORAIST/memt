@@ -187,9 +187,10 @@ class WorkerControl:
     def _publish(self, envelope):
         session = envelope["session"]
         memory_read = envelope.get("memory_read")
-        if session in self.runtime.kv_sessions:
-            self.sessions.validate_publish(session, envelope["transaction"])
-            reset_kv(self.scheduler, session)
+        # A memory version change invalidates native turn state regardless of
+        # whether this session retained a StreamingSession KV record.
+        self.sessions.validate_publish(session, envelope["transaction"])
+        reset_kv(self.scheduler, session)
         self.sessions.publish(session, envelope["transaction"])
         if memory_read is not None:
             self.sessions.set_memory_read(session, memory_read)
@@ -225,8 +226,7 @@ class WorkerControl:
             session
         ):
             raise SessionError("Reading policy requires an idle session")
-        if session in self.runtime.kv_sessions:
-            reset_kv(self.scheduler, session)
+        reset_kv(self.scheduler, session)
         self.sessions.set_memory_read(session, enabled)
         return {"memory_read": enabled}
 
@@ -238,8 +238,7 @@ class WorkerControl:
 
     def _reset(self, envelope):
         session = envelope["session"]
-        if session in self.runtime.kv_sessions:
-            reset_kv(self.scheduler, session)
+        reset_kv(self.scheduler, session)
         self.sessions.reset(session)
 
     def _close(self, envelope):

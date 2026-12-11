@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-`memt-sglang` 为 MemT-1.0 模型提供基于 SGLang 0.5.16 的原生会话记忆。Python 导入命名空间为 `memt_sglang`。
+`memt-sglang` 为 MemT-1.0 模型提供基于 MemT 生命周期版 SGLang Fork 的原生会话记忆。Python 导入命名空间为 `memt_sglang`。
 
 | 模型 | 骨干模型 | 部署配置示例 | 启动脚本 |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@
 服务端部署需要 Linux、NVIDIA CUDA 和 Python 3.11 或更新版本。在选定的环境中，从本目录安装：
 
 ```bash
+uv pip install 'git+https://github.com/AURORAIST/sglang.git@memt-integration#subdirectory=python'
 uv pip install '.[server]'
 ```
 
@@ -33,7 +34,7 @@ uv pip install '.[server]'
 uv pip install '.[client]'
 ```
 
-`server` 可选依赖固定使用 PyTorch 2.11.0、SGLang 0.5.16、Transformers 5.12.1、flashinfer-python[cu13] 0.6.14 和 sglang-kernel 0.4.5。`client` 可选依赖需要 Transformers，不会安装 PyTorch。包内包含 flash-linear-attention 0.5.2 的部分源码，采用 MIT 许可证。
+`server` 可选依赖固定使用 PyTorch 2.11.0、Transformers 5.12.1、flashinfer-python[cu13] 0.6.14 和 sglang-kernel 0.4.5。SGLang 单独从 `AURORAIST/sglang` 的 `memt-integration` 分支安装，因为 MemT 依赖该分支提供的生命周期 Observer 和原生 Reset 接口。`client` 可选依赖需要 Transformers，不会安装 PyTorch。包内包含 flash-linear-attention 0.5.2 的部分源码，采用 MIT 许可证。
 
 ### 可选的 SGLang 源码补丁
 
