@@ -308,21 +308,38 @@ def install_scheduler_hooks():
     native_control = Scheduler.get_internal_state
     native_generate = Scheduler.handle_generate_request
     native_create_req = Scheduler._create_generation_req
-    native_finish_state_updated = (
-        SchedulerBatchResultProcessor._handle_finish_state_updated_req
+    native_prefill_result = (
+        SchedulerBatchResultProcessor.process_batch_result_prefill
+    )
+    native_decode_result = (
+        SchedulerBatchResultProcessor.process_batch_result_decode
     )
 
-    def finish_state_updated(self, req, *args, **kwargs):
-        result = native_finish_state_updated(self, req, *args, **kwargs)
-        record = getattr(req, "memt_context", None)
-        sessions = getattr(req, "memt_worker_sessions", None)
-        if record is not None and sessions is not None and req.finished():
-            sessions.complete_native_request(
-                req.rid,
-                req,
-                success=not isinstance(req.finished_reason, FINISH_ABORT),
-            )
-        return result
+    def settle_terminal_memt_requests(processor, batch):
+        # Commit requests (max_new_tokens=0) may terminate in prefill; query
+        # requests may terminate in decode. Inspect both public result paths.
+        for req in batch.reqs:
+            sessions = getattr(req, "memt_worker_sessions", None)
+            if (
+                sessions is not None
+                and getattr(req, "memt_context", None) is not None
+                and req.finished()
+            ):
+                sessions.complete_native_request(
+                    req.rid,
+                    req,
+                    success=not isinstance(req.finished_reason, FINISH_ABORT),
+                )
+
+    def process_prefill_result(self, batch, result):
+        value = native_prefill_result(self, batch, result)
+        settle_terminal_memt_requests(self, batch)
+        return value
+
+    def process_decode_result(self, batch, result):
+        value = native_decode_result(self, batch, result)
+        settle_terminal_memt_requests(self, batch)
+        return value
 
     def create_generation_req(self, recv_req, *args, **kwargs):
         req = native_create_req(self, recv_req, *args, **kwargs)
@@ -375,7 +392,10 @@ def install_scheduler_hooks():
     Scheduler.get_internal_state = control
     Scheduler.handle_generate_request = generate
     Scheduler._create_generation_req = create_generation_req
-    SchedulerBatchResultProcessor._handle_finish_state_updated_req = (
-        finish_state_updated
+    SchedulerBatchResultProcessor.process_batch_result_prefill = (
+        process_prefill_result
+    )
+    SchedulerBatchResultProcessor.process_batch_result_decode = (
+        process_decode_result
     )
     Scheduler._memt_control_installed = True
