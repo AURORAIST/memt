@@ -3,6 +3,7 @@
 The patches are split by responsibility so an operator installs only what they
 enable:
 
+  sglang-memt-lifecycle.patch required for retained MemT StreamingSession lifecycle fixes
   sglang-decode-owners.patch  required by the Flash memory decode graph
   sglang-stable-topk.patch    optional: DSV4 indexer stable top-k
   sglang-dsv4-numerics.patch  optional: strict numerics tier
@@ -18,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 PATCHES = {
+    "memt-lifecycle": "sglang-memt-lifecycle.patch",
     "decode-owners": "sglang-decode-owners.patch",
     "stable-topk": "sglang-stable-topk.patch",
     "dsv4-numerics": "sglang-dsv4-numerics.patch",
@@ -43,6 +45,20 @@ def main():
 
     manifest = json.loads((root / "patches/manifest.json").read_text())
     groups = sorted(PATCHES) if "all" in args.which else args.which
+
+    head = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    expected_base = manifest["base_commit"]
+    if head != expected_base:
+        parser.error(
+            f"expected SGLang base {expected_base}, found {head}; "
+            "use a clean checkout of the pinned commit"
+        )
+
     for group in groups:
         path = root / "patches" / PATCHES[group]
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -50,6 +66,17 @@ def main():
         if digest != expected:
             parser.error(f"{path.name} does not match the manifest")
         command = ["git", "-C", str(checkout), "apply"]
+
+        # Make repeated invocations safe without hiding partial application.
+        reverse_check = subprocess.run(
+            [*command, "--reverse", "--check", str(path)],
+            capture_output=True,
+            text=True,
+        )
+        if reverse_check.returncode == 0:
+            print(f"{path.name}: already applied")
+            continue
+
         subprocess.run([*command, "--check", str(path)], check=True)
         if args.apply:
             subprocess.run([*command, str(path)], check=True)

@@ -36,31 +36,44 @@ uv pip install '.[client]'
 
 The `server` extra pins PyTorch 2.11.0, Transformers 5.12.1, flashinfer-python[cu13] 0.6.14 and sglang-kernel 0.4.5. SGLang is intentionally installed separately from the `AURORAIST/sglang` `memt-integration` branch because MemT requires its lifecycle observer and native reset APIs. The `client` extra requires Transformers without installing PyTorch. The package includes a vendored subset of flash-linear-attention 0.5.2 (MIT).
 
-### Optional SGLang source patches
+### SGLang source patches
 
-Three capabilities need code inside SGLang. They are separate patch files,
-applied to a checkout you name — nothing is modified implicitly, and installing
-the wheel never touches an existing SGLang:
+The MemT retained-session integration requires a small source patch against the
+pinned SGLang 0.5.16 checkout. Patches are applied only to an explicit source
+checkout; installing the Python wheel never silently edits an existing
+SGLang installation.
 
 | Patch | Needed by | Without it |
 | --- | --- | --- |
+| `patches/sglang-memt-lifecycle.patch` | Retained StreamingSession lifecycle on the pinned MemT/SGLang 0.5.16 path | The waiting-abort and StreamingSession resource-lifetime fixes are absent; retained-session correctness is not established |
 | `patches/sglang-decode-owners.patch` | Flash memory decode graph | Startup refuses the graph (`capture ownership API v1` missing) rather than replaying reclaimed memory |
-| `patches/sglang-stable-topk.patch` | `C4_STABLE_TOPK` | Startup refuses the stable top-k (`API v1` missing); native top-k stays available |
-| `patches/sglang-dsv4-numerics.patch` | `MEMT_NUMERICS=strict` on Flash | The strict tier is unavailable; no code reads its switches |
+| `patches/sglang-stable-topk.patch` | `C4_STABLE_TOPK` | Startup refuses stable top-k (`API v1` missing); native top-k remains available |
+| `patches/sglang-dsv4-numerics.patch` | `MEMT_NUMERICS=strict` on Flash | The strict tier is unavailable |
+
+Apply the lifecycle patch to a clean checkout of the pinned SGLang source before
+using retained streaming sessions:
+
+```bash
+python tools/apply_sglang_patch.py /path/to/sglang memt-lifecycle --apply
+```
+
+Optional performance/numerics patches can be applied independently:
 
 ```bash
 python tools/apply_sglang_patch.py /path/to/sglang decode-owners --apply
 python tools/apply_sglang_patch.py /path/to/sglang stable-topk dsv4-numerics --apply
 ```
 
-Each file is hash-checked against `patches/manifest.json` before it is applied,
-and each applies independently to the pinned base
-`fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1` (0.5.16). The deterministic
-attention-backend allow-list is extended through the dependency's own
-`add_deterministic_attention_backend_choices()`, so that part needs no patch at
-all. These patches are the current delivery mechanism; tracking them as
-reviewable commits on an SGLang fork, pinned by commit or package version, is
-the intended replacement and is not done yet.
+Every patch is SHA256-checked against `patches/manifest.json`, and the script
+checks the exact pinned base commit before applying it. It runs
+`git apply --check` first and safely recognizes a patch that is already
+applied. All patches target
+`fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1` (SGLang 0.5.16).
+
+These patches modify the SGLang source checkout explicitly named on the
+command line; they do not modify an already-installed Python wheel. A reviewed
+SGLang Fork Commit pinned by MemT remains the preferred long-term delivery
+mechanism.
 
 Model weights and tokenizer assets are distributed through Hugging Face:
 

@@ -36,27 +36,40 @@ uv pip install '.[client]'
 
 `server` 可选依赖固定使用 PyTorch 2.11.0、Transformers 5.12.1、flashinfer-python[cu13] 0.6.14 和 sglang-kernel 0.4.5。SGLang 单独从 `AURORAIST/sglang` 的 `memt-integration` 分支安装，因为 MemT 依赖该分支提供的生命周期 Observer 和原生 Reset 接口。`client` 可选依赖需要 Transformers，不会安装 PyTorch。包内包含 flash-linear-attention 0.5.2 的部分源码，采用 MIT 许可证。
 
-### 可选的 SGLang 源码补丁
+### SGLang 源码补丁
 
-三项能力需要在 SGLang 内部改代码。它们是**三个独立补丁文件**，只应用到
-你指定的 checkout——安装 wheel 从不隐式修改已有的 SGLang：
+MemT 的 Retained Session 集成需要对固定版本的 SGLang 0.5.16 源码应用一组补丁。
+补丁只会修改用户明确指定的 SGLang 源码 checkout；安装 Python wheel 不会隐式修改
+已有的 SGLang 环境。
 
-| 补丁 | 谁需要 | 不装会怎样 |
+| 补丁 | 使用场景 | 不应用时 |
 | --- | --- | --- |
-| `patches/sglang-decode-owners.patch` | Flash memory decode graph | 启动直接拒绝该图（缺 `capture ownership API v1`），而不是去重放已回收的内存 |
-| `patches/sglang-stable-topk.patch` | `C4_STABLE_TOPK` | 启动拒绝稳定 top-k（缺 `API v1`），原生 top-k 仍可用 |
-| `patches/sglang-dsv4-numerics.patch` | Flash 上的 `MEMT_NUMERICS=strict` | strict 档不可用；没有代码读取它的开关 |
+| `patches/sglang-memt-lifecycle.patch` | 固定版 MemT/SGLang 0.5.16 的 Retained StreamingSession 生命周期 | Waiting Request Abort 和 StreamingSession 资源释放修复不会生效，不能据此确认 Retained Session 正确 |
+| `patches/sglang-decode-owners.patch` | Flash memory decode graph | 启动拒绝该图（缺少 `capture ownership API v1`），避免重放已回收内存 |
+| `patches/sglang-stable-topk.patch` | `C4_STABLE_TOPK` | 稳定 top-k 不可用，原生 top-k 仍可用 |
+| `patches/sglang-dsv4-numerics.patch` | Flash 的 `MEMT_NUMERICS=strict` | strict 数值档不可用 |
+
+启用 Retained StreamingSession 前，对固定版 SGLang 源码应用生命周期补丁：
+
+```bash
+python tools/apply_sglang_patch.py /path/to/sglang memt-lifecycle --apply
+```
+
+性能和数值补丁可以独立应用：
 
 ```bash
 python tools/apply_sglang_patch.py /path/to/sglang decode-owners --apply
 python tools/apply_sglang_patch.py /path/to/sglang stable-topk dsv4-numerics --apply
 ```
 
-每个文件在应用前都会与 `patches/manifest.json` 校验哈希，且各自都能独立应用到
-基线 `fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1`（0.5.16）。确定性 attention backend
-的允许列表通过依赖自带的 `add_deterministic_attention_backend_choices()` 扩展，
-这部分不需要补丁。当前交付方式仍是补丁文件；改为 SGLang fork 上可审查的提交、
-以 commit 或包版本固定，是预期的替代方案，尚未完成。
+每个补丁应用前都会根据 `patches/manifest.json` 校验 SHA256，并检查 SGLang
+checkout 是否正好位于固定基线
+`fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1`。脚本先运行
+`git apply --check`，并能识别已经应用过的补丁。所有补丁都针对 SGLang 0.5.16。
+
+补丁会修改命令行指定的 SGLang 源码 checkout，不会修改其他环境中已经安装的
+Python wheel。长期方案仍然是将经过审查的修改提交到 SGLang Fork，并由 MemT
+固定依赖其 Commit。
 
 模型权重和 tokenizer 文件通过 Hugging Face 分发：
 
