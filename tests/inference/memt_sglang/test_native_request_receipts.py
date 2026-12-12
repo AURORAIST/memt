@@ -57,6 +57,37 @@ def test_native_abort_after_successful_forward_aborts_receipt():
     )
 
 
+def test_abort_before_forward_aborts_pending_receipt():
+    sessions, request, native_req = _sessions()
+
+    sessions.complete_native_request(request.rid, native_req, success=False)
+
+    assert (
+        sessions.transactions["session-a"].receipts["receipt-1"]
+        == ReceiptStatus.ABORTED
+    )
+
+
+def test_retract_keeps_prepared_context_until_native_request_is_retried_or_aborted():
+    sessions, request, native_req = _sessions()
+
+    # Retraction itself is not terminal: it must not settle the receipt.
+    assert sessions.requests[request.rid].native_req is native_req
+    assert (
+        sessions.transactions["session-a"].receipts["receipt-1"]
+        == ReceiptStatus.PENDING
+    )
+
+    # If the retracted request is later permanently aborted, its original
+    # native Req identity settles the receipt as ABORTED.
+    sessions.complete_native_request(request.rid, native_req, success=False)
+
+    assert (
+        sessions.transactions["session-a"].receipts["receipt-1"]
+        == ReceiptStatus.ABORTED
+    )
+
+
 def test_native_success_without_forward_application_aborts_receipt():
     sessions, request, native_req = _sessions()
 

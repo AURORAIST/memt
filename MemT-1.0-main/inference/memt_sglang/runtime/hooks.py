@@ -287,6 +287,9 @@ def install_scheduler_hooks():
     from sglang.srt.managers.scheduler_components.batch_result_processor import (
         SchedulerBatchResultProcessor,
     )
+    from sglang.srt.managers.scheduler_components.request_retirer import (
+        RequestRetirer,
+    )
     from sglang.srt.managers.req_types import FINISH_ABORT
 
     from memt_sglang.protocol import SessionError, is_memt_rid
@@ -314,6 +317,30 @@ def install_scheduler_hooks():
     native_decode_result = (
         SchedulerBatchResultProcessor.process_batch_result_decode
     )
+    native_release = RequestRetirer.release
+    native_abort_retracted = RequestRetirer.abort_retracted
+    native_abandon = RequestRetirer.abandon
+
+    def settle_aborted_memt_request(req):
+        sessions = getattr(req, "memt_worker_sessions", None)
+        if sessions is not None and getattr(req, "memt_context", None) is not None:
+            sessions.complete_native_request(req.rid, req, success=False)
+
+    def release_request(self, req, *, checkpoint):
+        value = native_release(self, req, checkpoint=checkpoint)
+        if isinstance(req.finished_reason, FINISH_ABORT):
+            settle_aborted_memt_request(req)
+        return value
+
+    def abort_retracted_request(self, req, *, reason):
+        value = native_abort_retracted(self, req, reason=reason)
+        settle_aborted_memt_request(req)
+        return value
+
+    def abandon_request(self, req, error):
+        value = native_abandon(self, req, error)
+        settle_aborted_memt_request(req)
+        return value
 
     def settle_terminal_memt_requests(processor, batch):
         # Commit requests (max_new_tokens=0) may terminate in prefill; query
@@ -398,4 +425,7 @@ def install_scheduler_hooks():
     SchedulerBatchResultProcessor.process_batch_result_decode = (
         process_decode_result
     )
+    RequestRetirer.release = release_request
+    RequestRetirer.abort_retracted = abort_retracted_request
+    RequestRetirer.abandon = abandon_request
     Scheduler._memt_control_installed = True
