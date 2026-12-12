@@ -5,8 +5,11 @@ Wire-format values shared with the client are in memt_sglang.protocol.
 
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
+
+DEFAULT_MEMORY_METHOD = "gdn2"
 
 # Tokenizer -> worker control round trip.
 CONTROL_TIMEOUT_SECONDS = 180
@@ -38,14 +41,21 @@ class RuntimeConfig:
     max_sessions_per_rank: int = 1
     max_inflight_commits_per_rank: int = 1
     min_kv_tokens: int = 1
+    memory_method: str = DEFAULT_MEMORY_METHOD
 
     def __post_init__(self):
-        for field in fields(self):
-            value = getattr(self, field.name)
+        if not isinstance(self.memory_method, str) or not re.fullmatch(
+            r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", self.memory_method
+        ):
+            raise ValueError("memt_runtime.memory_method must be a valid method name")
+        for name in (
+            "max_sessions_per_rank",
+            "max_inflight_commits_per_rank",
+            "min_kv_tokens",
+        ):
+            value = getattr(self, name)
             if type(value) is not int or value < 1:
-                raise ValueError(
-                    f"memt_runtime.{field.name} must be a positive integer"
-                )
+                raise ValueError(f"memt_runtime.{name} must be a positive integer")
 
     @classmethod
     def from_hf_config(cls, hf_config) -> "RuntimeConfig":
@@ -61,7 +71,8 @@ class RuntimeConfig:
         if not isinstance(value, Mapping):
             raise ValueError("HF config requires a top-level memt_runtime object")
         expected = {field.name for field in fields(cls)}
-        missing, unknown = expected - value.keys(), value.keys() - expected
+        missing = expected - value.keys() - {"memory_method"}
+        unknown = value.keys() - expected
         if missing or unknown:
             raise ValueError(
                 "Invalid memt_runtime fields: "

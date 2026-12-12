@@ -74,7 +74,10 @@ class MemTDeepseekV4ForCausalLM(NativeDeepseekV4):
             classify_memory,
         )
         # Register memory only after native strict checks and post-load transforms.
-        self._memory_hooks = DeepSeekMemoryHooks(self, blocks)
+        from memt_sglang.runtime.method import configured_memory_methods
+
+        methods = configured_memory_methods(self.config, blocks, self.memt_state_shapes)
+        self._memory_hooks = DeepSeekMemoryHooks(self, blocks, methods=methods)
         return result
 
     @torch.no_grad()

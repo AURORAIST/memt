@@ -68,7 +68,10 @@ class MemTQwen3_5MoeForCausalLM(nn.Module):
             from memt_sglang.models.qwen.padding import install_live_gate_projection
 
             install_live_gate_projection(self.model)
-        self._memory_hooks = QwenMemoryHooks(self, blocks)
+        from memt_sglang.runtime.method import configured_memory_methods
+
+        methods = configured_memory_methods(self.config, blocks, self.memt_state_shapes)
+        self._memory_hooks = QwenMemoryHooks(self, blocks, methods=methods)
         return result
 
     @torch.no_grad()

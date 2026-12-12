@@ -200,6 +200,9 @@ class MemoryHooks:
         runtime = getattr(self.model, "memt_runtime")
         with torch.no_grad():
             for layer, block in self.blocks.items():
+                reader = self.methods[layer].packed_query_slots
+                if reader is None:
+                    continue
                 parameter = next(block.parameters())
                 for tokens, lengths in [(n, (1,) * n) for n in decode] + [
                     (n, (n,)) for n in prefill
@@ -212,7 +215,7 @@ class MemoryHooks:
                     slots = torch.zeros(
                         len(lengths), device=parameter.device, dtype=torch.int64
                     )
-                    getattr(block, "packed_query_slots")(
+                    reader(
                         hidden,
                         runtime.pool.storage[layer][:, 0],
                         slots,

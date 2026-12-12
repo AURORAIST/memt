@@ -36,31 +36,33 @@ uv pip install '.[client]'
 
 The `server` extra pins PyTorch 2.11.0, Transformers 5.12.1, flashinfer-python[cu13] 0.6.14 and sglang-kernel 0.4.5. SGLang is intentionally installed separately from the `AURORAIST/sglang` `memt-integration` branch because MemT requires its lifecycle observer and native reset APIs. The `client` extra requires Transformers without installing PyTorch. The package includes a vendored subset of flash-linear-attention 0.5.2 (MIT).
 
-### Optional SGLang source patches
+### SGLang source patches
 
-Three capabilities need code inside SGLang. They are separate patch files,
-applied to a checkout you name — nothing is modified implicitly, and installing
-the wheel never touches an existing SGLang:
+Install the server extra above for the pinned dependencies. To serve sessions
+with retained KV, apply the lifecycle patch to the pinned SGLang checkout and
+launch with that checkout on `PYTHONPATH`. Stock SGLang supports MemT serving
+with retained KV disabled.
 
-| Patch | Needed by | Without it |
-| --- | --- | --- |
-| `patches/sglang-decode-owners.patch` | Flash memory decode graph | Startup refuses the graph (`capture ownership API v1` missing) rather than replaying reclaimed memory |
-| `patches/sglang-stable-topk.patch` | `C4_STABLE_TOPK` | Startup refuses the stable top-k (`API v1` missing); native top-k stays available |
-| `patches/sglang-dsv4-numerics.patch` | `MEMT_NUMERICS=strict` on Flash | The strict tier is unavailable; no code reads its switches |
+| Patch group | Needed by |
+| --- | --- |
+| `lifecycle` | `--enable-streaming-session` and MemT `retain_kv` |
+| `decode-owners` | Flash memory decode graph |
+| `stable-topk` | `C4_STABLE_TOPK` |
+| `dsv4-numerics` | `MEMT_NUMERICS=strict` on Flash |
+
+From this inference directory in the integration repository:
 
 ```bash
-python tools/apply_sglang_patch.py /path/to/sglang decode-owners --apply
-python tools/apply_sglang_patch.py /path/to/sglang stable-topk dsv4-numerics --apply
+git -C ../.. submodule update --init -- sglang-0.5.16
+python tools/apply_sglang_patch.py ../../sglang-0.5.16 lifecycle --apply
+PYTHONPATH="$(realpath ../../sglang-0.5.16/python)${PYTHONPATH:+:$PYTHONPATH}" \
+  sh start_memt_nano.sh /models/MemT-1.0-Nano --enable-streaming-session
 ```
 
-Each file is hash-checked against `patches/manifest.json` before it is applied,
-and each applies independently to the pinned base
-`fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1` (0.5.16). The deterministic
-attention-backend allow-list is extended through the dependency's own
-`add_deterministic_attention_backend_choices()`, so that part needs no patch at
-all. These patches are the current delivery mechanism; tracking them as
-reviewable commits on an SGLang fork, pinned by commit or package version, is
-the intended replacement and is not done yet.
+The script checks each selected patch against `patches/manifest.json` and
+checks the full selection before applying it. The lifecycle group also checks
+that the checkout is at `fdebc938f7f4d16fe6b9f55dcd9a767cf0899ea1`. The launcher
+checks the imported source for lifecycle API v1 when streaming is enabled.
 
 Model weights and tokenizer assets are distributed through Hugging Face:
 
@@ -210,6 +212,28 @@ The graph also requires a breakable decode backend with overlap scheduling off;
 the launcher rejects incompatible combinations before any worker starts.
 
 The launcher sets internal worker variables for the model (Nano, Flash or Pro), configuration identity and snapshot storage, together with the SGLang model package path and required kernel settings. These are managed by the launcher rather than supplied as deployment options.
+
+### Select a memory method
+
+The default method is `gdn2`. A deployment can choose an installed method with
+`--memory-method custom-v1` or set `memt_runtime.memory_method` through
+`--json-model-override-args`. Install the plugin in every worker's environment.
+Its Python distribution exposes a factory through the
+`memt_sglang.memory_methods` entry-point group:
+
+```toml
+[project.entry-points."memt_sglang.memory_methods"]
+custom-v1 = "example_plugin:make_method"
+```
+
+The factory receives `(layer_index, default_method)` and returns a
+`MemoryMethod`. It can replace the read, update, and fusion callables within
+the existing FP32 state layout. Use `MemoryRead(packed, packed_query_slots)`
+when the selected reader has an equivalent slot implementation. A packed
+reader without a slot implementation is used directly even with
+`MEMT_EXPERIMENT_SLOT_READ=1`. Custom methods currently use eager execution.
+Use a new method name when changing state semantics so snapshots keep distinct
+identities.
 
 ## Python client
 

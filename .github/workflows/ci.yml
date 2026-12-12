@@ -21,6 +21,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+      - name: Install CPU PyTorch
+        run: python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
       - name: Install
         run: python -m pip install -e ".[dev,client]"
       - name: Architecture and CPU unit tests
@@ -33,6 +35,46 @@ jobs:
         run: python -m pytest tests/inference/runtime/test_u7_matrix.py -q
       - name: Lint
         run: ruff check src/memt_stack memt/inference/tools memt/training
+
+  inference-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: MemT-1.0-main/inference/pyproject.toml
+      - name: Install CPU PyTorch
+        run: python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install MemT inference test dependencies
+        run: python -m pip install pytest -e "MemT-1.0-main/inference[client]"
+      - name: Run MemT inference unit tests
+        working-directory: MemT-1.0-main/inference
+        run: python -m pytest tests -q
+
+  sglang-native:
+    # Use the trusted serving runner for the pinned native dependency stack.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/sglang')
+    runs-on: [self-hosted, Linux, X64, gpu, memt]
+    timeout-minutes: 15
+    env:
+      MEMT_TEST_NATIVE_SGLANG: "1"
+      PYTHONPATH: ${{ github.workspace }}/MemT-1.0-main/inference:${{ github.workspace }}/sglang-0.5.16/python
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Apply the pinned lifecycle patch
+        run: |
+          test -x "${MEMT_CI_PYTHON:?runner .env must set MEMT_CI_PYTHON}"
+          "${MEMT_CI_PYTHON}" MemT-1.0-main/inference/tools/apply_sglang_patch.py sglang-0.5.16 lifecycle --apply
+      - name: Run native lifecycle tests
+        working-directory: MemT-1.0-main/inference
+        run: |
+          "${MEMT_CI_PYTHON}" -m pytest tests/test_native_sglang_lifecycle.py -q
 
   inference-gpu:
     # Self-hosted GPU jobs are limited to trusted pushes and manual runs.

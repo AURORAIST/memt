@@ -27,11 +27,14 @@ from memt_stack.matrix_memory.planning.batch.page_graph_arena import (
 from memt_stack.matrix_memory.planning.update.update_runtime import _planning_declaration
 from memt_stack.matrix_memory.planning.update.update_scheduler import iter_update_candidates
 
-from .native_group import NativeGroupLane, prepare_native_group
 from .native_execution_slot import (
-    NativeExecutionSlot, NativeSlotEvent, NativeSlotFenceReceipt, NativeSlotState,
+    NativeExecutionSlot,
+    NativeSlotEvent,
+    NativeSlotFenceReceipt,
+    NativeSlotState,
     record_slot_event,
 )
+from .native_group import NativeGroupLane, prepare_native_group
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from memt_sglang import SGLANG_REFERENCE_COMMIT, SGLANG_VERSION, require_sglang
 from memt_sglang._vendor.fla import __version__ as FLA_VERSION
+from memt_sglang.runtime.config import DEFAULT_MEMORY_METHOD
 from memt_sglang.runtime.features import (
     enabled,
     execution_identity,
@@ -132,6 +133,9 @@ def prepare(argv):
         "min-kv-tokens",
     ):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument(
+        "--memory-method", help="Installed MemoryMethod name (default gdn2)"
+    )
     parser.add_argument("--json-model-override-args", default="{}")
     parser.add_argument("--config", help=argparse.SUPPRESS)
     parser.add_argument("--dry-run", action="store_true")
@@ -166,11 +170,16 @@ def prepare(argv):
             "max_sessions_per_rank",
             "max_inflight_commits_per_rank",
             "min_kv_tokens",
+            "memory_method",
         )
     }
     runtime = validate_runtime_config(
         config, json.loads(options.json_model_override_args), capacity_overrides
     )
+    if runtime["memory_method"] != DEFAULT_MEMORY_METHOD:
+        from memt_sglang.runtime.method import memory_method_factory
+
+        memory_method_factory(runtime["memory_method"])
     graph = {
         phase: {
             "backend": "breakable" if enabled(phase.upper() + "_GRAPH") else "disabled"
@@ -516,6 +525,10 @@ def main(argv=None):
     from memt_sglang.runtime.http import install_http
 
     args = prepare_server_args(engine)
+    if args.enable_streaming_session:
+        from memt_sglang.runtime.kv import require_lifecycle_api
+
+        require_lifecycle_api()
     resolve_mhc_prewarm(identity["model"], args.chunked_prefill_size)
     sync_graph_config(args)
     validate_server_args(
@@ -560,6 +573,11 @@ def main(argv=None):
     identity["snapshot_identity"] = snapshot_identity(
         json.loads((model_path / "config.json").read_text()), tokenizer
     )
+    method_name = identity["memt_runtime"]["memory_method"]
+    if method_name != DEFAULT_MEMORY_METHOD:
+        identity["snapshot_identity"] = hashlib.sha256(
+            f"{identity['snapshot_identity']}:{method_name}".encode()
+        ).hexdigest()
     identity["memory_encoding"] = {
         "memt-nano": "qwen-text-raw-v1",
         "memt-flash": "deepseek-v4-native-raw-v1",

@@ -32,7 +32,10 @@ class MemTNemotronHForCausalLM(NemotronHForCausalLM):
             for index in self._memory_config.layers
         }
         load_hf_weights(weights, self._load_native, blocks, classify_memory)
-        self._memory_hooks = NemotronMemoryHooks(self, blocks)
+        from memt_sglang.runtime.method import configured_memory_methods
+
+        methods = configured_memory_methods(self.config, blocks, self.memt_state_shapes)
+        self._memory_hooks = NemotronMemoryHooks(self, blocks, methods=methods)
 
     def _load_native(self, weights):
         return super().load_weights(native_weights(weights, self.config))
